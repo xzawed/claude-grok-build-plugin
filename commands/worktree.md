@@ -36,7 +36,7 @@ Use this tool, not that one, for anything under `~/.grok-build/worktrees`.
 To look at **grok's own** home and worktrees instead (not the wrapper's), there are two reads.
 `cwd` is the absolute folder grok runs in.
 - `action: "grok_du"` returns what `~/.grok` uses on disk: `totalBytes`, `topLevelDirs`, grok's
-  own `worktrees`.
+  own `worktrees`. A field grok did not print is left out; say it is unknown, not empty.
 - `action: "grok_gc_preview"`, with optional `max_age_days`, returns what grok's own gc *would*
   remove: `deadRecords`, `expiredWorktrees`, `skippedGuarded` and the raw `report`.
   - It is always a dry run, and the tool refuses `apply` or `force` beside it.

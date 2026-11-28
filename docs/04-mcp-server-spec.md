@@ -568,7 +568,8 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   - **Input:** `session_id`(UUID 꼴만 — 아니면 spawn 없이 거절), `turn?`(양의 정수, `session_id`와 함께만), `cwd?`(grok이 실행될
     절대 폴더 — 상대 `GROK_HOME`이 그 폴더를 따른다). `limit`과 함께 쓰면 거절한다.
   - **Output:** `{ ok: true, sessionId, updatedAt?, turn?, model?, inputTokens, cachedReadTokens?, cacheCreationTokens?,
-    outputTokens, reasoningTokens?, totalTokens, modelCalls, byModel }`. 토큰 함정(계약 §2):
+    outputTokens, reasoningTokens?, totalTokens, modelCalls, byModel? }`. `byModel`은 grok의 출력에 `modelUsage`가 없으면 빠지고,
+    읽을 수 없는 `modelUsage`(객체가 아니거나 항목의 수가 빠진 것)는 빈 값이 아니라 실패다. 토큰 함정(계약 §2):
     - `inputTokens`는 `cachedReadTokens`를 포함한다;
     - `reasoningTokens`는 `outputTokens`의 일부다;
     - `totalTokens`에 다시 더하지 않는다.
@@ -622,10 +623,11 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
   계속한다(`removed` / `removedOrphan` / `skippedDirty` / `failed`).
 - **grok 자신의 홈 읽기 둘(v0.2.58 — `docs/specs/2026-11-29-read-tools-design.md`).** 래퍼의 worktree가 아니라 grok의
   홈(`~/.grok`)과 grok 자신의 worktree를 읽는다. `cwd`는 grok이 실행될 폴더다. `apply`·`force`를 함께 주면 spawn 없이 거절한다.
-  - **grok_du** — `grok du --json`. `{ ok: true, schemaVersion?, grokHome?, totalBytes, topLevelDirs, rootFilesBytes?,
+  - **grok_du** — `grok du --json`. `{ ok: true, schemaVersion?, grokHome?, totalBytes, topLevelDirs?, rootFilesBytes?,
     worktrees?, registry? }`.
-    - `worktrees`는 grok이 준 그대로이고, grok의 출력에 그 키가 없으면 빠진다.
-    - 읽을 수 없는 모양은 빈 목록이 아니라 실패다 — 배열이 아닌 `worktrees`, 키가 바뀐 `top_level_dirs`.
+    - `worktrees`는 grok이 준 그대로다. `worktrees`와 `topLevelDirs`는 grok의 출력에 그 키가 없으면 빠진다.
+    - 읽을 수 없는 모양은 빈 목록이 아니라 실패다 — 배열이 아니거나 `null`인 `worktrees`·`top_level_dirs`, 키가 바뀐 `top_level_dirs`
+      항목.
     - `--clean`·`--clean-orphaned`·`--yes`는 넘기지 않는다. 1.0.92에서 요청 0.
   - **grok_gc_preview** — `grok worktree gc --dry-run --max-age <시간>h`.
     - `max_age_days`(기본 7, 36500일까지)를 시간으로 바꿔 넘긴다(최소 1h — 1.0.92는 단위 없는 수를 거부한다). 상한은 큰 수의 시간이
@@ -669,7 +671,8 @@ grok 자신의 세션 기록을 읽는다 — 목록과 검색. **읽기 전용,
   - `total`은 search의 "Total: N"이다. 보여 준 수인지 모든 일치인지는 재지 않았다.
   - `unparsedLines`는 잰 적 없는 종류의 줄이다. 버리지 않고 싣는다(20줄까지).
   - 읽은 항목이 없을 때는 잰 빈 출력("No sessions found.", "Total: 0")만 빈 목록이다. 그 밖은 실패다 — 읽지 못한 표를 "세션 없음"으로
-    말하지 않는다.
+    말하지 않는다. 빈 stdout과 행 없는 머리글·그룹 라벨도 실패다(1.0.92는 그 둘을 행 위에만 찍었다). 두 번째 "Total:" 줄은
+    `unparsedLines`로 간다.
 - **네트워크:** 부를 때마다 클라우드 세션을 묻는 GET 하나(`/v1/sessions/search?limit=100`)를 xAI API에 보낸다. search는 그 요청에
   검색어를 싣는다(`&query=…`). 세션이 있으면 인증 헤더가 붙고, 로그아웃이면 붙지 않는다. 401이든 로그아웃이든 브라우저 로그인은
   시작하지 않았다(1.0.92 실측 — 모델 호출은 아니다). 위임 이력에는 행을 남기지 않는다.

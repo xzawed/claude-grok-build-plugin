@@ -26722,11 +26722,13 @@ function tokenCounts(o) {
   return { inputTokens, outputTokens, totalTokens, modelCalls, ...optional2 };
 }
 function byModel(o) {
+  if (o === void 0) return void 0;
+  if (!isObj(o)) return "unreadable";
   const out = {};
-  if (!isObj(o)) return out;
   for (const [model, v] of Object.entries(o)) {
     const c = tokenCounts(v);
-    if (c) out[model] = c;
+    if (!c) return "unreadable";
+    out[model] = c;
   }
   return out;
 }
@@ -26742,6 +26744,8 @@ function parseSessionUsage(stdout, turn) {
   }
   const counts = tokenCounts(scope);
   if (!counts) return fail("grok usage\uC758 \uCD9C\uB825\uC5D0 \uD1A0\uD070 \uC218\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uB4E4\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", stdout);
+  const models = byModel(isObj(scope) ? scope.modelUsage : void 0);
+  if (models === "unreadable") return fail("grok usage\uC758 \uCD9C\uB825\uC5D0 \uBAA8\uB378\uBCC4 \uD1A0\uD070 \uC218\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uB4E4\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", stdout);
   const updatedAt = str(j.updatedAt);
   const model = isObj(scope) ? str(scope.primaryModelId) : void 0;
   return {
@@ -26751,7 +26755,7 @@ function parseSessionUsage(stdout, turn) {
     ...turn === void 0 ? {} : { turn },
     ...model === void 0 ? {} : { model },
     ...counts,
-    byModel: byModel(isObj(scope) ? scope.modelUsage : void 0)
+    ...models === void 0 ? {} : { byModel: models }
   };
 }
 function duArgs() {
@@ -26762,12 +26766,12 @@ function parseDu(stdout) {
   const j = parseJson(stdout);
   const totalBytes = isObj(j) ? num2(j.total_bytes) : void 0;
   if (!isObj(j) || totalBytes === void 0) return fail(DU_SHAPE, stdout);
-  const dirs = j.top_level_dirs ?? [];
-  if (!Array.isArray(dirs) || !dirs.every((d) => isObj(d) && typeof d.name === "string" && num2(d.bytes) !== void 0)) {
+  const dirs = j.top_level_dirs;
+  if (dirs !== void 0 && !(Array.isArray(dirs) && dirs.every((d) => isObj(d) && typeof d.name === "string" && num2(d.bytes) !== void 0))) {
     return fail(DU_SHAPE, stdout);
   }
   if (j.worktrees !== void 0 && !Array.isArray(j.worktrees)) return fail(DU_SHAPE, stdout);
-  const topLevelDirs = dirs.map((d) => ({ name: d.name, bytes: d.bytes }));
+  const topLevelDirs = Array.isArray(dirs) ? dirs.map((d) => ({ name: d.name, bytes: d.bytes })) : void 0;
   const schemaVersion = num2(j.schema_version);
   const grokHome2 = str(j.grok_home);
   const rootFilesBytes = num2(j.root_files_bytes);
@@ -26777,7 +26781,7 @@ function parseDu(stdout) {
     ...schemaVersion === void 0 ? {} : { schemaVersion },
     ...grokHome2 === void 0 ? {} : { grokHome: grokHome2 },
     totalBytes,
-    topLevelDirs,
+    ...topLevelDirs === void 0 ? {} : { topLevelDirs },
     ...rootFilesBytes === void 0 ? {} : { rootFilesBytes },
     ...Array.isArray(j.worktrees) ? { worktrees: j.worktrees } : {},
     ...registry2 === void 0 ? {} : { registry: registry2 }
@@ -26829,13 +26833,16 @@ function sessionsArgs(action, o) {
 }
 var SESSION_LINE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-z-])/i;
 var CONTINUATION_RE = /^[ \t]+\S/;
+var EMPTY_LINE = "No sessions found.";
 var TOTAL_RE = /^Total:[ \t]*(\d{1,9})$/;
-var isKnownLine = (t) => t === "No sessions found." || /^SESSION ID\b/.test(t) || /^\([^()]{0,200}\)$/.test(t);
+var isTableLine = (t) => /^SESSION ID\b/.test(t) || /^\([^()]{0,200}\)$/.test(t);
 var UNPARSED_MAX = 20;
 function parseSessions(stdout, stderr) {
   const sessions = [];
   const unparsed = [];
   let total;
+  let tableLines = 0;
+  let sawEmptyLine = false;
   let current;
   for (const line of stripAnsi(stdout).split(/\r?\n/)) {
     const m = SESSION_LINE_RE.exec(line);
@@ -26850,8 +26857,16 @@ function parseSessions(stdout, stderr) {
     }
     current = void 0;
     const t = line.trim();
-    if (t === "" || isKnownLine(t)) continue;
-    const tm = TOTAL_RE.exec(t);
+    if (t === "") continue;
+    if (t === EMPTY_LINE) {
+      sawEmptyLine = true;
+      continue;
+    }
+    if (isTableLine(t)) {
+      tableLines += 1;
+      continue;
+    }
+    const tm = total === void 0 ? TOTAL_RE.exec(t) : null;
     if (tm) {
       total = Number(tm[1]);
       continue;
@@ -26859,7 +26874,8 @@ function parseSessions(stdout, stderr) {
     unparsed.push(t);
   }
   const shape = "grok sessions\uC758 \uCD9C\uB825\uC744 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.";
-  if (sessions.length === 0 && (unparsed.length > 0 || (total ?? 0) > 0)) return fail(shape, stdout);
+  const measuredEmpty = unparsed.length === 0 && tableLines === 0 && (total === void 0 ? sawEmptyLine : total === 0);
+  if (sessions.length === 0 && !measuredEmpty) return fail(shape, stdout);
   const warnings = stripAnsi(stderr).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^warning:/i.test(l));
   return {
     ok: true,

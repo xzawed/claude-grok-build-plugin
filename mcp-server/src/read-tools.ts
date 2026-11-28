@@ -73,7 +73,8 @@ export interface SessionUsage extends TokenCounts {
   turn?: number;
   /** grok's primaryModelId for this scope. */
   model?: string;
-  byModel: Record<string, TokenCounts>;
+  /** Per-model counts. Absent when grok printed no modelUsage for this scope — never an empty stand-in. */
+  byModel?: Record<string, TokenCounts>;
 }
 
 function tokenCounts(o: unknown): TokenCounts | undefined {
@@ -91,12 +92,16 @@ function tokenCounts(o: unknown): TokenCounts | undefined {
   return { inputTokens, outputTokens, totalTokens, modelCalls, ...optional };
 }
 
-function byModel(o: unknown): Record<string, TokenCounts> {
+// The per-model counts: undefined when grok printed no modelUsage, 'unreadable' when it printed one this cannot read. An
+// empty object would say "no model ran" (the rule of the other reads, pre-merge review).
+function byModel(o: unknown): Record<string, TokenCounts> | undefined | 'unreadable' {
+  if (o === undefined) return undefined;
+  if (!isObj(o)) return 'unreadable';
   const out: Record<string, TokenCounts> = {};
-  if (!isObj(o)) return out;
   for (const [model, v] of Object.entries(o)) {
     const c = tokenCounts(v);
-    if (c) out[model] = c;
+    if (!c) return 'unreadable';
+    out[model] = c;
   }
   return out;
 }
@@ -113,6 +118,8 @@ export function parseSessionUsage(stdout: string, turn?: number): SessionUsage |
   }
   const counts = tokenCounts(scope);
   if (!counts) return fail('grok usage의 출력에 토큰 수가 1.0.92에서 잰 모양으로 들어 있지 않습니다.', stdout);
+  const models = byModel(isObj(scope) ? scope.modelUsage : undefined);
+  if (models === 'unreadable') return fail('grok usage의 출력에 모델별 토큰 수가 1.0.92에서 잰 모양으로 들어 있지 않습니다.', stdout);
   const updatedAt = str(j.updatedAt);
   const model = isObj(scope) ? str(scope.primaryModelId) : undefined;
   return {
@@ -122,7 +129,7 @@ export function parseSessionUsage(stdout: string, turn?: number): SessionUsage |
     ...(turn === undefined ? {} : { turn }),
     ...(model === undefined ? {} : { model }),
     ...counts,
-    byModel: byModel(isObj(scope) ? scope.modelUsage : undefined),
+    ...(models === undefined ? {} : { byModel: models }),
   };
 }
 
@@ -138,7 +145,8 @@ export interface DuResult {
   schemaVersion?: number;
   grokHome?: string;
   totalBytes: number;
-  topLevelDirs: { name: string; bytes: number }[];
+  /** grok's top-level folders. Absent when grok's output has no top_level_dirs key. */
+  topLevelDirs?: { name: string; bytes: number }[];
   rootFilesBytes?: number;
   /** grok's own worktrees, as grok reported them. Absent when grok's output has no worktrees key. */
   worktrees?: unknown[];
@@ -151,14 +159,14 @@ export function parseDu(stdout: string): DuResult | ReadFailure {
   const j = parseJson(stdout);
   const totalBytes = isObj(j) ? num(j.total_bytes) : undefined;
   if (!isObj(j) || totalBytes === undefined) return fail(DU_SHAPE, stdout);
-  // A shape it cannot read is a failure, never an empty list (pre-merge review): renamed entry keys or a non-array would
-  // otherwise read as "nothing there".
-  const dirs = j.top_level_dirs ?? [];
-  if (!Array.isArray(dirs) || !dirs.every((d) => isObj(d) && typeof d.name === 'string' && num(d.bytes) !== undefined)) {
+  // A shape it cannot read is a failure, never an empty list (pre-merge review): renamed entry keys, a non-array or null
+  // would otherwise read as "nothing there". A key grok did not print at all is left out, not shown as empty.
+  const dirs = j.top_level_dirs;
+  if (dirs !== undefined && !(Array.isArray(dirs) && dirs.every((d) => isObj(d) && typeof d.name === 'string' && num(d.bytes) !== undefined))) {
     return fail(DU_SHAPE, stdout);
   }
   if (j.worktrees !== undefined && !Array.isArray(j.worktrees)) return fail(DU_SHAPE, stdout);
-  const topLevelDirs = (dirs as Record<string, unknown>[]).map((d) => ({ name: d.name as string, bytes: d.bytes as number }));
+  const topLevelDirs = Array.isArray(dirs) ? dirs.map((d: Record<string, unknown>) => ({ name: d.name as string, bytes: d.bytes as number })) : undefined;
   const schemaVersion = num(j.schema_version);
   const grokHome = str(j.grok_home);
   const rootFilesBytes = num(j.root_files_bytes);
@@ -168,7 +176,7 @@ export function parseDu(stdout: string): DuResult | ReadFailure {
     ...(schemaVersion === undefined ? {} : { schemaVersion }),
     ...(grokHome === undefined ? {} : { grokHome }),
     totalBytes,
-    topLevelDirs,
+    ...(topLevelDirs === undefined ? {} : { topLevelDirs }),
     ...(rootFilesBytes === undefined ? {} : { rootFilesBytes }),
     ...(Array.isArray(j.worktrees) ? { worktrees: j.worktrees } : {}),
     ...(registry === undefined ? {} : { registry }),
@@ -272,21 +280,25 @@ export interface SessionsRead {
 // A line that starts with a session id, the id not being the head of a longer token.
 const SESSION_LINE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-z-])/i;
 const CONTINUATION_RE = /^[ \t]+\S/;
-// The other lines grok 1.0.92 printed (contract §18): a group label "(no label)", the table header, the empty list, and
-// search's total.
+// The other lines grok 1.0.92 printed (contract §18): the empty list, search's total (once), and — only above rows — the
+// table header and a group label "(no label)".
+const EMPTY_LINE = 'No sessions found.';
 const TOTAL_RE = /^Total:[ \t]*(\d{1,9})$/;
-const isKnownLine = (t: string) => t === 'No sessions found.' || /^SESSION ID\b/.test(t) || /^\([^()]{0,200}\)$/.test(t);
+const isTableLine = (t: string) => /^SESSION ID\b/.test(t) || /^\([^()]{0,200}\)$/.test(t);
 const UNPARSED_MAX = 20;
 
 /**
  * Each session line by its id. A table it cannot read is a failure, never an empty list (pre-merge review, MAJOR): with
- * no entry read, only the measured empty outputs pass ("No sessions found.", "Total: 0"); a "Total: N" above 0 with
- * nothing read fails too. Lines of no measured kind beside entries ride along in unparsedLines instead of vanishing.
+ * no entry read, only the measured empty outputs pass — "No sessions found.", one "Total: 0", or both. So an empty
+ * stdout, a "Total: N" above 0, a header or a group label with nothing read fails, and a second "Total:" line is a line
+ * of no measured kind. Lines of no measured kind beside entries ride along in unparsedLines instead of vanishing.
  */
 export function parseSessions(stdout: string, stderr: string): SessionsRead | ReadFailure {
   const sessions: SessionEntry[] = [];
   const unparsed: string[] = [];
   let total: number | undefined;
+  let tableLines = 0;
+  let sawEmptyLine = false;
   let current: SessionEntry | undefined;
   for (const line of stripAnsi(stdout).split(/\r?\n/)) {
     const m = SESSION_LINE_RE.exec(line);
@@ -301,13 +313,17 @@ export function parseSessions(stdout: string, stderr: string): SessionsRead | Re
     }
     current = undefined;
     const t = line.trim();
-    if (t === '' || isKnownLine(t)) continue;
-    const tm = TOTAL_RE.exec(t);
+    if (t === '') continue;
+    if (t === EMPTY_LINE) { sawEmptyLine = true; continue; }
+    if (isTableLine(t)) { tableLines += 1; continue; }
+    const tm = total === undefined ? TOTAL_RE.exec(t) : null;
     if (tm) { total = Number(tm[1]); continue; }
     unparsed.push(t);
   }
   const shape = 'grok sessions의 출력을 1.0.92에서 잰 모양으로 읽지 못했습니다.';
-  if (sessions.length === 0 && (unparsed.length > 0 || (total ?? 0) > 0)) return fail(shape, stdout);
+  // With no entry read, only a measured empty output passes: "No sessions found." with no total, or a "Total: 0".
+  const measuredEmpty = unparsed.length === 0 && tableLines === 0 && (total === undefined ? sawEmptyLine : total === 0);
+  if (sessions.length === 0 && !measuredEmpty) return fail(shape, stdout);
   const warnings = stripAnsi(stderr).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^warning:/i.test(l));
   return {
     ok: true,

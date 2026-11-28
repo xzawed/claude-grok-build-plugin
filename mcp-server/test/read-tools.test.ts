@@ -101,6 +101,20 @@ describe('session usage — grok usage -- <id> [turn]', () => {
     expect(Object.keys((r as { byModel: object }).byModel)).toEqual(['grok-other']);
   });
 
+  it('byModel is left out when grok printed no modelUsage, and a modelUsage it cannot read fails', () => {
+    // The rule of the other reads (pre-merge review): an empty byModel would say "no model ran". Derived shapes — grok
+    // 1.0.92 printed modelUsage as an object of full counts.
+    const j = JSON.parse(USAGE_SESSION);
+    delete j.session.modelUsage;
+    const r = parseSessionUsage(JSON.stringify(j));
+    expect(r).toMatchObject({ ok: true, modelCalls: 14 });
+    expect(r).not.toHaveProperty('byModel');
+    const k = JSON.parse(USAGE_SESSION);
+    for (const modelUsage of [[], null, 'x', { m: { inputTokens: 1 } }]) {
+      expect(parseSessionUsage(JSON.stringify({ ...k, session: { ...k.session, modelUsage } }))).toMatchObject({ ok: false });
+    }
+  });
+
   it('a parse failure keeps the end of what grok printed, and a failed run its stderr', async () => {
     expect(parseSessionUsage('not json')).toMatchObject({ ok: false, outputTail: 'not json' });
     const { run } = fakeRun('', USAGE_UNKNOWN_STDERR, ok({ status: 'error', exitCode: 1, stderrTail: USAGE_UNKNOWN_STDERR }));
@@ -191,6 +205,18 @@ describe("grok's home — du --json and the gc preview", () => {
     const r = parseDu(JSON.stringify(noWorktrees));
     expect(r).toMatchObject({ ok: true });
     expect(r).not.toHaveProperty('worktrees');
+  });
+
+  it('du leaves out a breakdown grok did not print, and refuses a null one', () => {
+    // The worktrees rule for top_level_dirs too: a missing key is left out, not shown as "no folders", and null is not a
+    // list (derived shapes — grok 1.0.92 printed both as arrays).
+    const j = JSON.parse(DU_JSON);
+    const { top_level_dirs: _gone, ...noDirs } = j;
+    const r = parseDu(JSON.stringify(noDirs));
+    expect(r).toMatchObject({ ok: true, totalBytes: 3134692 });
+    expect(r).not.toHaveProperty('topLevelDirs');
+    expect(parseDu(JSON.stringify({ ...j, top_level_dirs: null }))).toMatchObject({ ok: false });
+    expect(parseDu(JSON.stringify({ ...j, worktrees: null }))).toMatchObject({ ok: false });
   });
 
   it('the gc preview always passes --dry-run and an age in hours (grok 1.0.92 refuses a bare number)', () => {
@@ -303,16 +329,46 @@ describe('sessions — list and search', () => {
     expect(parseSessions(searchIndented, '')).toMatchObject({ ok: false });
     // An id followed by a letter is a longer token, not a session line (mutant S7).
     expect(parseSessions(`${ID}x  2026-11-28  local  s\n`, '')).toMatchObject({ ok: false });
+    // The empty-list line does not excuse a line of no measured kind beside it (mutant N1).
+    expect(parseSessions('No sessions found.\nsomething grok 1.0.92 never printed\n', '')).toMatchObject({ ok: false });
   });
 
   it('a Total above 0 with nothing read is a failure on its own', () => {
     // Only the total, no other line: the mutation check found no test isolating this rule (its mutant N2 survived).
     expect(parseSessions('\nTotal: 2\n', '')).toMatchObject({ ok: false });
+    // Nor does the empty-list line make a total above 0 an empty list (mutant N19).
+    expect(parseSessions('No sessions found.\nTotal: 5\n', '')).toMatchObject({ ok: false });
+    expect(parseSessions('No sessions found.\nTotal: 0\n', '')).toMatchObject({ ok: true, count: 0, total: 0 });
   });
 
   it('the measured empty outputs are still an empty list', () => {
     expect(parseSessions(SESSIONS_LIST_EMPTY, '')).toEqual({ ok: true, count: 0, sessions: [], warnings: [] });
     expect(parseSessions(SESSIONS_SEARCH_NONE, '')).toMatchObject({ ok: true, count: 0, sessions: [], total: 0 });
+  });
+
+  it('a header or a group label with no row under it is a failure — no measured empty output has one', () => {
+    // grok 1.0.92 printed the header and "(no label)" only above rows. A folder with no sessions printed "No sessions
+    // found." (measured), so a table whose rows all vanished is not "no sessions" (design §3).
+    const headerOnly = SESSIONS_LIST_HERE.slice(0, SESSIONS_LIST_HERE.indexOf(`\n${ID}`) + 1);
+    expect(headerOnly).toMatch(/SESSION ID[^\n]*\n$/);
+    expect(parseSessions(headerOnly, '')).toMatchObject({ ok: false });
+    expect(parseSessions('\n(no label)\n', '')).toMatchObject({ ok: false });
+    // Nor does an empty-list line or a "Total: 0" beside them make it empty (mutant N10).
+    expect(parseSessions('(no label)\nNo sessions found.\n', '')).toMatchObject({ ok: false });
+    expect(parseSessions(`${headerOnly}Total: 0\n`, '')).toMatchObject({ ok: false });
+  });
+
+  it('an empty stdout is a failure — both measured empty outputs print a line saying so', () => {
+    // No line broke the rule, so nothing read once passed as "no sessions".
+    expect(parseSessions('', '')).toMatchObject({ ok: false });
+    expect(parseSessions('\n\n', '')).toMatchObject({ ok: false });
+    expect(parseSessions('', SESSIONS_LIST_CLOUD_WARNING)).toMatchObject({ ok: false });
+  });
+
+  it('a second Total is a line of no measured kind, not a new total', () => {
+    // 1.0.92 printed one. Read as a new total, "Total: 3" then "Total: 0" came back as an empty list.
+    expect(parseSessions('\nTotal: 3\nTotal: 0\n', '')).toMatchObject({ ok: false });
+    expect(parseSessions(`${SESSIONS_SEARCH}Total: 7\n`, '')).toMatchObject({ ok: true, count: 1, total: 1, unparsedLines: ['Total: 7'] });
   });
 
   it('a colour code around the id is read through', () => {

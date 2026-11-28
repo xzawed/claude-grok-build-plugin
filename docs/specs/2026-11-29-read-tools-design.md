@@ -85,7 +85,8 @@
   - `model`(`primaryModelId`);
   - 토큰: `inputTokens`·`cachedReadTokens`·`cacheCreationTokens`·`outputTokens`·`reasoningTokens`·`totalTokens`;
   - `modelCalls`;
-  - 모델별 같은 수(`byModel`).
+  - 모델별 같은 수(`byModel`). grok의 출력에 `modelUsage`가 없으면 빼고, 읽을 수 없는 `modelUsage`는 실패다 — 빈 `byModel`은 "돈 모델이
+    없다"는 말이 된다(머지 전 리뷰의 원칙을 이 읽기에도 맞췄다).
 - **싣지 않는 것.** 달러(`costUsdTicks`)는 청구가 아니고, `turnCount`는 턴이 모델 호출이 아니라서다(기능 보강 문서).
 - **토큰 함정**은 도구 설명과 `docs/04`에 둔다(계약 §2):
   - `inputTokens`는 캐시 읽기를 포함한다;
@@ -101,8 +102,8 @@
 
 - **`grok_du`.** `grok du --json`을 돌린다.
   - 고른 필드만 돌려준다: `schemaVersion`·`grokHome`·`totalBytes`·`topLevelDirs`·`rootFilesBytes`·`worktrees`(grok이 준 그대로)·`registry`.
-  - 읽을 수 없는 모양은 빈 목록이 아니라 실패다(머지 전 리뷰): 배열이 아닌 `worktrees`, 항목의 키가 바뀐 `top_level_dirs`.
-    `worktrees` 키가 없으면 필드를 빼서, "워크트리가 없다"고 말하지 않는다.
+  - 읽을 수 없는 모양은 빈 목록이 아니라 실패다(머지 전 리뷰): 배열이 아니거나 `null`인 `worktrees`·`top_level_dirs`, 항목의 키가 바뀐
+    `top_level_dirs`. 두 키가 없으면 필드를 빼서, "워크트리가 없다"거나 "폴더가 없다"고 말하지 않는다.
   - `--clean`·`--clean-orphaned`·`--yes`는 넘기지 않는다.
 - **`grok_gc_preview`.** `grok worktree gc --dry-run --max-age <시간>h`를 돌린다.
   - `max_age_days`(기본 7)를 시간으로 바꿔 넘기고, 최소는 1h다. 1.0.92는 단위 없는 수를 거부한다.
@@ -132,6 +133,11 @@
 - **읽지 못하면 실패(머지 전 리뷰의 MAJOR).** 읽은 항목이 없을 때 빈 목록으로 받는 것은 잰 빈 출력뿐이다("No sessions found.",
   "Total: 0"). 그 밖의 줄이 있거나, "Total: N"이 0보다 큰데 하나도 읽지 못하면 실패다. 들여 쓴 행이나 색 코드처럼 1.0.92에서 보지 못한
   모양을 "세션 없음"으로 말하지 않기 위해서다.
+  - 표 머리글과 그룹 라벨("(no label)")도 "그 밖의 줄"이다. 1.0.92는 그 둘을 행 위에만 찍었고, 세션이 없는 폴더에는 "No sessions
+    found."를 찍었다(실측). 그래서 행 없이 그 둘만 있으면 실패다.
+  - 1.0.92는 "Total:" 줄을 한 번 찍었다. 두 번째 "Total:" 줄은 잰 적 없는 종류의 줄로 본다. 새 합계로 읽으면 "Total: 3" 뒤의
+    "Total: 0"이 빈 목록이 된다.
+  - 아무 줄도 없는(비었거나 빈 줄뿐인) stdout도 실패다. 잰 빈 출력은 둘 다 그 사실을 말하는 줄을 찍었다.
 - **풀어 쓰지 않는 것.** 열 이름이나 날짜는 풀지 않는다. 표 모양은 grok이 바꿀 수 있고, 안정적인 것은 id 줄이다(기능 보강 문서의 "잴 것").
 - **설명에 둘 것.** 클라우드 세션을 묻는 GET 하나를 xAI API에 보낸다(세션이 있으면 인증된다). search는 그 요청에 검색어를 싣는다. 모델
   호출은 아니다.

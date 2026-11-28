@@ -38,7 +38,7 @@ import { isAbsolute } from 'node:path';
 import { getServerVersion } from './version.js';
 import {
   isSessionId, readSessionUsage, readGrokDu, previewGrokGc, readGrokSessions, sessionsInputProblem,
-  SESSIONS_LIMIT_MAX, SESSIONS_QUERY_MAX,
+  SESSIONS_LIMIT_DEFAULT, SESSIONS_LIMIT_MAX, SESSIONS_QUERY_MAX, GC_MAX_AGE_DAYS,
 } from './read-tools.js';
 import type { AuthMode, DelegateStatus } from './types.js';
 
@@ -414,12 +414,12 @@ export function buildServer(
     {
       description:
         'Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report — or with apply, remove — worktrees older than max_age_days; dry run by default). Never auto-commits. '
-        + 'Two read-only actions look at GROK\'S OWN home (~/.grok) and grok\'s own worktrees instead, not the wrapper\'s: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` — what grok\'s own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI\'s API for its settings (measured on grok 1.0.92 — no model call).',
+        + 'Two read-only actions look at GROK\'S OWN home (~/.grok) and grok\'s own worktrees instead, not the wrapper\'s: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` — what grok\'s own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI\'s API for its settings and bundles (measured on grok 1.0.92 — no model call). A report grok did not call a dry run is a failure, never a preview.',
       inputSchema: z.object({
         action: z.enum(['list', 'diff', 'apply', 'remove', 'prune', 'grok_du', 'grok_gc_preview']).describe('Lifecycle action, or one of the two reads of grok\'s own home (grok_du, grok_gc_preview).'),
         cwd: z.string().describe('Absolute path of the main repository. For grok_du and grok_gc_preview: the folder grok runs in (a relative GROK_HOME resolves there).'),
         worktree_path: z.string().optional().describe('Absolute worktree path (required for diff/apply/remove).'),
-        max_age_days: z.number().positive().optional().describe('prune and grok_gc_preview: age threshold in days (default 7).'),
+        max_age_days: z.number().positive().optional().describe(`prune and grok_gc_preview: age threshold in days (default 7; grok_gc_preview takes at most ${GC_MAX_AGE_DAYS}).`),
         apply: z.boolean().optional().describe('prune only: actually remove. Omitted or false = dry run that only reports candidates.'),
         force: z.boolean().optional().describe('remove only: delete even though the worktree still holds uncommitted work. This plugin never commits, so that work cannot be recovered — run diff or apply first.'),
       }).strict(),
@@ -467,11 +467,12 @@ export function buildServer(
     'grok_build_sessions',
     {
       description: 'Read grok\'s own session records and return each session\'s id with the lines grok printed for it: list (the recent sessions of cwd\'s folder, or of every folder with all:true) or search (by keyword in summaries and first prompts — cwd\'s folder only, as grok searches). Read-only: never deletes. '
-        + 'Each call sends one authenticated GET to xAI\'s API for cloud sessions (measured on grok 1.0.92 — no model call); when that fails, warnings says so and the local sessions still come back. Writes no history row. An id fits grok_build_delegate\'s resume and grok_build_usage\'s session_id.',
+        + 'Each call sends one GET to xAI\'s API for cloud sessions, authenticated when grok holds a session (measured on grok 1.0.92 — no model call); search sends the query in it. When that fails, warnings says so and the local sessions still come back. '
+        + 'The result names the folder grok ran in (cwd), search carries grok\'s total, and lines of a kind not seen from grok ride along in unparsedLines; output this tool cannot read at all is a failure, never an empty list. Writes no history row. An id fits grok_build_delegate\'s resume and grok_build_usage\'s session_id.',
       inputSchema: z.object({
         action: z.enum(['list', 'search']).describe('list: recent sessions; search: sessions matching query.'),
         query: z.string().optional().describe(`search only: one line, 1–${SESSIONS_QUERY_MAX} characters. Passed after --, so a leading - is part of the query.`),
-        limit: z.number().int().min(1).max(SESSIONS_LIMIT_MAX).optional().describe(`Maximum sessions to show (default 20, as grok; at most ${SESSIONS_LIMIT_MAX}).`),
+        limit: z.number().int().min(1).max(SESSIONS_LIMIT_MAX).optional().describe(`Maximum sessions to show (default ${SESSIONS_LIMIT_DEFAULT}, as grok; at most ${SESSIONS_LIMIT_MAX}).`),
         all: z.boolean().optional().describe('list only: sessions from every folder and repository, not only cwd\'s.'),
         cwd: z.string().optional().describe('Absolute folder grok runs in — list and search cover its sessions. Default: the server\'s working directory.'),
       }).strict(),

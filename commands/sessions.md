@@ -8,9 +8,13 @@ description: List, search, or delete Grok sessions (no restore — use /grok:res
   does not search other folders).
 - Pass the user's project as an absolute `cwd`. Add `limit` (1–100, default 20) if they asked for a number.
 
-Present each entry's `id` with its `lines`, which are what grok printed. If `warnings` is
-non-empty, say so in one line: the cloud sessions could not be read, but the local ones are there.
-Each call sends one authenticated request to xAI's API for cloud sessions; that is not a model call.
+Present each entry's `id` with its `lines`, which are what grok printed.
+- If `warnings` is non-empty, say so in one line: the cloud sessions could not be read, but the local ones are there.
+  A warning that says the token is invalid or expired means the user should sign in again with `/grok:login`.
+- If `unparsedLines` is there, show those lines as they are.
+
+Each call sends one request to xAI's API for cloud sessions, with the user's grok session when there is one. A search
+sends the query in it, so do not search for anything the user would not send to xAI. It is not a model call.
 
 **Delete** stays on `grok_cli` with `args` `["sessions", "delete", "<id>"]`.
 - Confirm the exact session with the user first.

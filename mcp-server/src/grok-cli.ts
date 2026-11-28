@@ -833,6 +833,20 @@ export async function defaultFolderStarts(
   });
 }
 
+export interface GrokCliRunOptions {
+  cwd?: string;
+  timeoutMs?: number;
+  maxChars?: number;
+  /**
+   * Bundle 5 (docs/specs/2026-11-29-read-tools-design.md): the structured reads parse grok's whole output, which the result
+   * clips to maxChars. Called once when a spawn returned (not for a run refused before it) with stdout and stderr as the
+   * runner kept them — unclipped, but under its own caps (16 MiB of stdout, 1 MiB of stderr, STDOUT_CAP_BYTES in
+   * delegate.ts) — and whether the read was cut short. A function cannot arrive as MCP input, so grok_cli's own surface
+   * does not change.
+   */
+  onOutput?: (stdout: string, stderr: string, cutShort: boolean) => void;
+}
+
 // Runs an arbitrary grok subcommand under the billing-safe env (subscription strips API keys +
 // prepends the grok bin dir). Non-headless commands are refused (no spawn) instead of hanging.
 /*
@@ -845,18 +859,6 @@ export async function defaultFolderStarts(
  * buildGrokEnv('subscription', …) — it never runs grok, and never holds the API-key variables buildGrokEnv strips
  * (a key a config.toml `env_key` names is passed on, as it is to a subscription-mode grok — contract §10).
  */
-export interface GrokCliRunOptions {
-  cwd?: string;
-  timeoutMs?: number;
-  maxChars?: number;
-  /**
-   * Bundle 5 (docs/specs/2026-11-29-read-tools-design.md): the structured reads parse grok's whole output, which the result
-   * clips. Called once with the untruncated stdout and stderr when a spawn returned (not for a run refused before it), and
-   * whether the read was cut short. A function cannot arrive as MCP input, so grok_cli's own surface does not change.
-   */
-  onOutput?: (stdout: string, stderr: string, cutShort: boolean) => void;
-}
-
 export async function runGrokCli(
   mode: AuthMode,
   args: string[],

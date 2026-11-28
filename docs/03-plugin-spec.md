@@ -29,6 +29,7 @@ claude-grok-build-plugin/
 │   │   ├── hook-entry.ts      # hook 실행 진입점 (실제 stdin/stdout/deps) → dist/hook.js
 │   │   ├── prompt-flags.ts    # extractPromptRun()/mayRunTurn() — 턴을 쓰는 인자 판별 (hook이 import하는 리프 모듈)
 │   │   ├── grok-cli.ts        # runGrokCli() — 빌링 안전 임의 grok 서브커맨드 (비-헤드리스 denylist, timeout)
+│   │   ├── read-tools.ts      # grok 자신의 기록 읽기 — usage <id>·du·gc 미리보기·sessions (v0.2.58)
 │   │   ├── status.ts          # buildStatusSnapshot() — auth+usage 대시보드
 │   │   ├── config-keys.ts     # configBillingCaveat() — config.toml 모델별 키 → billingCaveat (막지 않음)
 │   │   ├── routing.ts         # routeTask() — LOW/MEDIUM/HIGH 추천

@@ -1640,13 +1640,21 @@ docker run --rm --network host --privileged \
     세션만이고, `--all`은 모든 폴더다. `-n 0`은 "No sessions found."이다.
   - search: 항목마다 "<UUID> (score: …)  <날짜>" 줄과 들여 쓴 요약·발췌 줄, 끝에 "Total: N". 현재 폴더만 찾고, `--all`이 없다.
   - `--` 뒤의 검색어는 `-`로 시작해도 검색어다. `--` 없는 `-STATIC`은 exit 2다(clap이 `-S`를 플래그로 읽는다).
-  - 둘 다 클라우드 세션을 묻는 `GET /v1/sessions/search` 하나를 보낸다. 실패하면 stderr에 "warning: couldn't list cloud sessions: …"
-    (search는 "warning: remote session search failed: …")를 남기고 exit 0으로 로컬 세션을 찍는다. 실제 홈에서는 경고 없이 같은
-    표였다.
+  - 둘 다 클라우드 세션을 묻는 GET 하나를 보낸다.
+    - list는 `/v1/sessions/search?limit=100`, search는 `/v1/sessions/search?limit=100&query=<검색어>`다. 검색어가 xAI API로 간다. `-n`과
+      상관없이 `limit=100`이다.
+    - 세션이 있으면 `authorization` 헤더가 붙고, `auth.json`이 없으면(로그아웃) 붙지 않는다.
+    - 실패하면 stderr에 "warning: couldn't list cloud sessions: …"(search는 "warning: remote session search failed: …")를 남기고 exit 0으로
+      로컬 세션을 찍는다. 실제 홈에서는 경고 없이 같은 표였다.
+  - search의 "Total: N"은 시드 둘을 한 폴더에 둔 `-n 1`·`-n 5`에서 모두 1이었다(찾은 것이 하나뿐이었다). 그래서 보여 준 수인지 모든
+    일치인지는 가르지 못했다.
+  - gc는 로그아웃이면 요청을 하나도 보내지 않았다.
 - **래퍼가 쓰는 곳.** v0.2.58의 `grok_build_usage`(`session_id`), `grok_build_worktree`(`grok_du`·`grok_gc_preview`),
   `grok_build_sessions`(`read-tools.ts`).
 - **거절된 세션.** 로그인 경로(§7 E)는 시작 때의 모델 카탈로그 요청에서 시작되는데, 이 명령들은 `/v1/models`를 묻지 않았다.
   - 읽기의 그 요청에 401로 답해도(`/v1/sessions/search`, gc는 `/v1/settings`) 셋 다 로그인을 시작하지 않았다. `auth.json`은
     그대로였고 exit 0이었다(A68 정지를 건 채 잼).
+  - 모든 요청에 401로 답해도, 그리고 `auth.json`이 없어도(로그아웃) 네 명령(`usage`·`du`·gc·sessions) 모두 로그인을 시작하지 않았고
+    exit 0이었다. 모두-401의 gc는 GET 셋(설정 둘·번들 하나)에서 멈췄다.
   - sessions는 stderr에 "…: Your auth token is invalid or expired. Run `grok login` to re-authenticate."를 남기고 로컬 세션을 찍었다.
   - gc는 같은 보고를 찍었다.

@@ -25,7 +25,7 @@ describe('resolveAuthMode', () => {
 describe('startup failure report (A12)', () => {
   // MEASURED 2026-09-06, `GROK_BUILD_AUTH_MODE=nonsense node mcp-server/dist/index.js`:
   // exit 1 after 499ms, and six stack frames into dist/index.js:13327 around the one line that
-  // actually says what to fix. All nine tools and every /grok:* command vanish together, and the
+  // actually says what to fix. Every tool and every /grok:* command vanish together, and the
   // client only sees a connection failure — so the log is the operator's only lead.
   it('turns our own configuration error into one actionable line', () => {
     const line = formatStartupFailure(new Error('Invalid GROK_BUILD_AUTH_MODE: "nonsense". Expected "subscription" or "api".'));

@@ -7,7 +7,7 @@ import { describe, it, expect } from 'vitest';
 import {
   isSessionId, sessionUsageArgs, parseSessionUsage, duArgs, parseDu, gcPreviewArgs, parseGcReport,
   sessionsArgs, parseSessions, grokErrorMessage, readSessionUsage, readGrokDu, previewGrokGc, readGrokSessions,
-  sessionsInputProblem, type RunGrokCli,
+  sessionsInputProblem, type RunGrokCli, type SessionsRead,
 } from '../src/read-tools.js';
 import type { GrokCliResult } from '../src/grok-cli.js';
 import {
@@ -29,6 +29,13 @@ function fakeRun(stdout: string, stderr: string, result: GrokCliResult, cutShort
     return result;
   };
   return { run, calls };
+}
+
+/** parseSessions, asserting it read (a cast would hide a failure). */
+function readOk(stdout: string, stderr: string): SessionsRead {
+  const r = parseSessions(stdout, stderr);
+  if (!r.ok) throw new Error(`expected a read, got: ${r.message}`);
+  return r;
 }
 
 // Flags that delete, confirm a deletion or skip a guard. (`--json` is a separate rule: on `usage` it is the plan-limit read,
@@ -83,6 +90,23 @@ describe('session usage — grok usage -- <id> [turn]', () => {
     expect(parseSessionUsage(USAGE_TURN, 2)).toMatchObject({ ok: false });
   });
 
+  it("a turn's model and byModel are the turn's own, not the session's", () => {
+    // Derived from the measured turn: the turn ran on another model, so the session's numbers would be wrong here
+    // (pre-merge review, mutants S10 and S11 — the measured turn and session share one model and hid the difference).
+    const j = JSON.parse(USAGE_TURN);
+    j.turns[0].primaryModelId = 'grok-other';
+    j.turns[0].modelUsage = { 'grok-other': j.turns[0].modelUsage['grok-4.7-build'] };
+    const r = parseSessionUsage(JSON.stringify(j), 1);
+    expect(r).toMatchObject({ ok: true, model: 'grok-other', byModel: { 'grok-other': { modelCalls: 4 } } });
+    expect(Object.keys((r as { byModel: object }).byModel)).toEqual(['grok-other']);
+  });
+
+  it('a parse failure keeps the end of what grok printed, and a failed run its stderr', async () => {
+    expect(parseSessionUsage('not json')).toMatchObject({ ok: false, outputTail: 'not json' });
+    const { run } = fakeRun('', USAGE_UNKNOWN_STDERR, ok({ status: 'error', exitCode: 1, stderrTail: USAGE_UNKNOWN_STDERR }));
+    expect(await readSessionUsage(run, 'subscription', { sessionId: ID })).toMatchObject({ ok: false, stderrTail: USAGE_UNKNOWN_STDERR });
+  });
+
   it('refuses output that is not the measured JSON', () => {
     expect(parseSessionUsage('not json')).toMatchObject({ ok: false });
     expect(parseSessionUsage('{"sessionId": 5}')).toMatchObject({ ok: false });
@@ -131,6 +155,9 @@ describe('session usage — grok usage -- <id> [turn]', () => {
     const { run, calls } = fakeRun(USAGE_SESSION, '', ok());
     expect(await readSessionUsage(run, 'subscription', { sessionId: 'nope' })).toMatchObject({ ok: false });
     expect(await readSessionUsage(run, 'subscription', { sessionId: ID, turn: 0 })).toMatchObject({ ok: false });
+    // Past the safe integers String() prints an exponent ("1e+21"), not a turn number. The tool's schema (zod 4's
+    // .int()) already refuses those; this is the read's own check beside it (Grok falsification of bundle 5, row 7).
+    expect(await readSessionUsage(run, 'subscription', { sessionId: ID, turn: 1e21 })).toMatchObject({ ok: false });
     expect(calls).toHaveLength(0);
   });
 });
@@ -151,7 +178,19 @@ describe("grok's home — du --json and the gc preview", () => {
       worktrees: [],
       registry: 'absent',
     });
-    expect(parseDu('nope')).toMatchObject({ ok: false });
+    expect(parseDu('nope')).toMatchObject({ ok: false, outputTail: 'nope' });
+  });
+
+  it('du refuses a shape it cannot read rather than reporting it empty', () => {
+    // Pre-merge review (MINOR): a non-array worktrees, or dir entries with renamed keys, read as "nothing" before.
+    const j = JSON.parse(DU_JSON);
+    expect(parseDu(JSON.stringify({ ...j, worktrees: { a: 1 } }))).toMatchObject({ ok: false });
+    expect(parseDu(JSON.stringify({ ...j, top_level_dirs: [{ name: 'sessions', size: 5 }] }))).toMatchObject({ ok: false });
+    expect(parseDu(JSON.stringify({ ...j, top_level_dirs: 'x' }))).toMatchObject({ ok: false });
+    const { worktrees: _gone, ...noWorktrees } = j;
+    const r = parseDu(JSON.stringify(noWorktrees));
+    expect(r).toMatchObject({ ok: true });
+    expect(r).not.toHaveProperty('worktrees');
   });
 
   it('the gc preview always passes --dry-run and an age in hours (grok 1.0.92 refuses a bare number)', () => {
@@ -164,8 +203,18 @@ describe("grok's home — du --json and the gc preview", () => {
     expect(parseGcReport(GC_DRY_RUN)).toEqual({
       ok: true, dryRun: true, deadRecords: 0, expiredWorktrees: 0, skippedGuarded: 0, report: GC_DRY_RUN,
     });
-    expect(parseGcReport(GC_DRY_RUN.replace('Dry run: no changes made.\n', ''))).toMatchObject({ ok: true, dryRun: false });
+    // Without grok's dry-run line the counts are not shown as a preview at all (pre-merge review, MINOR).
+    expect(parseGcReport(GC_DRY_RUN.replace('Dry run: no changes made.\n', ''))).toMatchObject({ ok: false });
     expect(parseGcReport('something else')).toMatchObject({ ok: false });
+    // The dry-run line alone, with no count line under it, is not a report either (its own rule — a mutant survived
+    // while the banner check failed every other case first).
+    expect(parseGcReport('Dry run: no changes made.\nGC report:\n')).toMatchObject({ ok: false });
+  });
+
+  it('the gc preview defaults to 7 days', async () => {
+    const { run, calls } = fakeRun(GC_DRY_RUN, '', ok());
+    await previewGrokGc(run, 'subscription', { cwd: '/w' });
+    expect(calls[0].args).toEqual(['worktree', 'gc', '--dry-run', '--max-age', '168h']);
   });
 
   it('runs both through runGrokCli in the given folder', async () => {
@@ -175,6 +224,17 @@ describe("grok's home — du --json and the gc preview", () => {
     const gc = fakeRun(GC_DRY_RUN, '', ok());
     expect(await previewGrokGc(gc.run, 'subscription', { cwd: '/w', maxAgeDays: 7 })).toMatchObject({ ok: true, dryRun: true });
     expect(gc.calls[0]).toMatchObject({ args: ['worktree', 'gc', '--dry-run', '--max-age', '168h'], opts: { cwd: '/w' } });
+  });
+
+  it('an age past 36500 days is refused before running — hours that large print as an exponent', async () => {
+    // max_age_days is z.number().positive(), which takes 1e19 and 1e300 (measured with zod 4.6.7): 24 × 1e300 hours
+    // would reach grok as "2.4e+301h". Found while answering the Grok falsification of bundle 5 (its row 7, for turn).
+    const { run, calls } = fakeRun(GC_DRY_RUN, '', ok());
+    for (const d of [36501, 1e19, 1e300]) {
+      expect(await previewGrokGc(run, 'subscription', { cwd: '/w', maxAgeDays: d }), String(d)).toMatchObject({ ok: false });
+    }
+    expect(calls).toHaveLength(0);
+    expect(gcPreviewArgs(36500)).toEqual(['worktree', 'gc', '--dry-run', '--max-age', '876000h']);
   });
 
   it("a failed gc preview is grok's words", async () => {
@@ -188,6 +248,7 @@ describe("grok's home — du --json and the gc preview", () => {
 describe('sessions — list and search', () => {
   it('builds list and search, the query always behind --', () => {
     expect(sessionsArgs('list', { limit: 5 })).toEqual(['sessions', 'list', '-n', '5']);
+    expect(sessionsArgs('list', { limit: 5, all: false })).toEqual(['sessions', 'list', '-n', '5']);
     expect(sessionsArgs('list', { limit: 20, all: true })).toEqual(['sessions', 'list', '-n', '20', '--all']);
     expect(sessionsArgs('search', { limit: 5, query: 'STATIC' })).toEqual(['sessions', 'search', '-n', '5', '--', 'STATIC']);
     expect(sessionsArgs('search', { limit: 5, query: '-STATIC' })).toEqual(['sessions', 'search', '-n', '5', '--', '-STATIC']);
@@ -215,12 +276,12 @@ describe('sessions — list and search', () => {
       sessions: [{ id: ID, lines: [`${ID}  2026-11-28  2026-11-28  local       Payment 402 reason and caveat analysis`] }],
       warnings: ["warning: couldn't list cloud sessions: session search failed: 404 Not Found"],
     });
-    expect(parseSessions(SESSIONS_LIST_ALL, '').sessions.map((s) => s.id)).toEqual([ID, 'd27104fb-abd1-4839-a6bb-fda1fea8b40f']);
+    expect(readOk(SESSIONS_LIST_ALL, '').sessions.map((s) => s.id)).toEqual([ID, 'd27104fb-abd1-4839-a6bb-fda1fea8b40f']);
     expect(parseSessions(SESSIONS_LIST_EMPTY, '')).toEqual({ ok: true, count: 0, sessions: [], warnings: [] });
   });
 
   it('a search entry keeps its indented summary and excerpt lines, not the total', () => {
-    const r = parseSessions(SESSIONS_SEARCH, SESSIONS_SEARCH_WARNING);
+    const r = readOk(SESSIONS_SEARCH, SESSIONS_SEARCH_WARNING);
     expect(r.count).toBe(1);
     expect(r.sessions[0].id).toBe(ID);
     expect(r.sessions[0].lines).toEqual([
@@ -232,8 +293,52 @@ describe('sessions — list and search', () => {
     expect(parseSessions(SESSIONS_SEARCH_NONE, '')).toMatchObject({ count: 0, sessions: [] });
   });
 
+  // Pre-merge review (MAJOR): a table this parser cannot read must not come back as "no sessions". The shapes below are
+  // derived from the measured output — indented rows, a colour code around the id, a search entry indented — none of them
+  // seen from grok 1.0.92, which is the point: grok updates itself.
+  it('a table it cannot read is a failure, not an empty list', () => {
+    const indented = SESSIONS_LIST_HERE.replace(`\n${ID}`, `\n  ${ID}`);
+    expect(parseSessions(indented, '')).toMatchObject({ ok: false });
+    const searchIndented = SESSIONS_SEARCH.replace(ID, `  ${ID}`);
+    expect(parseSessions(searchIndented, '')).toMatchObject({ ok: false });
+    // An id followed by a letter is a longer token, not a session line (mutant S7).
+    expect(parseSessions(`${ID}x  2026-11-28  local  s\n`, '')).toMatchObject({ ok: false });
+  });
+
+  it('a Total above 0 with nothing read is a failure on its own', () => {
+    // Only the total, no other line: the mutation check found no test isolating this rule (its mutant N2 survived).
+    expect(parseSessions('\nTotal: 2\n', '')).toMatchObject({ ok: false });
+  });
+
+  it('the measured empty outputs are still an empty list', () => {
+    expect(parseSessions(SESSIONS_LIST_EMPTY, '')).toEqual({ ok: true, count: 0, sessions: [], warnings: [] });
+    expect(parseSessions(SESSIONS_SEARCH_NONE, '')).toMatchObject({ ok: true, count: 0, sessions: [], total: 0 });
+  });
+
+  it('a colour code around the id is read through', () => {
+    const ESC = String.fromCharCode(27);
+    const coloured = SESSIONS_LIST_HERE.replace(`${ID}  2026`, `${ESC}[1m${ID}${ESC}[0m  2026`);
+    const r = parseSessions(coloured, '');
+    expect(r).toMatchObject({ ok: true, count: 1 });
+    expect((r as { sessions: { id: string; lines: string[] }[] }).sessions[0]).toEqual({
+      id: ID, lines: [`${ID}  2026-11-28  2026-11-28  local       Payment 402 reason and caveat analysis`],
+    });
+  });
+
+  it('a line it does not know rides along, and is not dropped', () => {
+    const r = parseSessions(`${SESSIONS_LIST_ALL}3 cloud sessions from other folders hidden; use --all\n`, '');
+    expect(r).toMatchObject({ ok: true, count: 2, unparsedLines: ['3 cloud sessions from other folders hidden; use --all'] });
+  });
+
+  it("search's Total is kept, and an entry ends before it", () => {
+    const tight = SESSIONS_SEARCH.replace('\n\nTotal: 1', '\nTotal: 1');
+    const r = parseSessions(tight, '');
+    expect(r).toMatchObject({ ok: true, count: 1, total: 1 });
+    expect((r as { sessions: { lines: string[] }[] }).sessions[0].lines).toHaveLength(3);
+  });
+
   it('only warning: lines become warnings', () => {
-    expect(parseSessions(SESSIONS_LIST_EMPTY, `debug: started\n${SESSIONS_LIST_CLOUD_WARNING}trace\n`).warnings)
+    expect(readOk(SESSIONS_LIST_EMPTY, `debug: started\n${SESSIONS_LIST_CLOUD_WARNING}trace\n`).warnings)
       .toEqual(["warning: couldn't list cloud sessions: session search failed: 404 Not Found"]);
   });
 
@@ -275,11 +380,17 @@ describe('sessions — list and search', () => {
     const search = fakeRun(SESSIONS_SEARCH, SESSIONS_SEARCH_WARNING, ok());
     const s = await readGrokSessions(search.run, 'subscription', { action: 'search', limit: 5, query: 'STATIC', cwd: '/w' });
     expect(s).toMatchObject({ ok: true, count: 1, scope: 'folder' });
+    // A plain list is the folder's (mutant S3), and the result names the folder grok ran in (pre-merge review, MINOR).
+    const plain = fakeRun(SESSIONS_LIST_HERE, '', ok({ cwd: '/resolved' }));
+    expect(await readGrokSessions(plain.run, 'subscription', { action: 'list' })).toMatchObject({ ok: true, scope: 'folder', cwd: '/resolved' });
   });
 
   it("grok's first error line is the message", () => {
     expect(grokErrorMessage(USAGE_UNKNOWN_STDERR)).toBe("Session '00000000-0000-4000-8000-000000000000' not found.");
     expect(grokErrorMessage('note\nError: Invalid params: "x"\nmore')).toBe('Invalid params: "x"');
+    // clap writes a lowercase prefix (measured: `usage <id> --json`) — mutant S8.
+    expect(grokErrorMessage("error: the argument '[SESSION_ID]' cannot be used with '--json'\n\nUsage: grok usage"))
+      .toBe("the argument '[SESSION_ID]' cannot be used with '--json'");
     expect(grokErrorMessage('')).toBeUndefined();
   });
 });

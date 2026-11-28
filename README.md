@@ -255,7 +255,7 @@ commands, which spend no turn: `grok_build_usage` with `session_id`, two `grok_b
 | `grok_build_verify` | Delegate with a self-verification checklist in the prompt | Yes |
 | `grok_build_usage` | Delegation history from `~/.grok-build/history.jsonl`, with success rate and subscription share. With `session_id`: one grok session's tokens, `modelCalls` and model, from `grok usage` | With `session_id` |
 | `grok_build_worktree` | List the repository's worktrees; diff, apply, remove or prune the wrapper's own isolation worktrees. It never commits. `grok_du` and `grok_gc_preview` read grok's own home and preview grok's own gc instead | For `grok_du`, `grok_gc_preview` |
-| `grok_build_sessions` | List or search grok's own sessions, read-only. Each call sends one authenticated GET for cloud sessions | Yes |
+| `grok_build_sessions` | List or search grok's own sessions, read-only. Each call also asks xAI's API for cloud sessions, and a search sends its query there | Yes |
 | `grok_cli` | Any grok subcommand under the billing-safe env; refuses the ones that cannot run headless or act on your account | Yes |
 
 ## How a delegation runs

@@ -25,7 +25,7 @@ export const INVALID_MODE_PREFIX = 'Invalid GROK_BUILD_AUTH_MODE';
  * not one of ours and its stack is the diagnosis.
  *
  * A12 (docs/10, MEASURED 2026-09-06 against the shipped bundle): GROK_BUILD_AUTH_MODE=nonsense
- * takes down all nine tools and every /grok:* command at once, and the client sees only a
+ * takes down every tool and every /grok:* command at once, and the client sees only a
  * generic connection failure. The one line that says what to fix was the first of six stack
  * frames pointing into dist/index.js, so anyone who opened the logs found a crash report about
  * a bundled line number instead of an instruction.

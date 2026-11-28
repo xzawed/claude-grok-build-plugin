@@ -1619,11 +1619,54 @@ describe('bundle 5 — the structured reads of grok\'s own records', () => {
     expect(c.calls()).toBe(0);
   });
 
+  // Pre-merge review, mutants S1–S6 and MINOR 6: only the usage read had its failure, history and defaults pinned here.
+  it('a failed sessions or worktree read is an error', async () => {
+    const failing = { status: 'error', exitCode: 1, stderrTail: 'Error: boom\n' };
+    const s = reading('', failing, 'Error: boom\n');
+    const sr = await call(await connect(s.over), 'grok_build_sessions', { action: 'list' });
+    expect(sr.isError).toBe(true);
+    expect(payload(sr)).toMatchObject({ ok: false });
+    for (const action of ['grok_du', 'grok_gc_preview']) {
+      const w = reading('', failing, 'Error: boom\n');
+      const wr = await call(await connect(w.over), 'grok_build_worktree', { action, cwd: ABS });
+      expect(wr.isError, action).toBe(true);
+      expect(payload(wr), action).toMatchObject({ ok: false });
+    }
+  });
+
+  it('no sessions or worktree read writes a history row', async () => {
+    const { SESSIONS_LIST_HERE, DU_JSON, GC_DRY_RUN } = await import('./read-tools-fixtures.js');
+    for (const [stdout, tool, args] of [
+      [SESSIONS_LIST_HERE, 'grok_build_sessions', { action: 'list' }],
+      [DU_JSON, 'grok_build_worktree', { action: 'grok_du', cwd: ABS }],
+      [GC_DRY_RUN, 'grok_build_worktree', { action: 'grok_gc_preview', cwd: ABS }],
+    ] as const) {
+      let recorded = 0;
+      const { over } = reading(stdout);
+      const res = await call(await connect({ ...over, recordDelegation: () => { recorded += 1; } } as Partial<ServerDeps>), tool, args);
+      expect(res.isError, tool).toBe(false);
+      expect(recorded, tool).toBe(0);
+    }
+  });
+
+  it('the gc preview defaults to 7 days, and a plain list is the folder\'s, named by the folder grok ran in', async () => {
+    const { GC_DRY_RUN, SESSIONS_LIST_HERE } = await import('./read-tools-fixtures.js');
+    const gc = reading(GC_DRY_RUN);
+    await call(await connect(gc.over), 'grok_build_worktree', { action: 'grok_gc_preview', cwd: ABS });
+    expect(gc.calls[0].args).toEqual(['worktree', 'gc', '--dry-run', '--max-age', '168h']);
+    const list = reading(SESSIONS_LIST_HERE);
+    expect(payload(await call(await connect(list.over), 'grok_build_sessions', { action: 'list' })))
+      .toMatchObject({ ok: true, scope: 'folder', cwd: ABS });
+  });
+
   it('the new descriptions say which reads reach xAI\'s API', async () => {
     const tools = (await (await connect()).listTools()).tools;
     const text = (name: string) => JSON.stringify(tools.find((t) => t.name === name));
-    expect(text('grok_build_sessions')).toMatch(/authenticated GET/);
-    expect(text('grok_build_worktree')).toMatch(/authenticated GET/);
+    // sessions: a GET for cloud sessions, authenticated only when grok holds a session, and search sends the query in it
+    // (measured — pre-merge review, MINOR 7 and 8).
+    expect(text('grok_build_sessions')).toMatch(/one GET to xAI's API for cloud sessions, authenticated when grok holds a session/);
+    expect(text('grok_build_sessions')).toMatch(/search sends the query in it/);
+    expect(text('grok_build_worktree')).toMatch(/authenticated GETs to xAI's API for its settings and bundles/);
     expect(text('grok_build_usage')).toMatch(/inputTokens already includes cachedReadTokens/);
   });
 });

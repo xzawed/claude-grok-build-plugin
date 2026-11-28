@@ -140,18 +140,25 @@ export interface DuResult {
   totalBytes: number;
   topLevelDirs: { name: string; bytes: number }[];
   rootFilesBytes?: number;
-  /** grok's own worktrees, as grok reported them. */
-  worktrees: unknown[];
+  /** grok's own worktrees, as grok reported them. Absent when grok's output has no worktrees key. */
+  worktrees?: unknown[];
   registry?: string;
 }
+
+const DU_SHAPE = 'grok du --json의 출력이 1.0.92에서 잰 JSON 모양이 아닙니다.';
 
 export function parseDu(stdout: string): DuResult | ReadFailure {
   const j = parseJson(stdout);
   const totalBytes = isObj(j) ? num(j.total_bytes) : undefined;
-  if (!isObj(j) || totalBytes === undefined) return fail('grok du --json의 출력이 1.0.92에서 잰 JSON 모양이 아닙니다.', stdout);
-  const topLevelDirs = (Array.isArray(j.top_level_dirs) ? j.top_level_dirs : [])
-    .filter((d): d is Record<string, unknown> => isObj(d) && typeof d.name === 'string' && num(d.bytes) !== undefined)
-    .map((d) => ({ name: d.name as string, bytes: d.bytes as number }));
+  if (!isObj(j) || totalBytes === undefined) return fail(DU_SHAPE, stdout);
+  // A shape it cannot read is a failure, never an empty list (pre-merge review): renamed entry keys or a non-array would
+  // otherwise read as "nothing there".
+  const dirs = j.top_level_dirs ?? [];
+  if (!Array.isArray(dirs) || !dirs.every((d) => isObj(d) && typeof d.name === 'string' && num(d.bytes) !== undefined)) {
+    return fail(DU_SHAPE, stdout);
+  }
+  if (j.worktrees !== undefined && !Array.isArray(j.worktrees)) return fail(DU_SHAPE, stdout);
+  const topLevelDirs = (dirs as Record<string, unknown>[]).map((d) => ({ name: d.name as string, bytes: d.bytes as number }));
   const schemaVersion = num(j.schema_version);
   const grokHome = str(j.grok_home);
   const rootFilesBytes = num(j.root_files_bytes);
@@ -163,10 +170,15 @@ export function parseDu(stdout: string): DuResult | ReadFailure {
     totalBytes,
     topLevelDirs,
     ...(rootFilesBytes === undefined ? {} : { rootFilesBytes }),
-    worktrees: Array.isArray(j.worktrees) ? j.worktrees : [],
+    ...(Array.isArray(j.worktrees) ? { worktrees: j.worktrees } : {}),
     ...(registry === undefined ? {} : { registry }),
   };
 }
+
+// Colour codes (CSI sequences): grok reads CLICOLOR_FORCE and FORCE_COLOR, and buildGrokEnv passes the caller's env through
+// (pre-merge review). Each part is bounded by its own character class, so stripping is linear.
+const ANSI_CSI_RE = new RegExp(`${String.fromCharCode(27)}\\[[0-9;?]{0,32}[ -/]{0,8}[@-~]`, 'g');
+const stripAnsi = (s: string) => s.replace(ANSI_CSI_RE, '');
 
 /**
  * `grok worktree gc --dry-run --max-age <hours>h`. Always --dry-run, never -f/--force. grok 1.0.92 refuses an age with no
@@ -179,8 +191,8 @@ export function gcPreviewArgs(maxAgeDays: number): string[] {
 
 export interface GcPreview {
   ok: true;
-  /** grok's report said "Dry run: no changes made." */
-  dryRun: boolean;
+  /** grok's report said "Dry run: no changes made." — a report without that line is a failure, never a preview. */
+  dryRun: true;
   deadRecords?: number;
   expiredWorktrees?: number;
   skippedGuarded?: number;
@@ -197,13 +209,18 @@ const GC_COUNTS = {
 const GC_DRY_RUN_LINE = /^[ \t]*Dry run: no changes made\.[ \t]*\r?$/m;
 
 export function parseGcReport(stdout: string): GcPreview | ReadFailure {
+  const text = stripAnsi(stdout);
+  const shape = 'grok worktree gc --dry-run의 보고가 1.0.92에서 잰 모양이 아닙니다.';
+  // The counts are shown only as a preview grok itself called a dry run (pre-merge review): without that line, they are
+  // not presented at all.
+  if (!GC_DRY_RUN_LINE.test(text)) return fail(shape, stdout);
   const counts: Partial<Record<keyof typeof GC_COUNTS, number>> = {};
   for (const [k, re] of Object.entries(GC_COUNTS) as [keyof typeof GC_COUNTS, RegExp][]) {
-    const m = re.exec(stdout);
+    const m = re.exec(text);
     if (m) counts[k] = Number(m[1]);
   }
-  if (Object.keys(counts).length === 0) return fail('grok worktree gc --dry-run의 보고가 1.0.92에서 잰 모양이 아닙니다.', stdout);
-  return { ok: true, dryRun: GC_DRY_RUN_LINE.test(stdout), ...counts, report: stdout };
+  if (Object.keys(counts).length === 0) return fail(shape, stdout);
+  return { ok: true, dryRun: true, ...counts, report: stdout };
 }
 
 // ---------------------------------------------------------------- sessions
@@ -246,35 +263,67 @@ export interface SessionsRead {
   sessions: SessionEntry[];
   /** grok's `warning:` lines on stderr — a cloud query that failed, say. The local sessions still came back. */
   warnings: string[];
+  /** search: grok's own "Total: N". Whether it counts the shown entries or every match was not measured. */
+  total?: number;
+  /** Lines grok printed that are none of the measured kinds — shown, not dropped (at most 20). */
+  unparsedLines?: string[];
 }
 
 // A line that starts with a session id, the id not being the head of a longer token.
 const SESSION_LINE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-z-])/i;
 const CONTINUATION_RE = /^[ \t]+\S/;
+// The other lines grok 1.0.92 printed (contract §18): a group label "(no label)", the table header, the empty list, and
+// search's total.
+const TOTAL_RE = /^Total:[ \t]*(\d{1,9})$/;
+const isKnownLine = (t: string) => t === 'No sessions found.' || /^SESSION ID\b/.test(t) || /^\([^()]{0,200}\)$/.test(t);
+const UNPARSED_MAX = 20;
 
-export function parseSessions(stdout: string, stderr: string): SessionsRead {
+/**
+ * Each session line by its id. A table it cannot read is a failure, never an empty list (pre-merge review, MAJOR): with
+ * no entry read, only the measured empty outputs pass ("No sessions found.", "Total: 0"); a "Total: N" above 0 with
+ * nothing read fails too. Lines of no measured kind beside entries ride along in unparsedLines instead of vanishing.
+ */
+export function parseSessions(stdout: string, stderr: string): SessionsRead | ReadFailure {
   const sessions: SessionEntry[] = [];
+  const unparsed: string[] = [];
+  let total: number | undefined;
   let current: SessionEntry | undefined;
-  for (const line of stdout.split(/\r?\n/)) {
+  for (const line of stripAnsi(stdout).split(/\r?\n/)) {
     const m = SESSION_LINE_RE.exec(line);
     if (m) {
       current = { id: m[1], lines: [line] };
       sessions.push(current);
-    } else if (current && CONTINUATION_RE.test(line)) {
-      current.lines.push(line);
-    } else {
-      current = undefined;
+      continue;
     }
+    if (current && CONTINUATION_RE.test(line)) {
+      current.lines.push(line);
+      continue;
+    }
+    current = undefined;
+    const t = line.trim();
+    if (t === '' || isKnownLine(t)) continue;
+    const tm = TOTAL_RE.exec(t);
+    if (tm) { total = Number(tm[1]); continue; }
+    unparsed.push(t);
   }
-  const warnings = stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^warning:/i.test(l));
-  return { ok: true, count: sessions.length, sessions, warnings };
+  const shape = 'grok sessions의 출력을 1.0.92에서 잰 모양으로 읽지 못했습니다.';
+  if (sessions.length === 0 && (unparsed.length > 0 || (total ?? 0) > 0)) return fail(shape, stdout);
+  const warnings = stripAnsi(stderr).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^warning:/i.test(l));
+  return {
+    ok: true,
+    count: sessions.length,
+    sessions,
+    warnings,
+    ...(total === undefined ? {} : { total }),
+    ...(unparsed.length === 0 ? {} : { unparsedLines: unparsed.slice(0, UNPARSED_MAX) }),
+  };
 }
 
 // ---------------------------------------------------------------- running
 
-/** grok's own words on a failed run: the text after the first `Error:`/`error:` line's prefix. */
+/** grok's own words on a failed run: the text after the first `Error:`/`error:` line's prefix (clap writes `error:`). */
 export function grokErrorMessage(stderr: string): string | undefined {
-  for (const line of stderr.split(/\r?\n/)) {
+  for (const line of stripAnsi(stderr).split(/\r?\n/)) {
     const m = /^(?:Error|error):[ \t]*(\S.*)$/.exec(line.trim());
     if (m) return m[1].trim();
   }
@@ -287,7 +336,7 @@ async function runRead<T>(
   args: string[],
   opts: { cwd?: string; timeoutMs?: number },
   what: string,
-  parse: (stdout: string, stderr: string) => T | ReadFailure,
+  parse: (stdout: string, stderr: string, result: GrokCliResult) => T | ReadFailure,
 ): Promise<T | ReadFailure> {
   let out: { stdout: string; stderr: string; cutShort: boolean } | undefined;
   const result = await run(mode, args, {
@@ -301,7 +350,7 @@ async function runRead<T>(
     const grokSays = grokErrorMessage(out?.stderr ?? result.stderrTail ?? '');
     return {
       ok: false,
-      message: `${what}가 실패했습니다(exit ${result.exitCode ?? '없음'})${grokSays ? ` — grok: ${grokSays}` : '.'}`,
+      message: `${what} 실행이 실패했습니다(exit ${result.exitCode ?? '없음'})${grokSays ? ` — grok: ${grokSays}` : '.'}`,
       ...(result.stderrTail ? { stderrTail: result.stderrTail } : {}),
     };
   }
@@ -309,7 +358,7 @@ async function runRead<T>(
   if (out.cutShort) {
     return { ok: false, message: `${what}의 출력이 끝까지 오지 않았습니다 — 상한에 걸렸거나, grok이 끝난 뒤에도 무엇인가가 출력을 쥐고 있었습니다.` };
   }
-  return parse(out.stdout, out.stderr);
+  return parse(out.stdout, out.stderr, result);
 }
 
 export function readSessionUsage(
@@ -318,7 +367,9 @@ export function readSessionUsage(
   input: { sessionId: string; turn?: number; cwd?: string; timeoutMs?: number },
 ): Promise<SessionUsage | ReadFailure> {
   if (!isSessionId(input.sessionId)) return Promise.resolve(fail('session_id는 세션 UUID여야 합니다(위임 결과의 sessionId).'));
-  if (input.turn !== undefined && !(Number.isInteger(input.turn) && input.turn >= 1)) {
+  // Safe integers only: past them String() prints an exponent ("1e+21"), not a turn number. The tool's schema (zod 4's
+  // .int()) refuses those already; this is the read's own check beside it (Grok falsification of bundle 5, row 7).
+  if (input.turn !== undefined && !(Number.isSafeInteger(input.turn) && input.turn >= 1)) {
     return Promise.resolve(fail('turn은 1 이상의 정수입니다.'));
   }
   return runRead(run, mode, sessionUsageArgs(input.sessionId, input.turn), input, 'grok usage',
@@ -329,24 +380,38 @@ export function readGrokDu(run: RunGrokCli, mode: AuthMode, input: { cwd?: strin
   return runRead(run, mode, duArgs(), input, 'grok du', (stdout) => parseDu(stdout));
 }
 
+/**
+ * The longest age the gc preview takes, in days (100 years). The tool's max_age_days is any positive number — zod takes
+ * 1e19 and 1e300 (measured with 4.6.7) — and 24 × 1e300 hours would reach grok as "2.4e+301h". Bounded, the hours stay a
+ * decimal integer: 36500 days is 876000h.
+ */
+export const GC_MAX_AGE_DAYS = 36500;
+
 export function previewGrokGc(
   run: RunGrokCli,
   mode: AuthMode,
   input: { cwd?: string; maxAgeDays?: number; timeoutMs?: number },
 ): Promise<GcPreview | ReadFailure> {
-  return runRead(run, mode, gcPreviewArgs(input.maxAgeDays ?? 7), input, 'grok worktree gc --dry-run',
-    (stdout) => parseGcReport(stdout));
+  const days = input.maxAgeDays ?? 7;
+  if (!(Number.isFinite(days) && days > 0 && days <= GC_MAX_AGE_DAYS)) {
+    return Promise.resolve(fail(`grok_gc_preview의 max_age_days는 0보다 크고 ${GC_MAX_AGE_DAYS}일까지입니다.`));
+  }
+  return runRead(run, mode, gcPreviewArgs(days), input, 'grok worktree gc --dry-run', (stdout) => parseGcReport(stdout));
 }
 
 export async function readGrokSessions(
   run: RunGrokCli,
   mode: AuthMode,
   input: { action: SessionsAction; query?: string; limit?: number; all?: boolean; cwd?: string; timeoutMs?: number },
-): Promise<(SessionsRead & { action: SessionsAction; scope: 'folder' | 'all' }) | ReadFailure> {
+): Promise<(SessionsRead & { action: SessionsAction; scope: 'folder' | 'all'; cwd: string }) | ReadFailure> {
   const problem = sessionsInputProblem(input.action, input);
   if (problem) return fail(problem);
   const args = sessionsArgs(input.action, { limit: input.limit ?? SESSIONS_LIMIT_DEFAULT, all: input.all, query: input.query });
   const scope = input.action === 'list' && input.all === true ? 'all' : 'folder';
-  const r = await runRead(run, mode, args, input, `grok sessions ${input.action}`, (stdout, stderr) => parseSessions(stdout, stderr));
-  return r.ok ? { ...r, action: input.action, scope } : r;
+  // `cwd` is the folder runGrokCli resolved and grok ran in — the folder the list covers (pre-merge review: with cwd
+  // omitted the caller could not tell which folder it was).
+  return runRead(run, mode, args, input, `grok sessions ${input.action}`, (stdout, stderr, result) => {
+    const r = parseSessions(stdout, stderr);
+    return r.ok ? { ...r, action: input.action, scope, cwd: result.cwd } : r;
+  });
 }

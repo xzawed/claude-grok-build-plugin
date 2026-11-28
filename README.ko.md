@@ -255,7 +255,7 @@ grok의 읽기 명령을 돌립니다 — `session_id`를 준 `grok_build_usage`
 | `grok_build_verify` | 프롬프트에 자기검증 체크리스트를 넣어 위임합니다 | 예 |
 | `grok_build_usage` | `~/.grok-build/history.jsonl`의 위임 이력과 성공률·구독 비중. `session_id`를 주면 `grok usage`로 grok 세션 하나의 토큰·`modelCalls`·모델 | `session_id`를 주면 |
 | `grok_build_worktree` | 저장소의 worktree를 나열하고, 래퍼가 만든 격리 worktree를 diff·apply·remove·prune합니다. 커밋은 하지 않습니다. `grok_du`·`grok_gc_preview`는 대신 grok 자신의 홈을 읽고 grok의 gc를 미리 봅니다 | `grok_du`·`grok_gc_preview` |
-| `grok_build_sessions` | grok 자신의 세션을 나열하거나 찾습니다 — 읽기만 합니다. 부를 때마다 클라우드 세션을 묻는 인증된 GET 하나를 보냅니다 | 예 |
+| `grok_build_sessions` | grok 자신의 세션을 나열하거나 찾습니다 — 읽기만 합니다. 부를 때마다 xAI API에 클라우드 세션도 묻고, 검색은 그 요청에 검색어를 싣습니다 | 예 |
 | `grok_cli` | 임의 grok 서브커맨드를 빌링 안전 env로 실행합니다; 헤드리스로 못 돌거나 계정에 작용하는 것은 거절합니다 | 예 |
 
 ## 위임이 도는 순서

@@ -330,14 +330,14 @@ function promiseAllObject(promisesObj) {
 }
 function randomString(length = 10) {
   const chars = "abcdefghijklmnopqrstuvwxyz";
-  let str = "";
+  let str2 = "";
   for (let i = 0; i < length; i++) {
-    str += chars[Math.floor(Math.random() * chars.length)];
+    str2 += chars[Math.floor(Math.random() * chars.length)];
   }
-  return str;
+  return str2;
 }
-function esc(str) {
-  return JSON.stringify(str);
+function esc(str2) {
+  return JSON.stringify(str2);
 }
 function slugify(input) {
   return input.toLowerCase().trim().replace(/[^\w\s-]/g, "").replace(/[\s_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -451,8 +451,8 @@ var primitiveTypes = /* @__PURE__ */ new Set([
   "symbol",
   "undefined"
 ]);
-function escapeRegex(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escapeRegex(str2) {
+  return str2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function clone(inst, def, params) {
   const cl = new inst._zod.constr(def ?? inst._zod.def);
@@ -718,13 +718,13 @@ function getSizableOrigin(input) {
   return "unknown";
 }
 var highSurrogate = /[\uD800-\uDBFF]/;
-function codePointLength(str) {
-  const units = str.length;
-  if (!highSurrogate.test(str))
+function codePointLength(str2) {
+  const units = str2.length;
+  if (!highSurrogate.test(str2))
     return units;
   let count = units;
   for (let i = 0; i < units - 1; i++) {
-    if ((str.charCodeAt(i) & 64512) === 55296 && (str.charCodeAt(i + 1) & 64512) === 56320) {
+    if ((str2.charCodeAt(i) & 64512) === 55296 && (str2.charCodeAt(i + 1) & 64512) === 56320) {
       count--;
       i++;
     }
@@ -12591,7 +12591,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   exports._ = _;
   const plus = new _Code("+");
-  function str(strs, ...args) {
+  function str2(strs, ...args) {
     const expr = [safeStringify(strs[0])];
     let i = 0;
     while (i < args.length) {
@@ -12602,7 +12602,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
     optimize(expr);
     return new _Code(expr);
   }
-  exports.str = str;
+  exports.str = str2;
   function addCodeArg(code, arg) {
     if (arg instanceof _Code) code.push(...arg._items);
     else if (arg instanceof Name) code.push(arg);
@@ -12635,7 +12635,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
     if (typeof b == "string" && b[0] === '"' && !(a instanceof Name)) return `"${a}${b.slice(1)}`;
   }
   function strConcat(c1, c2) {
-    return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str`${c1}${c2}`;
+    return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str2`${c1}${c2}`;
   }
   exports.strConcat = strConcat;
   function interpolate(x) {
@@ -13514,21 +13514,21 @@ var require_util = /* @__PURE__ */ __commonJSMin(((exports) => {
     return (0, codegen_1._)`${topSchemaRef}${schemaPath}${(0, codegen_1.getProperty)(keyword)}`;
   }
   exports.schemaRefOrVal = schemaRefOrVal;
-  function unescapeFragment(str) {
-    return unescapeJsonPointer(decodeURIComponent(str));
+  function unescapeFragment(str2) {
+    return unescapeJsonPointer(decodeURIComponent(str2));
   }
   exports.unescapeFragment = unescapeFragment;
-  function escapeFragment(str) {
-    return encodeURIComponent(escapeJsonPointer(str));
+  function escapeFragment(str2) {
+    return encodeURIComponent(escapeJsonPointer(str2));
   }
   exports.escapeFragment = escapeFragment;
-  function escapeJsonPointer(str) {
-    if (typeof str == "number") return `${str}`;
-    return str.replace(/~/g, "~0").replace(/\//g, "~1");
+  function escapeJsonPointer(str2) {
+    if (typeof str2 == "number") return `${str2}`;
+    return str2.replace(/~/g, "~0").replace(/\//g, "~1");
   }
   exports.escapeJsonPointer = escapeJsonPointer;
-  function unescapeJsonPointer(str) {
-    return str.replace(/~1/g, "/").replace(/~0/g, "~");
+  function unescapeJsonPointer(str2) {
+    return str2.replace(/~1/g, "/").replace(/~0/g, "~");
   }
   exports.unescapeJsonPointer = unescapeJsonPointer;
   function eachItem(xs, f) {
@@ -14414,8 +14414,8 @@ var require_json_schema_traverse = /* @__PURE__ */ __commonJSMin(((exports, modu
       post(schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex);
     }
   }
-  function escapeJsonPtr(str) {
-    return str.replace(/~/g, "~0").replace(/\//g, "~1");
+  function escapeJsonPtr(str2) {
+    return str2.replace(/~/g, "~0").replace(/\//g, "~1");
   }
 }));
 var require_resolve = /* @__PURE__ */ __commonJSMin(((exports) => {
@@ -15360,9 +15360,9 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       isIPV6: true
     };
   }
-  function findToken(str, token) {
+  function findToken(str2, token) {
     let ind = 0;
-    for (let i = 0; i < str.length; i++) if (str[i] === token) ind++;
+    for (let i = 0; i < str2.length; i++) if (str2[i] === token) ind++;
     return ind;
   }
   function removeDotSegments(path) {
@@ -16177,7 +16177,7 @@ var require_core$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
   const util_1 = require_util();
   const $dataRefSchema = require_data();
   const uri_1 = require_uri();
-  const defaultRegExp = (str, flags) => new RegExp(str, flags);
+  const defaultRegExp = (str2, flags) => new RegExp(str2, flags);
   defaultRegExp.code = "new RegExp";
   const META_IGNORE_OPTIONS = [
     "removeAdditional",
@@ -16883,16 +16883,16 @@ var require_multipleOf = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 var require_ucs2length = /* @__PURE__ */ __commonJSMin(((exports) => {
   Object.defineProperty(exports, "__esModule", { value: true });
-  function ucs2length(str) {
-    const len = str.length;
+  function ucs2length(str2) {
+    const len = str2.length;
     let length = 0;
     let pos = 0;
     let value;
     while (pos < len) {
       length++;
-      value = str.charCodeAt(pos++);
+      value = str2.charCodeAt(pos++);
       if (value >= 55296 && value <= 56319 && pos < len) {
-        value = str.charCodeAt(pos);
+        value = str2.charCodeAt(pos);
         if ((value & 64512) === 56320) pos++;
       }
     }
@@ -19603,8 +19603,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
     30,
     31
   ];
-  function date4(str) {
-    const matches = DATE.exec(str);
+  function date4(str2) {
+    const matches = DATE.exec(str2);
     if (!matches) return false;
     const year = +matches[1];
     const month = +matches[2];
@@ -19619,8 +19619,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   const TIME = /^(\d\d):(\d\d):(\d\d(?:\.\d+)?)(z|([+-])(\d\d)(?::?(\d\d))?)?$/i;
   function getTime(strictTimeZone) {
-    return function time3(str) {
-      const matches = TIME.exec(str);
+    return function time3(str2) {
+      const matches = TIME.exec(str2);
       if (!matches) return false;
       const hr = +matches[1];
       const min = +matches[2];
@@ -19657,8 +19657,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   const DATE_TIME_SEPARATOR = /t|\s/i;
   function getDateTime(strictTimeZone) {
     const time3 = getTime(strictTimeZone);
-    return function date_time(str) {
-      const dateTime = str.split(DATE_TIME_SEPARATOR);
+    return function date_time(str2) {
+      const dateTime = str2.split(DATE_TIME_SEPARATOR);
       return dateTime.length === 2 && date4(dateTime[0]) && time3(dateTime[1]);
     };
   }
@@ -19679,13 +19679,13 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   const NOT_URI_FRAGMENT = /\/|:/;
   const URI = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/?\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
-  function uri(str) {
-    return NOT_URI_FRAGMENT.test(str) && URI.test(str);
+  function uri(str2) {
+    return NOT_URI_FRAGMENT.test(str2) && URI.test(str2);
   }
   const BYTE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/gm;
-  function byte(str) {
+  function byte(str2) {
     BYTE.lastIndex = 0;
-    return BYTE.test(str);
+    return BYTE.test(str2);
   }
   const MIN_INT32 = -(2 ** 31);
   const MAX_INT32 = 2 ** 31 - 1;
@@ -19699,10 +19699,10 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
     return true;
   }
   const Z_ANCHOR = /[^\\]\\Z/;
-  function regex(str) {
-    if (Z_ANCHOR.test(str)) return false;
+  function regex(str2) {
+    if (Z_ANCHOR.test(str2)) return false;
     try {
-      new RegExp(str);
+      new RegExp(str2);
       return true;
     } catch (e) {
       return false;
@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.57";
+  return "0.2.58";
 }
 
 // src/auth.ts
@@ -25761,6 +25761,7 @@ async function runGrokCli(mode, args, deps, opts = {}) {
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
   const beforeFiles = promptRun ? await gitChangedFiles(cwd) : void 0;
   const r = await deps.spawn(["--no-auto-update", ...args], cwd, env, timeoutMs);
+  opts.onOutput?.(r.stdout ?? "", r.stderr ?? "", r.cutShort === true);
   const changed = beforeFiles ? { promptRun: true, filesChanged: diffChangedFiles(beforeFiles, await gitChangedFiles(cwd)) } : {};
   if (r.spawnError) {
     const platform = deps.platform ?? process.platform;
@@ -26685,6 +26686,223 @@ function configBillingCaveat(mode, env, deps = defaultBillingCaveatDeps, baseDir
 
 // src/server.ts
 import { isAbsolute as isAbsolute4 } from "node:path";
+
+// src/read-tools.ts
+var OUTPUT_TAIL = 500;
+var fail = (message, output) => ({ ok: false, message, ...output ? { outputTail: output.slice(-OUTPUT_TAIL) } : {} });
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var num2 = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
+var str = (v) => typeof v === "string" ? v : void 0;
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return void 0;
+  }
+}
+var SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function isSessionId(s) {
+  return SESSION_ID_RE.test(s);
+}
+function sessionUsageArgs(sessionId, turn) {
+  return ["usage", "--", sessionId, ...turn === void 0 ? [] : [String(turn)]];
+}
+function tokenCounts(o) {
+  if (!isObj(o)) return void 0;
+  const inputTokens = num2(o.inputTokens);
+  const outputTokens = num2(o.outputTokens);
+  const totalTokens = num2(o.totalTokens);
+  const modelCalls = num2(o.modelCalls);
+  if (inputTokens === void 0 || outputTokens === void 0 || totalTokens === void 0 || modelCalls === void 0) return void 0;
+  const optional2 = {};
+  for (const k of ["cachedReadTokens", "cacheCreationTokens", "reasoningTokens"]) {
+    const v = num2(o[k]);
+    if (v !== void 0) optional2[k] = v;
+  }
+  return { inputTokens, outputTokens, totalTokens, modelCalls, ...optional2 };
+}
+function byModel(o) {
+  const out = {};
+  if (!isObj(o)) return out;
+  for (const [model, v] of Object.entries(o)) {
+    const c = tokenCounts(v);
+    if (c) out[model] = c;
+  }
+  return out;
+}
+function parseSessionUsage(stdout, turn) {
+  const j = parseJson(stdout);
+  if (!isObj(j) || typeof j.sessionId !== "string") {
+    return fail("grok usage\uC758 \uCD9C\uB825\uC774 1.0.92\uC5D0\uC11C \uC7B0 JSON \uBAA8\uC591\uC774 \uC544\uB2D9\uB2C8\uB2E4.", stdout);
+  }
+  let scope = j.session;
+  if (turn !== void 0) {
+    scope = (Array.isArray(j.turns) ? j.turns : []).find((t) => isObj(t) && t.turnNumber === turn);
+    if (scope === void 0) return fail(`grok usage\uC758 \uCD9C\uB825\uC5D0 \uD134 ${turn}\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.`, stdout);
+  }
+  const counts = tokenCounts(scope);
+  if (!counts) return fail("grok usage\uC758 \uCD9C\uB825\uC5D0 \uD1A0\uD070 \uC218\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uB4E4\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", stdout);
+  const updatedAt = str(j.updatedAt);
+  const model = isObj(scope) ? str(scope.primaryModelId) : void 0;
+  return {
+    ok: true,
+    sessionId: j.sessionId,
+    ...updatedAt === void 0 ? {} : { updatedAt },
+    ...turn === void 0 ? {} : { turn },
+    ...model === void 0 ? {} : { model },
+    ...counts,
+    byModel: byModel(isObj(scope) ? scope.modelUsage : void 0)
+  };
+}
+function duArgs() {
+  return ["du", "--json"];
+}
+function parseDu(stdout) {
+  const j = parseJson(stdout);
+  const totalBytes = isObj(j) ? num2(j.total_bytes) : void 0;
+  if (!isObj(j) || totalBytes === void 0) return fail("grok du --json\uC758 \uCD9C\uB825\uC774 1.0.92\uC5D0\uC11C \uC7B0 JSON \uBAA8\uC591\uC774 \uC544\uB2D9\uB2C8\uB2E4.", stdout);
+  const topLevelDirs = (Array.isArray(j.top_level_dirs) ? j.top_level_dirs : []).filter((d) => isObj(d) && typeof d.name === "string" && num2(d.bytes) !== void 0).map((d) => ({ name: d.name, bytes: d.bytes }));
+  const schemaVersion = num2(j.schema_version);
+  const grokHome2 = str(j.grok_home);
+  const rootFilesBytes = num2(j.root_files_bytes);
+  const registry2 = str(j.registry);
+  return {
+    ok: true,
+    ...schemaVersion === void 0 ? {} : { schemaVersion },
+    ...grokHome2 === void 0 ? {} : { grokHome: grokHome2 },
+    totalBytes,
+    topLevelDirs,
+    ...rootFilesBytes === void 0 ? {} : { rootFilesBytes },
+    worktrees: Array.isArray(j.worktrees) ? j.worktrees : [],
+    ...registry2 === void 0 ? {} : { registry: registry2 }
+  };
+}
+function gcPreviewArgs(maxAgeDays) {
+  const hours = Math.max(1, Math.round(maxAgeDays * 24));
+  return ["worktree", "gc", "--dry-run", "--max-age", `${hours}h`];
+}
+var GC_COUNTS = {
+  deadRecords: /^[ \t]*Dead records removed:[ \t]*(\d{1,12})[ \t]*\r?$/m,
+  expiredWorktrees: /^[ \t]*Expired worktrees removed:[ \t]*(\d{1,12})[ \t]*\r?$/m,
+  skippedGuarded: /^[ \t]*Skipped \(guarded\):[ \t]*(\d{1,12})[ \t]*\r?$/m
+};
+var GC_DRY_RUN_LINE = /^[ \t]*Dry run: no changes made\.[ \t]*\r?$/m;
+function parseGcReport(stdout) {
+  const counts = {};
+  for (const [k, re] of Object.entries(GC_COUNTS)) {
+    const m = re.exec(stdout);
+    if (m) counts[k] = Number(m[1]);
+  }
+  if (Object.keys(counts).length === 0) return fail("grok worktree gc --dry-run\uC758 \uBCF4\uACE0\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC774 \uC544\uB2D9\uB2C8\uB2E4.", stdout);
+  return { ok: true, dryRun: GC_DRY_RUN_LINE.test(stdout), ...counts, report: stdout };
+}
+var SESSIONS_LIMIT_DEFAULT = 20;
+var SESSIONS_LIMIT_MAX = 100;
+var SESSIONS_QUERY_MAX = 200;
+function sessionsInputProblem(action, o) {
+  if (o.limit !== void 0 && !(Number.isInteger(o.limit) && o.limit >= 1 && o.limit <= SESSIONS_LIMIT_MAX)) {
+    return `limit\uC740 1\u2013${SESSIONS_LIMIT_MAX}\uC758 \uC815\uC218\uC785\uB2C8\uB2E4.`;
+  }
+  if (action === "list") {
+    return o.query === void 0 ? void 0 : "query\uB294 search\uC5D0\uB9CC \uC501\uB2C8\uB2E4.";
+  }
+  if (o.all !== void 0) return "all\uC740 list\uC5D0\uB9CC \uC501\uB2C8\uB2E4 \u2014 search\uB294 grok\uC774 \uADF8 \uD3F4\uB354\uC758 \uC138\uC158\uB9CC \uCC3E\uC2B5\uB2C8\uB2E4.";
+  if (o.query === void 0 || o.query.trim() === "") return "search\uC5D0\uB294 \uBE44\uC9C0 \uC54A\uC740 query\uAC00 \uD544\uC694\uD569\uB2C8\uB2E4.";
+  if (o.query.length > SESSIONS_QUERY_MAX) return `query\uB294 ${SESSIONS_QUERY_MAX}\uC790\uAE4C\uC9C0\uC785\uB2C8\uB2E4.`;
+  if (/[\r\n]/.test(o.query)) return "query\uB294 \uD55C \uC904\uC774\uC5B4\uC57C \uD569\uB2C8\uB2E4.";
+  return void 0;
+}
+function sessionsArgs(action, o) {
+  if (action === "list") return ["sessions", "list", "-n", String(o.limit), ...o.all ? ["--all"] : []];
+  return ["sessions", "search", "-n", String(o.limit), "--", o.query ?? ""];
+}
+var SESSION_LINE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-z-])/i;
+var CONTINUATION_RE = /^[ \t]+\S/;
+function parseSessions(stdout, stderr) {
+  const sessions = [];
+  let current;
+  for (const line of stdout.split(/\r?\n/)) {
+    const m = SESSION_LINE_RE.exec(line);
+    if (m) {
+      current = { id: m[1], lines: [line] };
+      sessions.push(current);
+    } else if (current && CONTINUATION_RE.test(line)) {
+      current.lines.push(line);
+    } else {
+      current = void 0;
+    }
+  }
+  const warnings = stderr.split(/\r?\n/).map((l) => l.trim()).filter((l) => /^warning:/i.test(l));
+  return { ok: true, count: sessions.length, sessions, warnings };
+}
+function grokErrorMessage(stderr) {
+  for (const line of stderr.split(/\r?\n/)) {
+    const m = /^(?:Error|error):[ \t]*(\S.*)$/.exec(line.trim());
+    if (m) return m[1].trim();
+  }
+  return void 0;
+}
+async function runRead(run, mode, args, opts, what, parse2) {
+  let out;
+  const result = await run(mode, args, {
+    ...opts.cwd === void 0 ? {} : { cwd: opts.cwd },
+    ...opts.timeoutMs === void 0 ? {} : { timeoutMs: opts.timeoutMs },
+    onOutput: (stdout, stderr, cutShort) => {
+      out = { stdout, stderr, cutShort };
+    }
+  });
+  if (result.status !== "ok") {
+    if (result.message) return { ok: false, message: result.message };
+    const grokSays = grokErrorMessage(out?.stderr ?? result.stderrTail ?? "");
+    return {
+      ok: false,
+      message: `${what}\uAC00 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4(exit ${result.exitCode ?? "\uC5C6\uC74C"})${grokSays ? ` \u2014 grok: ${grokSays}` : "."}`,
+      ...result.stderrTail ? { stderrTail: result.stderrTail } : {}
+    };
+  }
+  if (!out) return { ok: false, message: `${what}\uC758 \uCD9C\uB825\uC744 \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.` };
+  if (out.cutShort) {
+    return { ok: false, message: `${what}\uC758 \uCD9C\uB825\uC774 \uB05D\uAE4C\uC9C0 \uC624\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 \uC0C1\uD55C\uC5D0 \uAC78\uB838\uAC70\uB098, grok\uC774 \uB05D\uB09C \uB4A4\uC5D0\uB3C4 \uBB34\uC5C7\uC778\uAC00\uAC00 \uCD9C\uB825\uC744 \uC950\uACE0 \uC788\uC5C8\uC2B5\uB2C8\uB2E4.` };
+  }
+  return parse2(out.stdout, out.stderr);
+}
+function readSessionUsage(run, mode, input) {
+  if (!isSessionId(input.sessionId)) return Promise.resolve(fail("session_id\uB294 \uC138\uC158 UUID\uC5EC\uC57C \uD569\uB2C8\uB2E4(\uC704\uC784 \uACB0\uACFC\uC758 sessionId)."));
+  if (input.turn !== void 0 && !(Number.isInteger(input.turn) && input.turn >= 1)) {
+    return Promise.resolve(fail("turn\uC740 1 \uC774\uC0C1\uC758 \uC815\uC218\uC785\uB2C8\uB2E4."));
+  }
+  return runRead(
+    run,
+    mode,
+    sessionUsageArgs(input.sessionId, input.turn),
+    input,
+    "grok usage",
+    (stdout) => parseSessionUsage(stdout, input.turn)
+  );
+}
+function readGrokDu(run, mode, input) {
+  return runRead(run, mode, duArgs(), input, "grok du", (stdout) => parseDu(stdout));
+}
+function previewGrokGc(run, mode, input) {
+  return runRead(
+    run,
+    mode,
+    gcPreviewArgs(input.maxAgeDays ?? 7),
+    input,
+    "grok worktree gc --dry-run",
+    (stdout) => parseGcReport(stdout)
+  );
+}
+async function readGrokSessions(run, mode, input) {
+  const problem = sessionsInputProblem(input.action, input);
+  if (problem) return fail(problem);
+  const args = sessionsArgs(input.action, { limit: input.limit ?? SESSIONS_LIMIT_DEFAULT, all: input.all, query: input.query });
+  const scope = input.action === "list" && input.all === true ? "all" : "folder";
+  const r = await runRead(run, mode, args, input, `grok sessions ${input.action}`, (stdout, stderr) => parseSessions(stdout, stderr));
+  return r.ok ? { ...r, action: input.action, scope } : r;
+}
+
+// src/server.ts
 var defaultServerDeps = {
   checkAuth: (mode, baseDir) => checkAuth(mode, defaultAuthDeps(), baseDir),
   runDelegate: (mode, input) => runDelegate(mode, input),
@@ -26880,13 +27098,26 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_usage",
     {
-      description: "Summarize Grok Build delegation history (~/.grok-build/history.jsonl): counts by mode/billing/status, plan/verify usage, files changed, recent runs, plus insights (success rate, subscription share, headline/tips). Read-only.",
+      description: "Summarize Grok Build delegation history (~/.grok-build/history.jsonl): counts by mode/billing/status, plan/verify usage, files changed, recent runs, plus insights (success rate, subscription share, headline/tips). Read-only. With session_id it instead runs `grok usage <session id> [turn]` (local \u2014 grok 1.0.92 sent no request, measured) and returns that session's (or turn's) token counts, modelCalls and model: inputTokens already includes cachedReadTokens, reasoningTokens is part of outputTokens, and totalTokens already sums them \u2014 never add them up again. No dollar figure (a subscription run's cost number is not a charge) and no turn count (a turn is not a model call). Writes no history row.",
       inputSchema: object({
-        cwd: string2().optional().describe("Filter to delegations whose cwd matches (absolute path)."),
-        limit: number2().int().positive().optional().describe("Number of recent entries to include (default 10).")
+        cwd: string2().optional().describe("Filter to delegations whose cwd matches (absolute path). With session_id: the absolute folder grok runs in (a relative GROK_HOME resolves there); default the server's working directory."),
+        limit: number2().int().positive().optional().describe("Number of recent entries to include (default 10). Not with session_id."),
+        session_id: string2().optional().describe("Opt-in: one grok session's usage instead of the history summary \u2014 a session UUID, such as the sessionId a delegation returned."),
+        turn: number2().int().positive().optional().describe("With session_id: that turn's numbers only.")
       }).strict()
     },
-    async ({ cwd, limit }) => json(deps.summarizeHistory(deps.readHistory(), { cwd, limit }), false)
+    async ({ cwd, limit, session_id, turn }) => {
+      if (session_id === void 0) {
+        if (turn !== void 0) return json({ ok: false, message: "turn\uC740 session_id\uC640 \uD568\uAED8\uB9CC \uC501\uB2C8\uB2E4." }, true);
+        return json(deps.summarizeHistory(deps.readHistory(), { cwd, limit }), false);
+      }
+      if (limit !== void 0) return json({ ok: false, message: "limit\uC740 \uC704\uC784 \uC774\uB825 \uC694\uC57D\uC6A9\uC774\uB77C session_id\uC640 \uD568\uAED8 \uC4F8 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4." }, true);
+      if (!isSessionId(session_id)) {
+        return json({ ok: false, message: "session_id\uB294 \uC138\uC158 UUID\uC5EC\uC57C \uD569\uB2C8\uB2E4(\uC608: \uC704\uC784 \uACB0\uACFC\uC758 sessionId, grok_build_sessions\uAC00 \uB3CC\uB824\uC900 id)." }, true);
+      }
+      const result = await readSessionUsage(deps.runGrokCli, mode, { sessionId: session_id, turn, cwd });
+      return json(result, !result.ok);
+    }
   );
   server.registerTool(
     "grok_build_status",
@@ -26906,17 +27137,24 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_worktree",
     {
-      description: "Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report \u2014 or with apply, remove \u2014 worktrees older than max_age_days; dry run by default). Never auto-commits.",
+      description: "Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report \u2014 or with apply, remove \u2014 worktrees older than max_age_days; dry run by default). Never auto-commits. Two read-only actions look at GROK'S OWN home (~/.grok) and grok's own worktrees instead, not the wrapper's: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` \u2014 what grok's own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI's API for its settings (measured on grok 1.0.92 \u2014 no model call).",
       inputSchema: object({
-        action: _enum(["list", "diff", "apply", "remove", "prune"]).describe("Lifecycle action."),
-        cwd: string2().describe("Absolute path of the main repository."),
+        action: _enum(["list", "diff", "apply", "remove", "prune", "grok_du", "grok_gc_preview"]).describe("Lifecycle action, or one of the two reads of grok's own home (grok_du, grok_gc_preview)."),
+        cwd: string2().describe("Absolute path of the main repository. For grok_du and grok_gc_preview: the folder grok runs in (a relative GROK_HOME resolves there)."),
         worktree_path: string2().optional().describe("Absolute worktree path (required for diff/apply/remove)."),
-        max_age_days: number2().positive().optional().describe("prune only: age threshold in days (default 7)."),
+        max_age_days: number2().positive().optional().describe("prune and grok_gc_preview: age threshold in days (default 7)."),
         apply: boolean2().optional().describe("prune only: actually remove. Omitted or false = dry run that only reports candidates."),
         force: boolean2().optional().describe("remove only: delete even though the worktree still holds uncommitted work. This plugin never commits, so that work cannot be recovered \u2014 run diff or apply first.")
       }).strict()
     },
     async ({ action, cwd, worktree_path, max_age_days, apply, force }) => {
+      if (action === "grok_du" || action === "grok_gc_preview") {
+        if (apply === true || force === true) {
+          return json({ ok: false, message: `${action}\uB294 \uC77D\uAE30\uB9CC \uD569\uB2C8\uB2E4 \u2014 apply\xB7force\uB97C \uD568\uAED8 \uC4F8 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. grok\uC758 \uC815\uB9AC\uB97C \uC2E4\uC81C\uB85C \uD558\uB824\uBA74 \uD130\uBBF8\uB110\uC5D0\uC11C grok\uC744 \uC9C1\uC811 \uC2E4\uD589\uD558\uC138\uC694.` }, true);
+        }
+        const result2 = action === "grok_du" ? await readGrokDu(deps.runGrokCli, mode, { cwd }) : await previewGrokGc(deps.runGrokCli, mode, { cwd, maxAgeDays: max_age_days });
+        return json(result2, !result2.ok);
+      }
       if (action === "list") {
         const result2 = await deps.listRepoWorktrees(cwd);
         return json(result2, !result2.ok);
@@ -26937,6 +27175,25 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         return json(result2, !result2.ok);
       }
       const result = await deps.removeGrokWorktree(cwd, worktree_path, void 0, { force });
+      return json(result, !result.ok);
+    }
+  );
+  server.registerTool(
+    "grok_build_sessions",
+    {
+      description: "Read grok's own session records and return each session's id with the lines grok printed for it: list (the recent sessions of cwd's folder, or of every folder with all:true) or search (by keyword in summaries and first prompts \u2014 cwd's folder only, as grok searches). Read-only: never deletes. Each call sends one authenticated GET to xAI's API for cloud sessions (measured on grok 1.0.92 \u2014 no model call); when that fails, warnings says so and the local sessions still come back. Writes no history row. An id fits grok_build_delegate's resume and grok_build_usage's session_id.",
+      inputSchema: object({
+        action: _enum(["list", "search"]).describe("list: recent sessions; search: sessions matching query."),
+        query: string2().optional().describe(`search only: one line, 1\u2013${SESSIONS_QUERY_MAX} characters. Passed after --, so a leading - is part of the query.`),
+        limit: number2().int().min(1).max(SESSIONS_LIMIT_MAX).optional().describe(`Maximum sessions to show (default 20, as grok; at most ${SESSIONS_LIMIT_MAX}).`),
+        all: boolean2().optional().describe("list only: sessions from every folder and repository, not only cwd's."),
+        cwd: string2().optional().describe("Absolute folder grok runs in \u2014 list and search cover its sessions. Default: the server's working directory.")
+      }).strict()
+    },
+    async ({ action, query, limit, all, cwd }) => {
+      const problem = sessionsInputProblem(action, { query, all, limit });
+      if (problem) return json({ ok: false, message: problem }, true);
+      const result = await readGrokSessions(deps.runGrokCli, mode, { action, query, limit, all, cwd });
       return json(result, !result.ok);
     }
   );

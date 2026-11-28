@@ -1,6 +1,6 @@
 # 설계: 읽기 보강 — 세션 사용량, grok 홈의 du·gc 미리보기, `grok_build_sessions` (2차 순서 5번)
 
-> **상태 — 2026-11-29 작성, 구현 중.** 남은 작업 계획(`docs/plans/2026-11-04-residual-plan.md`)의 2차 순서 5번이다. 할 일은 기능 보강
+> **상태 — 2026-11-29 작성, v0.2.58로 구현(`docs/releases/v0.2.58.md`).** 남은 작업 계획(`docs/plans/2026-11-04-residual-plan.md`)의 2차 순서 5번이다. 할 일은 기능 보강
 > 할 일 문서(`docs/plans/2026-10-12-grok-enhancement-backlog.md`)의 세 항목이다:
 > - P1 usage 읽기;
 > - P2 `du --json`·`worktree gc --dry-run`;
@@ -42,8 +42,14 @@
 
 - 실제 홈: `du --json`은 같은 스키마였다(이 머신의 grok 워크트리는 0개). `sessions list`는 같은 표였다(클라우드 조회가 성공해 경고가 없다).
 - 모델 경로(`/responses`·`/chat/completions`)를 부른 명령은 없다 — 모델 호출 0이다.
-- 모델 카탈로그(`/v1/models`)를 물은 명령도 없다. 그래서 거절된 세션의 로그인 경로(계약 §7 E)가 그 요청에서 시작되지는 않는다. 다른
-  요청에서 401이 오면 어떻게 되는지는 아래 "측정"이 잰다.
+- 모델 카탈로그(`/v1/models`)를 물은 명령도 없다. 그래서 거절된 세션의 로그인 경로(계약 §7 E)가 그 요청에서 시작되지는 않는다.
+- **401(완료 기준 4, 같은 날 잼).** 루프백이 읽기의 그 요청에만 401로 답했다(`/v1/sessions/search`, gc는 `/v1/settings`). grok은
+  probe들의 A68 정지(`scripts/sign-in-stop.mjs`)를 건 채 직접 띄웠다. 세 경우 모두 로그인을 시작하지 않았고, `auth.json`은 그대로이며,
+  exit 0이었다. 남은 프로세스는 0이다.
+  - `sessions list`: stderr에 "warning: couldn't list cloud sessions: session search: Your auth token is invalid or expired. Run
+    `grok login` to re-authenticate."를 남기고 로컬 세션을 그대로 찍었다.
+  - `sessions search`: 같은 경고("warning: remote session search failed: …")를 남기고 로컬 결과를 찍었다.
+  - `worktree gc --dry-run`: 경고 없이 같은 보고를 찍었다.
 - 1.0.92의 `grok usage`는 세션 id를 빼면 요금제의 사용량 한도를 찍는다("needs Grok's background service"). 이 묶음 밖이다(아래 "하지
   않는 것").
 
@@ -144,7 +150,7 @@
 
 - **머지 전.** 위 하네스를 배포 번들(`mcpcall`)로 다시 돌린다. 새 판과, 음성 대조인 v0.2.57을 비교한다(v0.2.57에서는 `session_id`가 모르는
   키이고, 새 동작은 enum 밖이며, 새 도구는 없다).
-- **401.** 루프백이 `/v1/sessions/search`와 `/v1/settings`에 401로 답하는 경우를 잰다.
-  - 로그인이 시작되면 grok이 띄운 브라우저는 버릴 홈의 새 프로필로 뜨고, 래퍼의 감시가 grok을 멈춘다.
-  - 하네스는 그 뒤, 명령줄에 이 실행의 표식(버릴 폴더 경로)이 있는 프로세스만 정리한다.
+- **401.** 위 "1.0.92에서 잰 것"의 401 줄이다. 번들을 거치지 않고 grok을 직접 띄워, probe들의 A68 정지를 건 채 쟀다. 번들을
+  거치면 grok은 손자가 되고, win32의 래퍼 정지는 grok만 멈춰 브라우저가 남을 수 있기 때문이다. 셋 다 로그인을 시작하지 않았으니,
+  번들에서도 그 길은 열리지 않는다. 경고는 sessions의 `warnings`로 나온다.
 - **머지 뒤.** 같은 하네스를 설치 캐시에 돌린다.

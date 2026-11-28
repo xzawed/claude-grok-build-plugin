@@ -36,6 +36,10 @@ import { configBillingCaveat } from './config-keys.js';
 import { grokHomeNote } from './env.js';
 import { isAbsolute } from 'node:path';
 import { getServerVersion } from './version.js';
+import {
+  isSessionId, readSessionUsage, readGrokDu, previewGrokGc, readGrokSessions, sessionsInputProblem,
+  SESSIONS_LIMIT_MAX, SESSIONS_QUERY_MAX,
+} from './read-tools.js';
 import type { AuthMode, DelegateStatus } from './types.js';
 
 /**
@@ -357,13 +361,28 @@ export function buildServer(
   server.registerTool(
     'grok_build_usage',
     {
-      description: 'Summarize Grok Build delegation history (~/.grok-build/history.jsonl): counts by mode/billing/status, plan/verify usage, files changed, recent runs, plus insights (success rate, subscription share, headline/tips). Read-only.',
+      description: 'Summarize Grok Build delegation history (~/.grok-build/history.jsonl): counts by mode/billing/status, plan/verify usage, files changed, recent runs, plus insights (success rate, subscription share, headline/tips). Read-only. '
+        + 'With session_id it instead runs `grok usage <session id> [turn]` (local — grok 1.0.92 sent no request, measured) and returns that session\'s (or turn\'s) token counts, modelCalls and model: inputTokens already includes cachedReadTokens, reasoningTokens is part of outputTokens, and totalTokens already sums them — never add them up again. No dollar figure (a subscription run\'s cost number is not a charge) and no turn count (a turn is not a model call). Writes no history row.',
       inputSchema: z.object({
-        cwd: z.string().optional().describe('Filter to delegations whose cwd matches (absolute path).'),
-        limit: z.number().int().positive().optional().describe('Number of recent entries to include (default 10).'),
+        cwd: z.string().optional().describe('Filter to delegations whose cwd matches (absolute path). With session_id: the absolute folder grok runs in (a relative GROK_HOME resolves there); default the server\'s working directory.'),
+        limit: z.number().int().positive().optional().describe('Number of recent entries to include (default 10). Not with session_id.'),
+        session_id: z.string().optional().describe('Opt-in: one grok session\'s usage instead of the history summary — a session UUID, such as the sessionId a delegation returned.'),
+        turn: z.number().int().positive().optional().describe('With session_id: that turn\'s numbers only.'),
       }).strict(),
     },
-    async ({ cwd, limit }) => json(deps.summarizeHistory(deps.readHistory(), { cwd, limit }), false),
+    async ({ cwd, limit, session_id, turn }) => {
+      if (session_id === undefined) {
+        if (turn !== undefined) return json({ ok: false, message: 'turn은 session_id와 함께만 씁니다.' }, true);
+        return json(deps.summarizeHistory(deps.readHistory(), { cwd, limit }), false);
+      }
+      if (limit !== undefined) return json({ ok: false, message: 'limit은 위임 이력 요약용이라 session_id와 함께 쓸 수 없습니다.' }, true);
+      if (!isSessionId(session_id)) {
+        return json({ ok: false, message: 'session_id는 세션 UUID여야 합니다(예: 위임 결과의 sessionId, grok_build_sessions가 돌려준 id).' }, true);
+      }
+      // Bundle 5 (docs/specs/2026-11-29-read-tools-design.md): no history row — a read is not a delegation (A53).
+      const result = await readSessionUsage(deps.runGrokCli, mode, { sessionId: session_id, turn, cwd });
+      return json(result, !result.ok);
+    },
   );
 
   server.registerTool(
@@ -394,17 +413,29 @@ export function buildServer(
     'grok_build_worktree',
     {
       description:
-        'Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report — or with apply, remove — worktrees older than max_age_days; dry run by default). Never auto-commits.',
+        'Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report — or with apply, remove — worktrees older than max_age_days; dry run by default). Never auto-commits. '
+        + 'Two read-only actions look at GROK\'S OWN home (~/.grok) and grok\'s own worktrees instead, not the wrapper\'s: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` — what grok\'s own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI\'s API for its settings (measured on grok 1.0.92 — no model call).',
       inputSchema: z.object({
-        action: z.enum(['list', 'diff', 'apply', 'remove', 'prune']).describe('Lifecycle action.'),
-        cwd: z.string().describe('Absolute path of the main repository.'),
+        action: z.enum(['list', 'diff', 'apply', 'remove', 'prune', 'grok_du', 'grok_gc_preview']).describe('Lifecycle action, or one of the two reads of grok\'s own home (grok_du, grok_gc_preview).'),
+        cwd: z.string().describe('Absolute path of the main repository. For grok_du and grok_gc_preview: the folder grok runs in (a relative GROK_HOME resolves there).'),
         worktree_path: z.string().optional().describe('Absolute worktree path (required for diff/apply/remove).'),
-        max_age_days: z.number().positive().optional().describe('prune only: age threshold in days (default 7).'),
+        max_age_days: z.number().positive().optional().describe('prune and grok_gc_preview: age threshold in days (default 7).'),
         apply: z.boolean().optional().describe('prune only: actually remove. Omitted or false = dry run that only reports candidates.'),
         force: z.boolean().optional().describe('remove only: delete even though the worktree still holds uncommitted work. This plugin never commits, so that work cannot be recovered — run diff or apply first.'),
       }).strict(),
     },
     async ({ action, cwd, worktree_path, max_age_days, apply, force }) => {
+      if (action === 'grok_du' || action === 'grok_gc_preview') {
+        // Bundle 5: these two only read. apply/force here would read as "make grok's gc run for real", which this tool
+        // never does — refused rather than ignored.
+        if (apply === true || force === true) {
+          return json({ ok: false, message: `${action}는 읽기만 합니다 — apply·force를 함께 쓸 수 없습니다. grok의 정리를 실제로 하려면 터미널에서 grok을 직접 실행하세요.` }, true);
+        }
+        const result = action === 'grok_du'
+          ? await readGrokDu(deps.runGrokCli, mode, { cwd })
+          : await previewGrokGc(deps.runGrokCli, mode, { cwd, maxAgeDays: max_age_days });
+        return json(result, !result.ok);
+      }
       if (action === 'list') {
         const result = await deps.listRepoWorktrees(cwd);
         return json(result, !result.ok);
@@ -426,6 +457,29 @@ export function buildServer(
       }
       // remove — A4: force is the caller saying, out loud, that unapplied work may be destroyed.
       const result = await deps.removeGrokWorktree(cwd, worktree_path, undefined, { force });
+      return json(result, !result.ok);
+    },
+  );
+
+  // Bundle 5 (docs/specs/2026-11-29-read-tools-design.md; the owner chose a tool of its own, 2026-11-29). Read-only: no
+  // delete — `/grok:sessions` keeps that on grok_cli, under its confirmation rules.
+  server.registerTool(
+    'grok_build_sessions',
+    {
+      description: 'Read grok\'s own session records and return each session\'s id with the lines grok printed for it: list (the recent sessions of cwd\'s folder, or of every folder with all:true) or search (by keyword in summaries and first prompts — cwd\'s folder only, as grok searches). Read-only: never deletes. '
+        + 'Each call sends one authenticated GET to xAI\'s API for cloud sessions (measured on grok 1.0.92 — no model call); when that fails, warnings says so and the local sessions still come back. Writes no history row. An id fits grok_build_delegate\'s resume and grok_build_usage\'s session_id.',
+      inputSchema: z.object({
+        action: z.enum(['list', 'search']).describe('list: recent sessions; search: sessions matching query.'),
+        query: z.string().optional().describe(`search only: one line, 1–${SESSIONS_QUERY_MAX} characters. Passed after --, so a leading - is part of the query.`),
+        limit: z.number().int().min(1).max(SESSIONS_LIMIT_MAX).optional().describe(`Maximum sessions to show (default 20, as grok; at most ${SESSIONS_LIMIT_MAX}).`),
+        all: z.boolean().optional().describe('list only: sessions from every folder and repository, not only cwd\'s.'),
+        cwd: z.string().optional().describe('Absolute folder grok runs in — list and search cover its sessions. Default: the server\'s working directory.'),
+      }).strict(),
+    },
+    async ({ action, query, limit, all, cwd }) => {
+      const problem = sessionsInputProblem(action, { query, all, limit });
+      if (problem) return json({ ok: false, message: problem }, true);
+      const result = await readGrokSessions(deps.runGrokCli, mode, { action, query, limit, all, cwd });
       return json(result, !result.ok);
     },
   );

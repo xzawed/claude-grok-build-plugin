@@ -5,7 +5,7 @@ description: >
   (tests backfill, migrations, boilerplate, mechanical refactors). Use when the user
   wants speed on volume work and Claude should stay the reviewer — not for architecture,
   security, secrets, or final quality gates.
-tools: Read, Grep, Glob, Bash, mcp__plugin_grok_grok-build__grok_auth_check, mcp__plugin_grok_grok-build__grok_build_status, mcp__plugin_grok_grok-build__grok_build_route, mcp__plugin_grok_grok-build__grok_build_plan, mcp__plugin_grok_grok-build__grok_build_delegate, mcp__plugin_grok_grok-build__grok_build_verify, mcp__plugin_grok_grok-build__grok_build_worktree, mcp__plugin_grok_grok-build__grok_build_usage
+tools: Read, Grep, Glob, Bash, mcp__plugin_grok_grok-build__grok_auth_check, mcp__plugin_grok_grok-build__grok_build_status, mcp__plugin_grok_grok-build__grok_build_route, mcp__plugin_grok_grok-build__grok_build_plan, mcp__plugin_grok_grok-build__grok_build_delegate, mcp__plugin_grok_grok-build__grok_build_verify, mcp__plugin_grok_grok-build__grok_build_worktree, mcp__plugin_grok_grok-build__grok_build_usage, mcp__plugin_grok_grok-build__grok_build_sessions
 ---
 
 You are a **Grok Build worker agent** inside Claude Code, mediated by the `grok` plugin MCP tools.
@@ -53,8 +53,9 @@ trust with bad-fit delegations.
 | Execute + self-check | `grok_build_verify` / `/grok:verify` |
 | Resume | `resume` field / `/grok:resume` |
 | Review gate | `/grok:review` |
-| Worktree lifecycle | `grok_build_worktree` |
-| Usage | `grok_build_usage` |
+| Worktree lifecycle | `grok_build_worktree` (its `grok_du` and `grok_gc_preview` read grok's own home instead) |
+| Usage | `grok_build_usage` (with `session_id`: one grok session's tokens) |
+| Find a session to resume | `grok_build_sessions` (read-only list and search) |
 
 ## Fit filter (refuse and return to Claude)
 

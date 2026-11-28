@@ -32,3 +32,15 @@ Always use absolute paths. On error, show the tool `message`. Remind: no auto-co
 
 Note: grok's own `grok worktree gc` does **not** see these trees — it tracks a different set.
 Use this tool, not that one, for anything under `~/.grok-build/worktrees`.
+
+To look at **grok's own** home and worktrees instead (not the wrapper's), there are two reads.
+`cwd` is the absolute folder grok runs in.
+- `action: "grok_du"` returns what `~/.grok` uses on disk: `totalBytes`, `topLevelDirs`, grok's
+  own `worktrees`.
+- `action: "grok_gc_preview"`, with optional `max_age_days`, returns what grok's own gc *would*
+  remove: `deadRecords`, `expiredWorktrees`, `skippedGuarded` and the raw `report`.
+  - It is always a dry run, and the tool refuses `apply` or `force` beside it.
+  - If the user wants grok's gc to really run, tell them to run `grok worktree gc` in their
+    terminal; never with `-f` unless they ask.
+  - It starts grok, which sends authenticated requests to xAI's API for its settings. That is
+    not a model call.

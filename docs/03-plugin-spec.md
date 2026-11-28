@@ -15,7 +15,7 @@ claude-grok-build-plugin/
 │   ├── build.mjs             # esbuild 번들러 (src → dist/index.js + dist/hook.js 자립 번들)
 │   ├── src/
 │   │   ├── index.ts           # MCP 서버 엔트리포인트
-│   │   ├── server.ts          # buildServer() — 9개 tool 등록 + 핸들러
+│   │   ├── server.ts          # buildServer() — 10개 tool 등록 + 핸들러
 │   │   ├── env.ts             # buildGrokEnv() — API 키 제거 + grok bin PATH prepend
 │   │   ├── auth.ts            # 인증 상태 확인 (checkAuth, GROK_NOT_INSTALLED_MESSAGE)
 │   │   ├── config.ts          # resolveAuthMode() — GROK_BUILD_AUTH_MODE 해석
@@ -74,7 +74,7 @@ claude-grok-build-plugin/
 ```json
 {
   "name": "grok",
-  "version": "0.2.57",
+  "version": "0.2.58",
   "description": "Grok Build CLI에 코딩 작업을 위임하는 MCP 브리지 (route · nextAction · worktree · subscription-safe)",
   "author": { "name": "xzawed" },
   "license": "MIT"

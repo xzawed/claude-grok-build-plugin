@@ -20,9 +20,11 @@
  * whatever credentials the environment holds, exactly as a user's own delegation would.
  *
  * The free calls are the read-only ones: `list`, `grok_build_route` (a pure local decision),
- * `grok_build_usage`, `grok_build_status`, `grok_auth_check`, `grok_build_worktree`, and a
- * `grok_cli` passthrough with no prompt flag. If you only need to prove a bundle is wired up,
- * accept-release.mjs does that and is safe to repeat.
+ * `grok_build_usage`, `grok_build_status`, `grok_auth_check`, `grok_build_worktree`, `grok_build_sessions`,
+ * and a `grok_cli` passthrough with no prompt flag. Free means no model turn, not no network:
+ * `grok_build_sessions` and `grok_build_worktree`'s grok_gc_preview send authenticated GETs to xAI's API
+ * (grok 1.0.92, measured). If you only need to prove a bundle is wired up, accept-release.mjs does that
+ * and is safe to repeat.
  *
  * Usage:
  *   node mcpcall.mjs list

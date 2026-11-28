@@ -10,7 +10,9 @@
 > 항목이 나가면 아래 "나간 것"에 적고, 다 나가거나 버려지면 머리를 "SHIPPED — 이력 문서. 실행하지 말 것."으로 바꾼다.
 
 **나간 것:** `probe:contract`의 도움말 본문 비교(2026-11-05, 유지보수 도구라 릴리스 없음 — 아래 "2026-10-12 추가"). 아래 "문서 한 줄 —
-routing 스킬"(v0.2.57, 402 안내와 함께).
+routing 스킬"(v0.2.57, 402 안내와 함께). P1 usage 읽기, P2 `du --json`·`worktree gc --dry-run`, P2 `sessions list`·`sessions search`
+(v0.2.58 — `docs/specs/2026-11-29-read-tools-design.md`; 2026-11-29 오너가 1.0.92 측정을 보고 넷 다 넣고, sessions는 새 도구
+`grok_build_sessions`로 두기로 정했다).
 
 ## 근거
 

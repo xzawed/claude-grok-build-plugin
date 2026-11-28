@@ -12,8 +12,8 @@ import { openSession } from '../../.claude/tools/rpc-era.mjs';
 import { bundlePath, connectBundle, isolatedServerEnv, rawLegacySession, MODERN_REVISION, type BundleConnection, type Era } from './bundle-client.js';
 
 const TOOLS = [
-  'grok_auth_check', 'grok_build_delegate', 'grok_build_plan', 'grok_build_route', 'grok_build_status',
-  'grok_build_usage', 'grok_build_verify', 'grok_build_worktree', 'grok_cli',
+  'grok_auth_check', 'grok_build_delegate', 'grok_build_plan', 'grok_build_route', 'grok_build_sessions',
+  'grok_build_status', 'grok_build_usage', 'grok_build_verify', 'grok_build_worktree', 'grok_cli',
 ];
 
 /** Valid arguments for every tool on a path that never spawns grok: no grok is on PATH, and best_of_n is refused
@@ -29,6 +29,8 @@ function quotaZeroCalls(home: string): Array<[string, Record<string, unknown>]> 
     ['grok_build_worktree', { action: 'list', cwd: home }],
     ['grok_build_route', { task: 'x' }],
     ['grok_cli', { args: ['--version'] }],
+    // Bundle 5: no grok on PATH, so the read's spawn fails at once — quota 0.
+    ['grok_build_sessions', { action: 'list', cwd: home }],
   ];
 }
 
@@ -87,7 +89,7 @@ describe('the bundle serves both protocol eras', () => {
     if (era === 'modern') expect(client.getNegotiatedProtocolVersion()).toBe(MODERN_REVISION);
   });
 
-  it('lists the same nine tools with the same input schemas in both eras', async () => {
+  it('lists the same ten tools with the same input schemas in both eras', async () => {
     const legacy = await connect('legacy');
     const modern = await connect('modern');
     const [a, b] = await Promise.all([legacy.client.listTools(), modern.client.listTools()]);
@@ -106,7 +108,7 @@ describe('the bundle serves both protocol eras', () => {
 
   // Every tool, on a path that never spawns grok: the same isError, the same top-level keys, and the same mode and
   // billing in both eras.
-  it('answers all nine tools with the same result shape in both eras', async () => {
+  it('answers all ten tools with the same result shape in both eras', async () => {
     const shape = async (c: BundleConnection) => {
       const out: Record<string, unknown> = {};
       for (const [name, args] of quotaZeroCalls(c.home)) {
@@ -139,7 +141,7 @@ describe('the bundle serves both protocol eras', () => {
   // Review Focus 2: the repo's own harnesses open with a raw `initialize` at 2024-11-05 (accept-release) or 2025-06-18.
   // rawLegacySession's requests give up after 15 s, inside RAW_TEST_MS, and the session opens inside the try, so a
   // bundle that never answers fails with a reason and leaves no home (review of PR #231).
-  it.each(['2024-11-05', '2025-06-18'])('a raw initialize at %s still opens a 2025-era session with the nine tools', async (version) => {
+  it.each(['2024-11-05', '2025-06-18'])('a raw initialize at %s still opens a 2025-era session with the ten tools', async (version) => {
     const home = mkdtempSync(join(tmpdir(), 'dual-era-raw-'));
     let s: Awaited<ReturnType<typeof rawLegacySession>> | undefined;
     try {

@@ -845,11 +845,23 @@ export async function defaultFolderStarts(
  * buildGrokEnv('subscription', …) — it never runs grok, and never holds the API-key variables buildGrokEnv strips
  * (a key a config.toml `env_key` names is passed on, as it is to a subscription-mode grok — contract §10).
  */
+export interface GrokCliRunOptions {
+  cwd?: string;
+  timeoutMs?: number;
+  maxChars?: number;
+  /**
+   * Bundle 5 (docs/specs/2026-11-29-read-tools-design.md): the structured reads parse grok's whole output, which the result
+   * clips. Called once with the untruncated stdout and stderr when a spawn returned (not for a run refused before it), and
+   * whether the read was cut short. A function cannot arrive as MCP input, so grok_cli's own surface does not change.
+   */
+  onOutput?: (stdout: string, stderr: string, cutShort: boolean) => void;
+}
+
 export async function runGrokCli(
   mode: AuthMode,
   args: string[],
   deps: GrokCliDeps,
-  opts: { cwd?: string; timeoutMs?: number; maxChars?: number } = {},
+  opts: GrokCliRunOptions = {},
 ): Promise<GrokCliResult> {
   const billing = billingFor(mode);
   // A25: resolved ONCE, here, so every return below reports the same directory the spawn uses.
@@ -972,6 +984,7 @@ export async function runGrokCli(
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
   const beforeFiles = promptRun ? await gitChangedFiles(cwd) : undefined;
   const r: SpawnResult = await deps.spawn(['--no-auto-update', ...args], cwd, env, timeoutMs);
+  opts.onOutput?.(r.stdout ?? '', r.stderr ?? '', r.cutShort === true);
   const changed = beforeFiles
     ? { promptRun: true, filesChanged: diffChangedFiles(beforeFiles, await gitChangedFiles(cwd)) }
     : {};

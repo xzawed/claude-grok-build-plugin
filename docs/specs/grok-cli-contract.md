@@ -33,6 +33,7 @@
 | §15 `grok worktree create` | 2026-09-30 · 2026-10-09 · 2026-10-12 · 2026-11-04 · 2026-11-05 | 1.0.44 (win32; Grove 게이트는 Linux 가짜 데몬 1회) · `-w`와 맨 단어 항목은 2026-10-09에 배포 번들로 다시 쟀다 · `worktree rm`이 grok worktree가 아닌 폴더를 지우는지는 2026-10-12에 1.0.44·1.0.50으로 쟀다(A65) · Linux 공식 설치에 grove가 없어 게이트가 copy로 물러나는 것은 2026-11-04에 1.0.70으로 쟀다(B8) · probe가 읽는 쪽과 그보다 깊은 쪽의 수, 쪽에 찍히는 환경변수 값은 2026-11-05에 1.0.44·1.0.50·1.0.70으로 쟀다 |
 | §16 인자 해석 — 맨 단어·프롬프트 플래그·숨은 플래그 | 2026-10-09 · 2026-10-12 · 2026-10-28 · 2026-11-04 · 2026-11-28 | 1.0.44 (win32, 버릴 홈·합성 세션·401 루프백; 숨은 플래그는 clap 탐침 둘) · 숨은 플래그의 분류만 2026-10-12에 1.0.50으로 다시 갈랐다(1.0.44와 같다) · 2026-10-28에 1.0.70으로 다시 갈랐다(win32 — 표에 없던 플래그 열 개, 머리 "1.0.70 표면") · 프롬프트 없는 대화형 실행과 `--memory-flush`는 2026-11-04에 1.0.70으로 (win32, 404 루프백) · 2026-11-28에 1.0.92로 다시 쟀다 — 문법이 바뀐 곳은 절 끝 "1.0.92 재측정"이 이긴다(win32, 404 루프백) |
 | §17 HTTP 402 — 결제·사용량으로 거절된 턴 | 2026-11-04 · 2026-11-29 | 1.0.70 (실제 구독 위임 넷의 응답 — `docs/09` §4 J) · 1.0.92 (win32, 버릴 홈·합성 세션, 주 턴에만 402로 답하는 루프백 — 오류 봉투·stderr·본문 모양 넷과 404 대조) |
+| §18 읽기 명령 — `usage`·`du`·`worktree gc --dry-run`·`sessions` | 2026-11-29 | 1.0.92 (win32, 버릴 홈·합성 세션·실제 세션 둘을 시드로, 모든 요청을 기록하는 404 루프백; 실제 홈에서는 `du --json`과 `sessions list` 하나) |
 
 > **1.0.41 표면 (2026-09-24, Docker, 쿼터 0):** `probe:contract`를 컨테이너에서 돌린 결과 플래그·
 > 서브커맨드는 1.0.30 스냅샷과 **동일**하고 `--no-auto-update`도 수용된다 — `NON_HEADLESS`/
@@ -1605,3 +1606,47 @@ docker run --rm --network host --privileged \
 - **래퍼가 읽는 곳.** 이 줄(`API error (status 402 …):`)이나 `"http_status": 402`를, 실패한 실행의 오류 봉투와 stderr에서만 읽는다.
   읽으면 `paymentRequired`로 알린다(v0.2.57, `delegate.ts`의 `paymentRequiredReason`). 실세션에서 xAI가 다른 말을 보내면 안내는
   "사용량 소진"이 아니라 "402로 거절"로 물러난다.
+
+## 18. 읽기 명령 — `usage`·`du`·`worktree gc --dry-run`·`sessions` (2026-11-29, 1.0.92)
+
+**조건.** win32, 쿼터 0이다.
+- 버릴 홈에 합성 세션을 두고, GROK_*·XAI_* 변수를 모두 뺐다.
+- grok의 API 주소 둘은 모든 요청을 기록하고 404로 답하는 루프백으로 돌렸다.
+- 이 머신의 실제 세션 둘(Grok 반증 실행)을 원래의 인코딩된 폴더 이름 그대로 시드로 복사했다.
+- 실제 홈에서는 둘만 돌렸다: `du --json`과 `sessions list -n 3 --all`.
+- 모든 경우에 끝난 뒤 남은 grok 프로세스는 0이었고, 모델 경로를 부른 명령은 없다.
+
+전체 표와 결정은 `docs/specs/2026-11-29-read-tools-design.md`이고, 원문은 `mcp-server/test/read-tools-fixtures.ts`에 있다.
+
+- **`usage <SESSION_ID> [TURN]`.** 세션의 토큰을 JSON으로 찍는다. 요청은 0이다.
+  - 모양: `sessionId`·`updatedAt`·`session`(`inputTokens`·`outputTokens`·`cachedReadTokens`·`cacheCreationTokens`·
+    `reasoningTokens`·`totalTokens`·`modelCalls`·`costUsdTicks`·`turnCount`·`primaryModelId`·`modelUsage`)·`turns`(턴마다 같은 필드와
+    `turnNumber`·`endedAt`). 턴을 주면 `turns`에 그 턴 하나다.
+  - `--json`은 요금제 한도용이다. 세션 id와 함께 쓰면 exit 2("cannot be used with '--json'")이고, 세션 id 없이 쓰면 요금제의 사용량
+    한도를 찍는다("needs Grok's background service" — 재지 않았다).
+  - 없는 세션은 exit 1("Error: Session '…' not found."), 없는 턴도 exit 1("Error: Turn N not found in session '…'.")이다.
+  - `usage -- <id>`도 같다. 토큰 함정은 §2의 "합산 함정 3개"다.
+- **`du --json`.** JSON `schema_version` 3을 찍는다. 요청은 0이다. 키: `grok_home`·`total_bytes`·`top_level_dirs`(`name`·`bytes`)·
+  `root_files_bytes`·`worktrees`·`registry`·`registry_path`·`unclassified_reason`("grok has no grove daemon client on this platform") 등.
+  `--clean`·`--clean-orphaned`는 Grove 데몬에 정리를 요청하고, `--yes`는 되돌릴 수 없는 정리를 확인한다.
+- **`worktree gc --dry-run [--max-age <기간>]`.** 글을 찍는다: "Dry run: no changes made." 뒤에 "GC report:"와 "Dead records removed: N"·
+  "Expired worktrees removed: N"·"Skipped (guarded): N".
+  - `--max-age` 없이는 아무것도 만료되지 않는다(도움말).
+  - 기간에는 단위가 있어야 한다 — `7d`·`12h`는 되고, `7`은 exit 1("invalid duration: 7 (expected e.g. 7d, 24h, 30m, 60s)")이다.
+  - 시작 때 GET 넷을 보낸다: `/v1/settings` 둘, `/v1/bundle/archive`, `/v1/subagents/bundle`. 단위 없는 기간으로 실패할 때도 그 전에
+    나간다. `-f`/`--force`는 보호 장치(살아 있는 프로세스·열린 세션·보호 경로)를 건너뛴다.
+- **`sessions list [-n N] [--all]`·`sessions search [-n N] <QUERY>`.** 표나 목록을 글로 찍고, `--json`은 없다.
+  - list: "(no label)" 줄, 머리 "SESSION ID CREATED UPDATED SOURCE SUMMARY", 그리고 세션마다 UUID로 시작하는 줄. 기본은 현재 폴더의
+    세션만이고, `--all`은 모든 폴더다. `-n 0`은 "No sessions found."이다.
+  - search: 항목마다 "<UUID> (score: …)  <날짜>" 줄과 들여 쓴 요약·발췌 줄, 끝에 "Total: N". 현재 폴더만 찾고, `--all`이 없다.
+  - `--` 뒤의 검색어는 `-`로 시작해도 검색어다. `--` 없는 `-STATIC`은 exit 2다(clap이 `-S`를 플래그로 읽는다).
+  - 둘 다 클라우드 세션을 묻는 `GET /v1/sessions/search` 하나를 보낸다. 실패하면 stderr에 "warning: couldn't list cloud sessions: …"
+    (search는 "warning: remote session search failed: …")를 남기고 exit 0으로 로컬 세션을 찍는다. 실제 홈에서는 경고 없이 같은
+    표였다.
+- **래퍼가 쓰는 곳.** v0.2.58의 `grok_build_usage`(`session_id`), `grok_build_worktree`(`grok_du`·`grok_gc_preview`),
+  `grok_build_sessions`(`read-tools.ts`).
+- **거절된 세션.** 로그인 경로(§7 E)는 시작 때의 모델 카탈로그 요청에서 시작되는데, 이 명령들은 `/v1/models`를 묻지 않았다.
+  - 읽기의 그 요청에 401로 답해도(`/v1/sessions/search`, gc는 `/v1/settings`) 셋 다 로그인을 시작하지 않았다. `auth.json`은
+    그대로였고 exit 0이었다(A68 정지를 건 채 잼).
+  - sessions는 stderr에 "…: Your auth token is invalid or expired. Run `grok login` to re-authenticate."를 남기고 로컬 세션을 찍었다.
+  - gc는 같은 보고를 찍었다.

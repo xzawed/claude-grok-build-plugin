@@ -240,9 +240,10 @@ MCP 서버 프로세스를 그대로 물고 있습니다.
 
 ## MCP 도구
 
-커맨드는 `mcp-server/`(TypeScript, ESM)가 stdio로 제공하는 MCP 도구 9개를 부르고, 여기에 PreToolUse
-인증(auth-check) hook이 더해집니다. 그중 넷이 grok CLI를 실행하고, hook은 그 넷을 막아 섭니다. 요청·응답
-스키마는 [`docs/04-mcp-server-spec.md`](docs/04-mcp-server-spec.md).
+커맨드는 `mcp-server/`(TypeScript, ESM)가 stdio로 제공하는 MCP 도구 10개를 부르고, 여기에 PreToolUse
+인증(auth-check) hook이 더해집니다. 그중 넷이 grok의 턴을 돌릴 수 있고, hook은 그 넷을 막아 섭니다. 셋은 턴을 쓰지 않는
+grok의 읽기 명령을 돌립니다 — `session_id`를 준 `grok_build_usage`, `grok_build_worktree`의 두 동작, `grok_build_sessions`.
+요청·응답 스키마는 [`docs/04-mcp-server-spec.md`](docs/04-mcp-server-spec.md).
 
 | 도구 | 하는 일 | grok 실행 |
 |---|---|---|
@@ -252,8 +253,9 @@ MCP 서버 프로세스를 그대로 물고 있습니다.
 | `grok_build_delegate` | 작업을 grok에 넘깁니다 — `cwd`나 격리된 git worktree에서; `filesChanged`·`billing`·`committed`를 알립니다 | 예 |
 | `grok_build_plan` | 계획 미리보기: grok에게 셸·편집·쓰기·MCP 도구를 거부하고, 그래도 썼는지는 `planWroteFiles`가 알립니다 | 예 |
 | `grok_build_verify` | 프롬프트에 자기검증 체크리스트를 넣어 위임합니다 | 예 |
-| `grok_build_usage` | `~/.grok-build/history.jsonl`의 위임 이력과 성공률·구독 비중 | 아니요 |
-| `grok_build_worktree` | 저장소의 worktree를 나열하고, 래퍼가 만든 격리 worktree를 diff·apply·remove·prune합니다. 커밋은 하지 않습니다 | 아니요 |
+| `grok_build_usage` | `~/.grok-build/history.jsonl`의 위임 이력과 성공률·구독 비중. `session_id`를 주면 `grok usage`로 grok 세션 하나의 토큰·`modelCalls`·모델 | `session_id`를 주면 |
+| `grok_build_worktree` | 저장소의 worktree를 나열하고, 래퍼가 만든 격리 worktree를 diff·apply·remove·prune합니다. 커밋은 하지 않습니다. `grok_du`·`grok_gc_preview`는 대신 grok 자신의 홈을 읽고 grok의 gc를 미리 봅니다 | `grok_du`·`grok_gc_preview` |
+| `grok_build_sessions` | grok 자신의 세션을 나열하거나 찾습니다 — 읽기만 합니다. 부를 때마다 클라우드 세션을 묻는 인증된 GET 하나를 보냅니다 | 예 |
 | `grok_cli` | 임의 grok 서브커맨드를 빌링 안전 env로 실행합니다; 헤드리스로 못 돌거나 계정에 작용하는 것은 거절합니다 | 예 |
 
 ## 위임이 도는 순서
@@ -376,7 +378,7 @@ sequenceDiagram
 ## 프로토콜 지원
 
 서버는 stdio에서 MCP 프로토콜의 어느 계열에도 답하고, 연결마다 여는 교환이 그중 하나를 정합니다. 두 계열 모두 같은
-도구 9개와 입력 스키마, 결과 모양, capabilities를 보입니다. SDK v1 번들(v0.2.55와 그 이전)과 달라진 것은
+도구 10개와 입력 스키마, 결과 모양, capabilities를 보입니다. SDK v1 번들(v0.2.55와 그 이전)과 달라진 것은
 [`docs/04-mcp-server-spec.md`](docs/04-mcp-server-spec.md)의 "두 프로토콜 계열"에 있습니다.
 
 | 프로토콜 계열 | 세션을 여는 법 | 받는 수정판 | 이렇게 붙는 쪽 |

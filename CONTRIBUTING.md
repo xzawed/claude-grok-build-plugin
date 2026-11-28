@@ -115,9 +115,8 @@ the same PR; found after the tag, it would have been a failed acceptance of a sh
 git checkout main && git pull
 git tag -a v<version> -m "v<version> — <headline>"   # annotated, like every tag since v0.2.9
 git push origin v<version>
-notes=$(mktemp) && git show v<version>:docs/releases/v<version>.md > "$notes"   # the tag's own bytes — see below
-gh release create v<version> --title "v<version> — <headline>" \
-  --notes-file "$notes"
+notes=$(mktemp) && git show v<version>:docs/releases/v<version>.md > "$notes" && \
+  gh release create v<version> --title "v<version> — <headline>" --notes-file "$notes"
 ```
 
 Both halves are required: `check-release-tag.mjs` reports a problem for a tag with no published
@@ -128,8 +127,12 @@ holds the notes file as CRLF, and `--notes-file` uploads a file as it is. The bo
 by a CR on every line; v0.2.57's went up with 178. Since v0.2.52, the acceptance record checks that the body equals the
 tag's file byte for byte (`docs/09` §5).
 
-Run the block in a POSIX shell (Git Bash on Windows). Windows PowerShell 5.1's `>` re-encodes what it writes: a UTF-8 BOM,
-and CRLF again.
+The last two lines are one chained command. If `git show` fails (a mistyped version, or no notes in the tag), nothing is
+published. Without the chain, `gh` would publish the empty file `mktemp` made.
+
+Run the block in a POSIX shell (Git Bash on Windows). Windows PowerShell 5.1's `>` re-encodes what it writes, and gives
+CRLF again. By default it writes UTF-16LE with a BOM. Where `$PSDefaultParameterValues` sets `Out-File:Encoding`, it uses
+that encoding instead (UTF-8 with a BOM on this maintainer's machine).
 
 **4. Verify:**
 

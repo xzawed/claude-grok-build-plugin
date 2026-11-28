@@ -448,8 +448,8 @@ grep -rlnE "FOUND BY GROK|AUDITED BY GROK" mcp-server/src/
 | 설치본 갱신 | Claude Code 2.1.332·grok 1.0.92(둘 다 최신 — `claude update`·`update --check --json`): `claude plugin marketplace update grok-marketplace`가 클론을 새로 받았고(갱신 전에 잰 HEAD는 `9997b1d`) HEAD는 태그 커밋 `d255569`다 → `claude plugin update grok@grok-marketplace` **0.2.56 → 0.2.57**, 캐시 `0.2.57/` 생성 05:43:50.851 KST(설치 기록의 `lastUpdated` 05:43:51.625) |
 | 캐시 바이트 신원 | 캐시 dist = **태그 blob** — `git hash-object --path`(이 레포의 개행 변환)와 따로 짠 blob-id 계산(CRLF를 LF로 바꾼 뒤 git blob sha1)이 세 파일 모두 위 blob이다. 원바이트는 CR만큼 길다: `index.js` 1,097,466 = 1,070,434 + CR 27,032, `hook.js` 17,012 = 16,666 + CR 346, `THIRD_PARTY_NOTICES.md` 35,790 = 35,127 + CR 663. 개행을 맞춘 sha256도 태그 blob과 같다 |
 | 5a 헤드리스 | `accept-release` 레포 **29/29**(`d255569`를 분리 체크아웃한 워크트리) · 캐시 **29/29**(`serverVersion=0.2.57`, 채점한 번들은 `…\grok\0.2.57`) |
-| 배포 번들 재현 | 1번 재현(쿼터 0 하네스 — 버릴 홈의 합성 세션, grok의 API 주소 둘을 루프백으로, 주 턴에 402 본문 넷 — 릴리스 노트 "재현")을 설치 캐시 번들에 돌렸다. 열다섯 경우 모두 머지 전 최종 번들의 측정과 같다: 402 열둘은 `paymentRequired: true`와 새 안내(경우마다 `POST /v1/responses` 셋이 402), 404 대조 둘은 그대로, 키 없는 api 위임은 서버의 키 확인에서 멈춘다. 남은 프로세스 0. 음성 대조는 같은 하네스로 잰 v0.2.56 번들이다(원문 "Internal error: {…}") |
-| 독립 재도출 | 머지·태그·릴리스는 git과 GitHub REST 둘로; 바이트는 `git hash-object`와 따로 짠 blob 계산으로; 재현은 머지 전 번들·최종 번들·캐시 번들을 같은 하네스로 비교하고 음성 대조를 뒀다; 접속 계열은 Claude Code 자신의 디버그 로그로; 프로세스는 아래 마지막 칸. 머지 전 검토는 리뷰어 1명(BLOCKER 0·MAJOR 1·MINOR 6·NIT 4)과 수정 라운드마다의 새 재확인 셋(MINOR 2·NIT 6 → NIT 3 → 거짓 문장 0·선택 NIT 4 — 셋은 고치고 하나는 이유를 달아 두었다)이고, 처분은 릴리스 노트의 검증 절과 PR #235 본문. Grok 반증 두 세션 — 첫 구현 HOLDS(`d27104fb…`), 리뷰 수정분 5회차 HOLDS(`28defbce…` — 그 5회차가 읽은 코드는 머지까지 바뀌지 않았다) |
+| 배포 번들 재현 | 1번 재현(쿼터 0 하네스 — 버릴 홈의 합성 세션, grok의 API 주소 둘을 루프백으로, 주 턴에 402 본문 넷 — 릴리스 노트 "재현")을 설치 캐시 번들에 돌렸다 — 하네스 로그가 몬 번들의 경로(`…\grok\0.2.57\mcp-server\dist\index.js`)와 개행을 맞춘 sha256(`83d6a2e2…`, 태그 blob과 같다)을 적는다(첫 캐시 실행의 결과에는 그것이 없어, 그 줄을 더해 다시 돌렸다). 열다섯 경우 모두 머지 전 최종 번들의 측정과 같다: 402 열둘은 `paymentRequired: true`와 새 안내(경우마다 `POST /v1/responses` 셋이 402), 404 대조 둘은 그대로, 키 없는 api 위임은 서버의 키 확인에서 멈춘다. 남은 프로세스 0. 음성 대조는 같은 하네스로 잰 v0.2.56 번들이다(원문 "Internal error: {…}") |
+| 독립 재도출 | 머지·태그·릴리스는 git과 GitHub REST 둘로; 바이트는 `git hash-object`와 따로 짠 blob 계산으로; 재현은 v0.2.56 번들(음성 대조)·머지 전 최종 번들·캐시 번들을 같은 하네스로 비교했다; 접속 계열은 Claude Code 자신의 디버그 로그로; 프로세스는 아래 마지막 칸. 머지 전 검토는 리뷰어 1명(BLOCKER 0·MAJOR 1·MINOR 6·NIT 4)과 수정 라운드마다의 새 재확인 셋(MINOR 2·NIT 6 → NIT 3 → 거짓 문장 0·선택 NIT 4 — 셋은 고치고 하나는 이유를 달아 두었다)이고, 처분은 릴리스 노트의 검증 절과 PR #235 본문. Grok 반증 두 세션 — 첫 구현 2회차 HOLDS(`d27104fb…` — 1회차는 빈 plan 갈래로 FAILS), 리뷰 수정분 5회차 HOLDS(`28defbce…` — 그 5회차가 읽은 코드는 머지까지 바뀌지 않았다) |
 
 **마지막 칸 — 2026-11-29, 헤드리스 새 세션이 닫았다(`serverVersion`·위임 1회·§5b의 두 조건, 그리고 접속 계열).** 갱신(0.2.57 캐시 폴더 생성
 05:43:50.851 KST) 뒤 `claude -p`(Claude Code 2.1.332, 모델 haiku — init 기록은 `claude-haiku-5-5`)로, 부모 세션이 넣은 변수(`CLAUDE_CODE_*`·
@@ -463,7 +463,8 @@ init 기록은 `plugin:grok:grok-build`를 `connected`로 적었고, Claude Code
 띄운 시계는 0.005초 앞). 그 세션의 직계 MCP 자식(pid 4992, 05:45:59.771122 시작 — 35번 읽음)의 명령줄은
 `node …/.claude/plugins/cache/grok-marketplace/grok/0.2.57/mcp-server/dist/index.js`였다(홈 경로는 줄였다). 둘 다 끝난 뒤 남지 않았다. Claude 비용은
 USD 0.0106이다. 하네스는 v0.2.56의 것을 그대로 썼다. 이 기록을 쓴 세션(claude.exe pid 30344, 2026-11-28 10:52:58 KST 시작)은 갱신 전에 시작해
-0.2.56 캐시의 MCP(pid 23980)를 물고 있다 — 재시작 전까지 옛 번들이다.
+0.2.56 캐시의 MCP(pid 23980)를 물고 있다 — 재시작 전까지 옛 번들이다. 그 MCP는 2026-11-29 01:36:05 KST에 새로 떴다(0.2.56 캐시의
+`.in_use/30344`도 그때 생겼다). v0.2.56 기록이 적은 이 세션의 0.2.54 MCP는 그 전의 것이다.
 
 ### 실행 기록 — v0.2.56 (2026-11-28) · MCP 2.0(SDK v2) 이중 프로토콜, 머지 전 리뷰 1회·좁은 재확인 네 번과 Grok 반증 두 번 뒤
 

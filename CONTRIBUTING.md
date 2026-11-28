@@ -115,18 +115,21 @@ the same PR; found after the tag, it would have been a failed acceptance of a sh
 git checkout main && git pull
 git tag -a v<version> -m "v<version> — <headline>"   # annotated, like every tag since v0.2.9
 git push origin v<version>
+notes=$(mktemp) && git show v<version>:docs/releases/v<version>.md > "$notes"   # the tag's own bytes — see below
 gh release create v<version> --title "v<version> — <headline>" \
-  --notes-file docs/releases/v<version>.md
+  --notes-file "$notes"
 ```
 
 Both halves are required: `check-release-tag.mjs` reports a problem for a tag with no published
 release, because a tag alone is invisible on the Releases page that `docs/09` sends people to.
 
-On Windows, a checkout with `core.autocrlf=true` holds the notes file as CRLF, and `--notes-file` uploads it as it is.
-The body then differs from the tag's blob by a CR on every line (v0.2.57's went up with 178). Since v0.2.52, though, the
-acceptance record checks that the body equals the tag's file byte for byte (`docs/09` §5). Pass the tag's own bytes
-instead: write `git show v<version>:docs/releases/v<version>.md` to a file outside the checkout and give that file to
-`--notes-file`.
+The notes go up from the tag's own bytes, not from the checkout's copy. On Windows, a checkout with `core.autocrlf=true`
+holds the notes file as CRLF, and `--notes-file` uploads a file as it is. The body would then differ from the tag's blob
+by a CR on every line; v0.2.57's went up with 178. Since v0.2.52, the acceptance record checks that the body equals the
+tag's file byte for byte (`docs/09` §5).
+
+Run the block in a POSIX shell (Git Bash on Windows). Windows PowerShell 5.1's `>` re-encodes what it writes: a UTF-8 BOM,
+and CRLF again.
 
 **4. Verify:**
 

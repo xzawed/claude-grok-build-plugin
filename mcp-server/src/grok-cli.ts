@@ -387,7 +387,11 @@ function promptFlagBeforeSeparator(args: string[], parse: GrokParse): boolean {
  */
 function promptRunOf(args: string[], parse: GrokParse = parseGrokArgs(args)): ReturnType<typeof extractPromptRun> {
   const run = extractPromptRun(args);
-  if (run !== undefined) return run;
+  // A84 (MEASURED 2026-11-29 through the shipped v0.2.58 bundle): after `--` a token is text, whatever it reads like —
+  // `sessions search -- "-p x"` searched, yet was taken for a prompt run (git twice, a history row for a search). The
+  // parse places `--` as grok does — a value flag's value is no separator — which the leaf reader, holding no flag table,
+  // cannot. extractPromptRun returns the first prompt flag, so one found after `--` means there is none before it.
+  if (run !== undefined) return parse.separator !== undefined && run.at > parse.separator.at ? undefined : run;
   const at = trailingPromptFlag(args);
   if (at === undefined || parse.separator !== undefined || parse.unknownFlags.length > 0) return undefined;
   const first = parse.positionals[0];
@@ -507,8 +511,8 @@ export { extractPromptRun } from './prompt-flags.js';
  * there): grok joins the prompt flag's value and every positional — those after `--` too — in argv order with one
  * space. `--single Say ok.`, `Say --single ok.`, `--single Say -- ok.`, `-pSay ok.` and `--single=Say ok.` each sent
  * "Say ok."; `-p Say it ok.` sent "Say it ok.". The row used to keep the flag's value alone. `--prompt-file` and
- * `--prompt-json` keep naming their file (we never read it), and a flag found after `--` is text, so both keep the
- * flag-only reading. The other words are read with the prompt flag and its value taken out, so a prompt flag's value
+ * `--prompt-json` keep naming their file (we never read it). A flag found after `--` is text, so the run is no prompt run
+ * at all (A84 — promptRunOf). The other words are read with the prompt flag and its value taken out, so a prompt flag's value
  * never counts twice. An empty value adds no word:
  * `--single= Say` sent "Say" (measured the same day), and neither does a separated token the flag does not take
  * (`promptFlagTakes`): `-p --always-approve Say` sent "Say", `-p -- Say --output-format json` "Say --output-format json".
@@ -522,7 +526,6 @@ export function promptGrokSends(args: string[]): string | undefined {
   const parse = parseGrokArgs(args);
   const run = promptRunOf(args, parse);
   if (run === undefined || run.file) return run?.prompt;
-  if (parse.separator !== undefined && run.at > parse.separator.at) return run.prompt;
   // One reading of the whole argument list, so every flag keeps the neighbours it has there: taking the prompt flag out
   // and reading again let `-w`/`-r` (an optional value) swallow the next word — `-w -p Fix it` recorded "Fix" where
   // grok sent "Fix it" (#229 review; measured in a git repository). The positionals at the flag's and its value's

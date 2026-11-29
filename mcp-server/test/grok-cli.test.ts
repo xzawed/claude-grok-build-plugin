@@ -1052,6 +1052,51 @@ describe('A2 — a passthrough that carries a prompt is a delegation', () => {
     expect(r.filesChanged).toBeUndefined();
   });
 
+  // A84 (docs/10 — found by the v0.2.58 pre-merge re-check, opened by the owner 2026-11-29). MEASURED that day through the
+  // shipped v0.2.58 bundle (synthetic session, 404 loopback): after `--` every token is text — a search query here — yet one
+  // that reads like a prompt flag made the run a prompt run. `sessions search -- "-p x"` came back promptRun: true, ran
+  // git twice, and grok_cli wrote a completed delegation row for a search. The parse places `--` as grok does: a value
+  // flag's value is not a separator.
+  it.each([
+    [['sessions', 'search', '--', '-p x']],
+    [['sessions', 'search', '--', '-p', 'x']],
+    [['sessions', 'search', '--', '--prompt-file', 'x']],
+    [['sessions', 'search', '--', '--single=x']],
+    [['sessions', 'search', '-n', '5', '--', '-vp', 'x']],
+    // Not only right after `--`: anywhere past it (the mutation check found every case above put it first, mutant A84b).
+    [['sessions', 'search', '--', 'fix', '-p', 'x']],
+  ])('a prompt flag after `--` is text, not a prompt run: %j (A84)', async (args) => {
+    let git = 0;
+    const r = await runGrokCli('subscription', args, {
+      spawn: async () => ({ stdout: 'Total: 0', stderr: '', code: 0 }),
+      env: {},
+      gitChangedFiles: async () => (git++, []),
+    } as never, { cwd: tmpdir() });
+    expect(r.status).toBe('ok');
+    expect(r.promptRun).toBeUndefined();
+    expect(git).toBe(0);
+    expect(promptGrokSends(args)).toBeUndefined();
+  });
+
+  it('a prompt flag before `--` is still a prompt run (A80), and a value flag that takes `--` leaves no separator (A84)', async () => {
+    for (const args of [['-p', '--', 'Say ok.'], ['--single', 'Say', '--', 'ok.'], ['--model', '--', '-p', 'x']]) {
+      const r = await runGrokCli('subscription', args, {
+        spawn: async () => ({ stdout: 'ok', stderr: '', code: 0 }),
+        env: {},
+        gitChangedFiles: async () => [],
+      } as never, { cwd: tmpdir() });
+      expect(r.promptRun, JSON.stringify(args)).toBe(true);
+    }
+  });
+
+  // The hook's gate stays wider than the recorder on purpose (prompt-flags.ts: "over-gating costs a signed-in user
+  // nothing"): that leaf module holds no flag table, so it cannot tell a separator from a value flag's `--`, and a turn
+  // it let through ungated would spend quota with no check. A84 changes what is recorded, not what is gated.
+  it('the auth gate still counts a prompt flag after `--` (A84 leaves the gate as it was)', () => {
+    expect(mayRunTurn(['sessions', 'search', '--', '-p', 'x'])).toBe(true);
+    expect(mayRunTurn(['--model', '--', '-p', 'x'])).toBe(true);
+  });
+
   // A81 (MEASURED 2026-11-28 on grok 1.0.92, synthetic session, 404 loopback): `-vp x y` printed "grok 1.0.92
   // (b06756fd6256)" and exited 0 with no request — `-v` is the version, so the cluster's `-p` never runs a turn (contract
   // §16: help and version print and exit whatever stands beside them, 1.0.44). Read as a prompt run, it became a

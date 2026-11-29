@@ -764,6 +764,11 @@ export function configBillingCaveat(
     // Any inherited credential, the omitted ones included, switches to the message that explains
     // inheritance. Without one the v0.2.33 message stands word for word.
     const inherits = models.some((c) => c.provider !== undefined);
+    // A86 (docs/10 B10 — MEASURED 2026-11-29 in the owner's real session: grok 1.0.92, a relay in front of xAI's API):
+    // every headless run sent a title request on grok-4.6 beside its turn on grok-4.7, and with a key on grok-4.6 alone
+    // that request carried the key on a grok-4.7 run — "그 모델로 도는 위임" alone undersold where the key goes. "May":
+    // which side requests go to which model is grok's to change, so the message names no model.
+    const sideRequests = '다른 모델로 도는 위임에서도 grok이 그 모델로 보내는 부속 요청(제목 생성 같은)에는 그 키가 실릴 수 있습니다. ';
     return {
       reason: 'config_model_keys',
       configPath,
@@ -773,11 +778,11 @@ export function configBillingCaveat(
         ? `grok 설정(${configPath})에 구독 세션 대신 쓰이는 자격증명을 가진 모델이 있습니다: ${named}. `
           + 'grok은 모델 자체 자격증명을, 그것이 없는 모델에는 model_provider로 가리킨 [model_providers."…"]의 키를 '
           + '구독 세션보다 먼저 쓰므로, 그 모델로 도는 위임은 billing이 "subscription"이어도 구독이 아니라 그 키로(종량제) '
-          + '청구될 수 있습니다. 실행은 막지 않습니다 — 의도한 설정이 아니면 해당 [model."…"] 절에서 자체 키는 '
+          + `청구될 수 있습니다. ${sideRequests}실행은 막지 않습니다 — 의도한 설정이 아니면 해당 [model."…"] 절에서 자체 키는 `
           + 'api_key·env_key를, 물려받은 키는 model_provider를 지우세요.'
         : `grok 설정(${configPath})에 자체 자격증명을 가진 모델이 있습니다: ${named}. `
           + 'grok 문서의 자격증명 순서에서 모델 자체 자격증명은 구독 세션보다 앞서므로, 그 모델로 도는 위임은 '
-          + 'billing이 "subscription"이어도 구독이 아니라 그 키로(종량제) 청구될 수 있습니다. 실행은 막지 않습니다 — '
+          + `billing이 "subscription"이어도 구독이 아니라 그 키로(종량제) 청구될 수 있습니다. ${sideRequests}실행은 막지 않습니다 — `
           + '의도한 설정이 아니면 해당 [model."…"] 절에서 api_key·env_key를 지우세요.',
     };
   } catch {

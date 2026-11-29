@@ -22,7 +22,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { buildServer, defaultServerDeps, type BuildServerOptions, type ServerDeps } from '../src/server.js';
 import { buildHistoryEntry, recordDelegation } from '../src/history.js';
 import { runGrokCli, type GrokCliDeps } from '../src/grok-cli.js';
-import { PAYMENT_CAVEAT_NOTE } from '../src/delegate.js';
+import { PAYMENT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE } from '../src/delegate.js';
 import type { AuthMode, AuthCheckResult } from '../src/types.js';
 
 // Round 19 of the v0.2.36 pre-merge review: a handler that cut the prompt only past some length, or at 1,000
@@ -1261,6 +1261,53 @@ describe('402 × billingCaveat — a refused run on a config that gives a model 
     expect(payload(await call(plain, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<402 guidance>');
     const other = await connect({ runDelegate: async () => failed, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
     expect(payload(await call(other, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<stub failure message>');
+  });
+});
+
+// A85 (docs/10 B7 — MEASURED 2026-11-29 in the owner's real session, bundle 4: grok 1.0.92, a container-only login, a
+// relay in front of xAI's API). With a fake key on the run's model in config.toml, the turn carrying that key got 401
+// while the title request of the same run went out on the session and got 200: the session was fine. The run still ended
+// auth_error with "grok login" — the wrong prescription. With a caveat beside it, the note says the rejected credential
+// may be that key, like the 402 note above.
+describe('auth_error × billingCaveat — a rejected run on a config that gives a model its own key says the key may be the one refused', () => {
+  const caveat = { reason: 'config_model_keys', configPath: '/fake/.grok/config.toml', models: [{ model: 'grok-4.7', via: 'api_key' }], message: '<stub caveat message>' };
+  const rejected = { status: 'auth_error', mode: 'subscription', billing: 'subscription', message: '<auth guidance>' };
+
+  for (const tool of ['grok_build_delegate', 'grok_build_plan', 'grok_build_verify']) {
+    it(`${tool}: the note follows the guidance, beside the caveat`, async () => {
+      const client = await connect({ runDelegate: async () => rejected, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+      const res = await call(client, tool, { prompt: 'p', cwd: '/tmp/x' });
+      expect(res.isError).toBe(true);
+      expect(payload(res)).toMatchObject({ status: 'auth_error', billingCaveat: caveat, message: `<auth guidance> ${AUTH_CAVEAT_NOTE}` });
+    });
+  }
+
+  it('a caveat that could not check the config adds it too, as the 402 note does', async () => {
+    const unreadable = { reason: 'config_unreadable', configPath: '/fake/.grok/config.toml', message: '<stub>' };
+    const client = await connect({ runDelegate: async () => rejected, billingCaveat: () => unreadable } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(client, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe(`<auth guidance> ${AUTH_CAVEAT_NOTE}`);
+  });
+
+  it('appended to the message as it came, and alone when there is none', async () => {
+    const spaced = await connect({ runDelegate: async () => ({ ...rejected, message: ' m ' }), billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(spaced, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe(` m  ${AUTH_CAVEAT_NOTE}`);
+    const empty = await connect({ runDelegate: async () => ({ ...rejected, message: '' }), billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(empty, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe(AUTH_CAVEAT_NOTE);
+  });
+
+  it('no caveat, or a failure that was not auth_error: the message goes out as it came', async () => {
+    const plain = await connect({ runDelegate: async () => rejected, billingCaveat: () => undefined } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(plain, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<auth guidance>');
+    const other = await connect({ runDelegate: async () => failed, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(other, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<stub failure message>');
+  });
+
+  it('the note names the model key as a possible cause before `grok login`, and claims no more', () => {
+    expect(AUTH_CAVEAT_NOTE).toMatch(/billingCaveat/);
+    expect(AUTH_CAVEAT_NOTE).toMatch(/api_key·env_key/);
+    expect(AUTH_CAVEAT_NOTE).toMatch(/`grok login`/);
+    // "may": the wrapper does not see which credential grok sent.
+    expect(AUTH_CAVEAT_NOTE).toMatch(/수 있습니다/);
   });
 });
 

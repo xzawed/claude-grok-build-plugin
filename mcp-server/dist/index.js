@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.58";
+  return "0.2.59";
 }
 
 // src/auth.ts
@@ -23907,6 +23907,7 @@ function paymentRequiredMessage(mode, reason) {
   return `\uC694\uCCAD\uC744 \uBC1B\uC740 \uBAA8\uB378 API\uAC00 HTTP 402(Payment Required)\uB85C \uAC70\uC808\uD588\uC2B5\uB2C8\uB2E4${words}. \uADF8\uB300\uB85C \uB2E4\uC2DC \uC2DC\uB3C4\uD574\uB3C4 \uAC19\uC744 \uAC00\uB2A5\uC131\uC774 \uD07D\uB2C8\uB2E4 \u2014 \uC774 \uC694\uCCAD\uC774 \uC4F4 \uC790\uACA9\uC99D\uBA85(\uAD6C\uB3C5 \uC138\uC158\uC774\uB098 API \uD0A4)\uC758 \uC0AC\uC6A9\uB7C9\xB7\uACB0\uC81C \uC0C1\uD0DC\uB97C \uD655\uC778\uD558\uC138\uC694.`;
 }
 var PAYMENT_CAVEAT_NOTE = '\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uC774 \uC2E4\uD589\uC774 \uADF8 \uBAA8\uB378\uB85C \uB3CC\uC558\uC744 \uB54C\uB294 \uC704\uC758 "\uAD6C\uB3C5" \uD310\uB2E8\uC774 \uB9DE\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC774 402\uB294 \uADF8 \uD0A4\uC758 \uACC4\uC815\uC5D0\uC11C \uC654\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.';
+var AUTH_CAVEAT_NOTE = "\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uAC70\uBD80\uB41C \uC790\uACA9\uC99D\uBA85\uC740 \uAD6C\uB3C5 \uC138\uC158\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uC77C \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 grok\uC740 \uADF8 \uD0A4\uB97C \uC138\uC158\uBCF4\uB2E4 \uBA3C\uC800 \uC501\uB2C8\uB2E4. `grok login` \uC804\uC5D0 \uADF8 \uBAA8\uB378 \uC808\uC758 api_key\xB7env_key\uAC00 \uB9DE\uB294\uC9C0 \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694.";
 var DOT_CWD_MAX_BYTES = 8192;
 function readLongNameCwdFile(path) {
   try {
@@ -25540,7 +25541,7 @@ function promptFlagBeforeSeparator(args, parse2) {
 }
 function promptRunOf(args, parse2 = parseGrokArgs(args)) {
   const run = extractPromptRun(args);
-  if (run !== void 0) return run;
+  if (run !== void 0) return parse2.separator !== void 0 && run.at > parse2.separator.at ? void 0 : run;
   const at = trailingPromptFlag(args);
   if (at === void 0 || parse2.separator !== void 0 || parse2.unknownFlags.length > 0) return void 0;
   const first = parse2.positionals[0];
@@ -25572,7 +25573,6 @@ function promptGrokSends(args) {
   const parse2 = parseGrokArgs(args);
   const run = promptRunOf(args, parse2);
   if (run === void 0 || run.file) return run?.prompt;
-  if (parse2.separator !== void 0 && run.at > parse2.separator.at) return run.prompt;
   const unlisted = parse2.unlistedAt;
   const kept = parse2.positionalAt.filter((at) => at !== run.at && at !== run.valueAt && (unlisted === void 0 || at < unlisted || parse2.separator !== void 0 && at > parse2.separator.at));
   const words = kept.map((at) => args[at]);
@@ -26668,12 +26668,13 @@ function configBillingCaveat(mode, env, deps = defaultBillingCaveatDeps, baseDir
     const omitted = models.length - listed.length;
     const named = shown.map(credentialLabel).join(", ") + (omitted > 0 ? ` \uC678 ${omitted}\uAC1C` : "");
     const inherits = models.some((c) => c.provider !== void 0);
+    const sideRequests = "\uB2E4\uB978 \uBAA8\uB378\uB85C \uB3C4\uB294 \uC704\uC784\uC5D0\uC11C\uB3C4 grok\uC774 \uADF8 \uBAA8\uB378\uB85C \uBCF4\uB0B4\uB294 \uBD80\uC18D \uC694\uCCAD(\uC81C\uBAA9 \uC0DD\uC131 \uAC19\uC740)\uC5D0\uB294 \uADF8 \uD0A4\uAC00 \uC2E4\uB9B4 \uC218 \uC788\uC2B5\uB2C8\uB2E4. ";
     return {
       reason: "config_model_keys",
       configPath,
       models: listed,
       ...omitted > 0 ? { modelsOmitted: omitted } : {},
-      message: inherits ? `grok \uC124\uC815(${configPath})\uC5D0 \uAD6C\uB3C5 \uC138\uC158 \uB300\uC2E0 \uC4F0\uC774\uB294 \uC790\uACA9\uC99D\uBA85\uC744 \uAC00\uC9C4 \uBAA8\uB378\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${named}. grok\uC740 \uBAA8\uB378 \uC790\uCCB4 \uC790\uACA9\uC99D\uBA85\uC744, \uADF8\uAC83\uC774 \uC5C6\uB294 \uBAA8\uB378\uC5D0\uB294 model_provider\uB85C \uAC00\uB9AC\uD0A8 [model_providers."\u2026"]\uC758 \uD0A4\uB97C \uAD6C\uB3C5 \uC138\uC158\uBCF4\uB2E4 \uBA3C\uC800 \uC4F0\uBBC0\uB85C, \uADF8 \uBAA8\uB378\uB85C \uB3C4\uB294 \uC704\uC784\uC740 billing\uC774 "subscription"\uC774\uC5B4\uB3C4 \uAD6C\uB3C5\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uB85C(\uC885\uB7C9\uC81C) \uCCAD\uAD6C\uB420 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC2E4\uD589\uC740 \uB9C9\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 \uC758\uB3C4\uD55C \uC124\uC815\uC774 \uC544\uB2C8\uBA74 \uD574\uB2F9 [model."\u2026"] \uC808\uC5D0\uC11C \uC790\uCCB4 \uD0A4\uB294 api_key\xB7env_key\uB97C, \uBB3C\uB824\uBC1B\uC740 \uD0A4\uB294 model_provider\uB97C \uC9C0\uC6B0\uC138\uC694.` : `grok \uC124\uC815(${configPath})\uC5D0 \uC790\uCCB4 \uC790\uACA9\uC99D\uBA85\uC744 \uAC00\uC9C4 \uBAA8\uB378\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${named}. grok \uBB38\uC11C\uC758 \uC790\uACA9\uC99D\uBA85 \uC21C\uC11C\uC5D0\uC11C \uBAA8\uB378 \uC790\uCCB4 \uC790\uACA9\uC99D\uBA85\uC740 \uAD6C\uB3C5 \uC138\uC158\uBCF4\uB2E4 \uC55E\uC11C\uBBC0\uB85C, \uADF8 \uBAA8\uB378\uB85C \uB3C4\uB294 \uC704\uC784\uC740 billing\uC774 "subscription"\uC774\uC5B4\uB3C4 \uAD6C\uB3C5\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uB85C(\uC885\uB7C9\uC81C) \uCCAD\uAD6C\uB420 \uC218 \uC788\uC2B5\uB2C8\uB2E4. \uC2E4\uD589\uC740 \uB9C9\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 \uC758\uB3C4\uD55C \uC124\uC815\uC774 \uC544\uB2C8\uBA74 \uD574\uB2F9 [model."\u2026"] \uC808\uC5D0\uC11C api_key\xB7env_key\uB97C \uC9C0\uC6B0\uC138\uC694.`
+      message: inherits ? `grok \uC124\uC815(${configPath})\uC5D0 \uAD6C\uB3C5 \uC138\uC158 \uB300\uC2E0 \uC4F0\uC774\uB294 \uC790\uACA9\uC99D\uBA85\uC744 \uAC00\uC9C4 \uBAA8\uB378\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${named}. grok\uC740 \uBAA8\uB378 \uC790\uCCB4 \uC790\uACA9\uC99D\uBA85\uC744, \uADF8\uAC83\uC774 \uC5C6\uB294 \uBAA8\uB378\uC5D0\uB294 model_provider\uB85C \uAC00\uB9AC\uD0A8 [model_providers."\u2026"]\uC758 \uD0A4\uB97C \uAD6C\uB3C5 \uC138\uC158\uBCF4\uB2E4 \uBA3C\uC800 \uC4F0\uBBC0\uB85C, \uADF8 \uBAA8\uB378\uB85C \uB3C4\uB294 \uC704\uC784\uC740 billing\uC774 "subscription"\uC774\uC5B4\uB3C4 \uAD6C\uB3C5\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uB85C(\uC885\uB7C9\uC81C) \uCCAD\uAD6C\uB420 \uC218 \uC788\uC2B5\uB2C8\uB2E4. ${sideRequests}\uC2E4\uD589\uC740 \uB9C9\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 \uC758\uB3C4\uD55C \uC124\uC815\uC774 \uC544\uB2C8\uBA74 \uD574\uB2F9 [model."\u2026"] \uC808\uC5D0\uC11C \uC790\uCCB4 \uD0A4\uB294 api_key\xB7env_key\uB97C, \uBB3C\uB824\uBC1B\uC740 \uD0A4\uB294 model_provider\uB97C \uC9C0\uC6B0\uC138\uC694.` : `grok \uC124\uC815(${configPath})\uC5D0 \uC790\uCCB4 \uC790\uACA9\uC99D\uBA85\uC744 \uAC00\uC9C4 \uBAA8\uB378\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${named}. grok \uBB38\uC11C\uC758 \uC790\uACA9\uC99D\uBA85 \uC21C\uC11C\uC5D0\uC11C \uBAA8\uB378 \uC790\uCCB4 \uC790\uACA9\uC99D\uBA85\uC740 \uAD6C\uB3C5 \uC138\uC158\uBCF4\uB2E4 \uC55E\uC11C\uBBC0\uB85C, \uADF8 \uBAA8\uB378\uB85C \uB3C4\uB294 \uC704\uC784\uC740 billing\uC774 "subscription"\uC774\uC5B4\uB3C4 \uAD6C\uB3C5\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uB85C(\uC885\uB7C9\uC81C) \uCCAD\uAD6C\uB420 \uC218 \uC788\uC2B5\uB2C8\uB2E4. ${sideRequests}\uC2E4\uD589\uC740 \uB9C9\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 \uC758\uB3C4\uD55C \uC124\uC815\uC774 \uC544\uB2C8\uBA74 \uD574\uB2F9 [model."\u2026"] \uC808\uC5D0\uC11C api_key\xB7env_key\uB97C \uC9C0\uC6B0\uC138\uC694.`
     };
   } catch {
     return {
@@ -27070,15 +27071,16 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     const base = input.worktree ? newWorktreeStandIn() : folderOf(input.cwd);
     const pre = deps.checkAuth(mode, base);
     if (!pre.ok) {
-      const note = pre.reason === "not_logged_in" ? noteFor(base) : void 0;
-      return { content: [{ type: "text", text: note ? `${pre.message} ${note}` : pre.message }], isError: true };
+      const note2 = pre.reason === "not_logged_in" ? noteFor(base) : void 0;
+      return { content: [{ type: "text", text: note2 ? `${pre.message} ${note2}` : pre.message }], isError: true };
     }
     const caveat = caveatFor(mode, base);
     const t0 = deps.now();
     const result = await deps.runDelegate(mode, input);
     deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
     const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
-    const shown = caveat && result.paymentRequired === true ? { ...annotated, message: result.message ? `${result.message} ${PAYMENT_CAVEAT_NOTE}` : PAYMENT_CAVEAT_NOTE } : annotated;
+    const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.status === "auth_error" ? AUTH_CAVEAT_NOTE : void 0;
+    const shown = note ? { ...annotated, message: result.message ? `${result.message} ${note}` : note } : annotated;
     return json(shown, result.status !== "completed");
   };
   server.registerTool(

@@ -369,6 +369,19 @@ export function paymentRequiredMessage(mode: AuthMode, reason: string): string {
 export const PAYMENT_CAVEAT_NOTE = '다만 이 응답의 billingCaveat대로 grok 설정이 어떤 모델에 자체 키를 주거나 그 설정을 확인하지 못했다면, '
   + '이 실행이 그 모델로 돌았을 때는 위의 "구독" 판단이 맞지 않을 수 있습니다 — 이 402는 그 키의 계정에서 왔을 수 있습니다.';
 
+/**
+ * Added to an auth_error by the server (runAndRecord) when the same response carries billingCaveat, as the 402 note is.
+ * A85 (docs/10 B7 — MEASURED 2026-11-29 in the owner's real session: grok 1.0.92, a container-only login, a relay in front
+ * of xAI's API): with a fake key on the run's model in config.toml, the turn carrying that key got 401 ("Invalid or expired
+ * credentials … upstream=PermissionDenied"), while the title request of the same run went out on the session and got 200 —
+ * the session was fine, and "grok login" alone sent the user the wrong way. grok's own text said "Your session is still
+ * signed in … no need to run /login", with "Auth: Oidc" in its diagnostics although the refused request carried the key.
+ * The note claims "may" only: the wrapper does not see which credential grok sent.
+ */
+export const AUTH_CAVEAT_NOTE = '다만 이 응답의 billingCaveat대로 grok 설정이 어떤 모델에 자체 키를 주거나 그 설정을 확인하지 못했다면, '
+  + '거부된 자격증명은 구독 세션이 아니라 그 키일 수 있습니다 — grok은 그 키를 세션보다 먼저 씁니다. '
+  + '`grok login` 전에 그 모델 절의 api_key·env_key가 맞는지 먼저 확인하세요.';
+
 export interface SpawnResult {
   code: number | null;
   stdout: string;

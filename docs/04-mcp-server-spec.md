@@ -328,6 +328,13 @@ billingCaveat?:
   전부 무시한다(계약 §10).
   `models`는 최대 20개이고, 넘치면 나머지 개수를 `modelsOmitted`로 센다. 조용히 버리지 않는다. 200자를 넘는
   모델 id·변수 이름·제공자 id는 잘라서 `…`를 붙인다 — caveat는 모든 응답에 실리므로 크기가 유계여야 한다.
+- `message`는 그 키가 그 모델로 도는 위임뿐 아니라, 다른 모델로 도는 위임에서 grok이 그 모델로 보내는 부속 요청(제목
+  생성 같은)에도 실릴 수 있다고 말한다(A86, v0.2.59). 실세션에서 grok-4.7 위임의 제목 요청이 grok-4.6에 둔 키를 실었다(계약 §10).
+  모델 이름은 메시지에 넣지 않는다 — 어느 부속 요청이 어느 모델로 가는지는 grok이 바꿀 수 있다.
+- 같은 응답이 `auth_error`이면 서버가 메시지 끝에 `AUTH_CAVEAT_NOTE`를 붙인다(A85, v0.2.59): 거부된 자격증명은 구독 세션이
+  아니라 그 키일 수 있으니 `grok login` 전에 그 모델 절의 `api_key`·`env_key`를 확인하라는 것이다. 실세션에서 모델 키만 거부되고
+  세션은 멀쩡했는데 안내는 `grok login`이었다(계약 §7 D). 402의 `PAYMENT_CAVEAT_NOTE`와 같은 모양이고, `config_unreadable`에도
+  붙는다.
 - `config_unreadable` — 파일을 읽거나 해석하지 못했다는 뜻이다. "키 없음"이 아니라 "확인 못 함"이다.
   **정규 파일이 아니거나(FIFO·장치·디렉터리) 1 MiB를 넘으면 열지 않고** 이것으로 답한다. FIFO를 그냥 읽던
   첫 버전은 서버 전체를 멈췄다(머지 전 검토, Linux 실측). 파일이 없으면 caveat도 없다.
@@ -703,6 +710,10 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
 > 통과시키고, `runGrokCli`에는 서버 확인이 없으므로 grok 자신의 확인만 남는다 — A35)
 > **`recordDelegation`으로 이력에 남는다**(`via: "grok_cli"`, `filesChanged` 포함). 응답에는
 > `promptRun`·`filesChanged`가 붙는다.
+> `--` 뒤의 토큰은 글자일 뿐이다 — 프롬프트 플래그처럼 보여도(`sessions search -- "-p x"`의 검색어) prompt run이 아니고 이력에
+> 남지 않는다(A84, v0.2.59 — v0.2.58은 그 검색을 완료된 위임 행으로 남겼다). `--`의 자리는 grok처럼 플래그 표로 정한다(값 플래그의 값인
+> `--`는 구분자가 아니다). 다만 hook 게이트(`mayRunTurn`)는 플래그 표가 없는 잎 모듈이라 `--` 뒤도 세어 로그인을 요구한다 — 덜 막아
+> 쿼터를 확인 없이 쓰는 쪽보다 더 막는 쪽을 고른 그 설계대로다.
 > 프롬프트 없는 서브커맨드(`sessions`/`models`/`inspect`/`--version`)는 **둘 다 해당 없음** — 턴을 쓰지
 > 않고, 로그아웃 상태를 진단하려고 치는 명령을 막으면 안 되기 때문이다. 다만 그중에도 지우는 것이 있다
 > (`sessions delete`·`memory clear`·`worktree rm`) — 보내기 전에 범위를 확인하고, 사용자가 청하지 않은
@@ -826,3 +837,4 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
     자체 키를 주거나 확인되지 않았다면, 그 모델로 돈 실행에는 앞 문장의 "구독" 판단이 맞지 않을 수 있고 그 402는 그 키의 계정에서
     왔을 수 있다. "env의 종량제 키"라는 말은 `buildGrokEnv`가 보장하는 것만 말한다: 설정의 모델 키는 grok이 구독 세션보다 먼저
     쓴다(계약 §10).
+  - `auth_error`도 같다: 같은 응답에 `billingCaveat`가 있으면 서버가 끝에 `AUTH_CAVEAT_NOTE`를 붙인다(A85 — 위 `billingCaveat` 절).

@@ -22,10 +22,10 @@
 | §4 종료 코드 | 2026-09-30 | 1.0.44 (성공·권한 취소 모두 exit 0; `--max-turns` 취소의 exit 1은 1.0.30) |
 | §5 안전 모델 | 2026-09-02 | 1.0.13 |
 | §6 부수 확인 | 2026-09-30 · 2026-10-04~05 · 2026-11-04 | 1.0.44·1.0.41 (**허용 규칙이 없으면** plan이 쓰기를 취소한다 — 규칙이 있으면 쓴다). 거부 규칙(래퍼가 v0.2.39부터 넘긴다)은 1.0.13·1.0.30·1.0.44·1.0.46에서 잰 경로를 막았다 — 예약·백그라운드 도구 중 `scheduler_create`·`workflow`는 1.0.44·1.0.46에서만(A60) · 그 둘과 `--disallowed-tools` 변이는 1.0.70에서도 (거부 규칙이 막았다, win32 가짜 모델) · 1.0.13·1.0.30에서 v0.2.52 번들의 plan이 둘을 돌렸고, 네 도구를 빼는 v0.2.53 번들에서는 1.0.13·1.0.30·1.0.70 모두 제시되지 않았다(2026-11-04) |
-| §7 auth 만료 신호 | 2026-09-30 · 2026-10-27 | 1.0.44 (win32 B·C1·C2, 1.0.41 A/B; C2 문구 변경 — 트레일러는 경로에 따라) · E는 1.0.62·1.0.67·1.0.70 (win32, 합성 세션 — 거절된 세션의 브라우저 로그인, 1.0.70은 B·C1·`{}`도) |
+| §7 auth 만료 신호 | 2026-09-30 · 2026-10-27 · 2026-11-29 | 1.0.44 (win32 B·C1·C2, 1.0.41 A/B; C2 문구 변경 — 트레일러는 경로에 따라) · E는 1.0.62·1.0.67·1.0.70 (win32, 합성 세션 — 거절된 세션의 브라우저 로그인, 1.0.70은 B·C1·`{}`도) · D의 "실세션에서 모델 키만 거부되면"은 1.0.92 (Linux 컨테이너, **실세션**) |
 | §8 grok home 위치 | 2026-09-30 · 2026-10-27 · 2026-10-29 · 2026-11-04 | 1.0.44 (`probe:home` 728·0·0, 분류별 표·폴백 없음·`USERPROFILE`이 1.0.41과 같다) · 바이너리 위치는 1.0.13 · `probe:home`만 1.0.70 (728·0·68 → A77 수정 뒤 728·0·0 — `--cwd` canonicalize가 구분자 끝도 다듬는다, v0.2.50) · 작업 폴더 자체가 바뀌는 것(`inspect`의 `cwd`)은 2026-11-04에 1.0.70으로 (v0.2.54) |
 | §9 확인 프롬프트 · stdin | 2026-09-30 · 2026-10-09 · 2026-10-12 | 1.0.44 · 일부 1.0.41 (`memory clear`는 그대로; 나머지 셋은 `[y/N]`이 없다 — 1.0.41로도 잰 것은 절 본문) · 단일 플러그인 uninstall·`memory_v2` 삭제 범위는 2026-10-09 두 번째 하네스로 다시 쟀다(1.0.44) · `memory clear`가 지우는 대상은 2026-10-12에 1.0.50과 1.0.44로 다시 쟀다(1.0.50의 대상은 잰 설정 7가지 모두에서 `memory-v2/` 범위 폴더 — A64) |
-| §10 인증 우선순위 | 2026-09-30 · 2026-11-04 · 2026-11-05 | 1.0.44 (자격 env·설정 키 모양·플러그인 감지 대조, 1.0.41 A/B) · 토큰 발급기(`GROK_AUTH_PROVIDER_COMMAND`)·`GROK_AUTH_PATH`·`GROK_DISABLE_API_KEY_AUTH`는 1.0.30·1.0.41 · 앞부분은 1.0.13 · `--debug-file`의 세 상태(가렸다)와 `extra_headers` `Authorization` 곁 관찰, 헤더와 `base_url`을 가른 네 모양만 1.0.70 (win32, 합성 세션) |
+| §10 인증 우선순위 | 2026-09-30 · 2026-11-04 · 2026-11-05 · 2026-11-29 | 1.0.44 (자격 env·설정 키 모양·플러그인 감지 대조, 1.0.41 A/B) · 토큰 발급기(`GROK_AUTH_PROVIDER_COMMAND`)·`GROK_AUTH_PATH`·`GROK_DISABLE_API_KEY_AUTH`는 1.0.30·1.0.41 · 앞부분은 1.0.13 · `--debug-file`의 세 상태(가렸다)와 `extra_headers` `Authorization` 곁 관찰, 헤더와 `base_url`을 가른 네 모양만 1.0.70 (win32, 합성 세션) · 제목 요청의 모델과 그 키(실세션)는 1.0.92 (Linux 컨테이너) |
 | §11 resume × sandbox | 2026-09-30 · 2026-11-03 | 1.0.44 (win32 실세션) · 1.0.70 (win32·Linux, 합성 세션 — 플래그·env·config의 순서, 저장된 프로필, 거부 문장의 구두점) |
 | §12 resume × cwd | 2026-09-30 · 2026-11-03 | 1.0.44 (win32 실세션) · 1.0.70 (win32, 합성 세션 — 원격 복원, 세션 폴더가 생기는 결말) |
 | §13 sandbox on **Linux** | 2026-09-30 · 2026-11-03 | 1.0.44 (**Linux에서 잰 절**, 합성 세션 — 인증된 쓰기 표는 1.0.41) · 1.0.70 (Linux, 합성 세션 — 출처·사유별 거부) |
@@ -599,6 +599,20 @@ grok 출력(json/streaming-json 어느 쪽도)에 **변경 파일 목록이 없�
     after 3 retries` — 합성 세션으로 한 위임에서 나왔다(새 실행은 win32·Linux, resume은 win32; 1.0.41·1.0.44 — §10의 가짜 토큰
     발급기 경로에서도 같은 문구다). 래퍼는 이것을 원문 메시지 그대로 `grok_error`로 낸다 — 로그인 안내가 없다. 실계정에서 어떤
     상태가 이 문구를 내는지는 `docs/10` B9.
+  - **실세션에서 모델 키만 거부되면 (2026-11-29, 1.0.92 — `docs/10` B7을 닫은 측정, 방법은 §10의 실세션 항목과 같다).**
+    - 실행 모델(grok-4.7)의 `[model."grok-4.7"]`에 가짜 `api_key`를 두었다. 그 키를 실은 주 턴만 401이었고, 같은 실행의 제목 요청은
+      세션으로 200이었다 — 세션은 멀쩡했다.
+    - xAI의 401 본문: `{"error":"Invalid or expired credentials (auth_kind=bearer, x_xai_token_auth=xai-grok-cli,
+      upstream=PermissionDenied, reason=no auth context)"}`.
+    - grok이 직접 낸 말(exit 1): `Internal error: {"message": "Unauthorized (401) from …/v1/responses: Invalid or expired credentials
+      (…) / Model: grok-4.7 / Auth: Oidc / Version: 1.0.92 / Available: … / Authentication is temporarily unavailable (often a network
+      blip right after wake). Your session is still signed in and will recover automatically — retry in a few seconds; no need to
+      run /login.", "http_status": 401}`.
+    - ⚠️ 진단 줄의 `Auth: Oidc`는 틀린 쪽을 가리킨다 — 거부된 요청은 모델 키를 실었다. "잠깐 기다리면 낫는다"도 맞지 않는다(설정을
+      고치기 전에는 같다). B9의 "Auth recovery succeeded …" 문구는 나오지 않았다.
+    - 배포 번들(v0.2.58)은 이것을 `auth_error`와 "구독 세션 인증이 필요/만료됐습니다 … `grok login`"으로 냈고, 같은 응답의
+      `billingCaveat`는 grok-4.7의 키를 짚고 있었다. v0.2.59부터는 그 caveat가 있을 때 "거부된 자격증명은 그 키일 수 있다"를
+      덧붙인다(A85). `invalid or expired credentials` 신호를 지우면 안 된다는 규칙은 그대로다 — 세션이 거부된 경우도 같은 신호다.
   - grok이 받지 않는 auth.json 모양(1.0.44, `grok models`로 판별): `{}`·0바이트·잘린 파일·다른 `<issuer>::<client_id>` 키는
     모두 "not authenticated"이고, grok은 이 파일들을 지우지 않는다. 레거시 scope 항목(`https://accounts.x.ai/sign-in`)은
     아직 읽는다 — 가짜 토큰이 거부되자 로그에 "entry removed"를 남기고도 파일에는 그대로 두었다. 래퍼의 사전 확인은 파일이
@@ -1002,7 +1016,16 @@ A51이다 — 아래. 미측정: `GROK_AUTH`의 올바른
   헤더와 배포 번들 위임으로 했고, 두 번째 방법(grok의 디버그 로그 `model_byok`와 배포 번들 `grok_build_status`의 대조)으로 `api_key`
   모양을 다시 확인했다. 무엇이 물려받아지는지는 아래 "`[model_providers]` 상속"이 원천이다.
 - 헤드리스 실행마다 따로 나가는 제목 생성 요청은 합성 세션의 대체 카탈로그에서 grok-4.6으로 나갔고, grok-4.6에 키가 있으면 주
-  턴의 모델과 무관하게 그 키를 실었다(실세션의 제목 모델은 재지 않았다). 세션이 있으면 `managed_config.toml`·`requirements.toml`의
+  턴의 모델과 무관하게 그 키를 실었다. **실세션에서도 그렇다 (2026-11-29, 1.0.92, Linux 컨테이너 — `docs/10` B10을 닫은 측정).**
+  - 방법: 오너의 컨테이너 전용 로그인(§13의 방법), xAI의 두 API 주소 앞에 요청을 적는 중계. 중계는 경로·모델·상태와 "심은 가짜 키를
+    실었나"만 적었다.
+  - 그 계정의 카탈로그는 grok-4.7(기본)·grok-4.7-build-fast·grok-4.6·grok-4.5였다.
+  - 위임마다 주 턴(grok-4.7, 도구 28개)과 별도로 grok-4.6 요청이 하나 나갔다(도구 1개, `max_output_tokens` 1024).
+  - grok-4.6에만 가짜 키를 두자 그 요청이 grok-4.7 위임에서 그 키를 싣고 401을 받았다. 주 턴은 세션으로 200, 위임은 완료였다.
+  - 그래서 `billingCaveat`는 "다른 모델로 도는 위임의 부속 요청에도 실릴 수 있다"를 말한다(A86, v0.2.59). 모델 이름은 메시지에
+    넣지 않는다 — 어느 부속 요청이 어느 모델로 가는지는 grok이 바꿀 수 있다.
+
+  세션이 있으면 `managed_config.toml`·`requirements.toml`의
   모델 키, `[models]`·`[model.<id>]`의 `extra_headers`, `env_http_headers`, `GROK_CONFIG` 오버레이의 `models.extra_headers`에 둔
   `Authorization`도 이 제목 요청에만 실렸다. 세션이 없으면 `managed_config.toml`의 키는 주 턴에도 실렸다(1.0.44에서만 쟀다). 플러그인은 설계상 이
   경로들을 보지 않는다 — 그 제외는 이 사실 위에서도 유지하기로 정했다(2026-11-05, 근거와 다시 볼 조건은 `docs/09` §4 F).

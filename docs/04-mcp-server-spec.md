@@ -569,8 +569,8 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
     절대 폴더 — 상대 `GROK_HOME`이 그 폴더를 따른다). `limit`과 함께 쓰면 거절한다.
   - **Output:** `{ ok: true, sessionId, updatedAt?, turn?, model?, inputTokens, cachedReadTokens?, cacheCreationTokens?,
     outputTokens, reasoningTokens?, totalTokens, modelCalls, byModel? }`. `byModel`은 grok의 출력에 `modelUsage`가 없으면 빠지고,
-    읽을 수 없는 `modelUsage`(객체가 아니거나 항목의 수가 빠진 것)는 빈 값이 아니라 실패다. `?` 필드는 grok이 찍지 않았거나
-    `null`로 찍었으면 빠지고, 다른 형(수 자리의 글자 등)으로 찍었으면 실패다. 토큰 함정(계약 §2):
+    읽을 수 없는 `modelUsage`(객체가 아니거나 `null`이거나 항목의 수가 빠진 것)는 빈 값이 아니라 실패다. 그 밖의 `?` 필드는 grok이
+    찍지 않았거나 `null`로 찍었으면 빠지고, 다른 형(수 자리의 글자 등)으로 찍었으면 실패다. 토큰 함정(계약 §2):
     - `inputTokens`는 `cachedReadTokens`를 포함한다;
     - `reasoningTokens`는 `outputTokens`의 일부다;
     - `totalTokens`에 다시 더하지 않는다.
@@ -633,9 +633,11 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
   - **grok_gc_preview** — `grok worktree gc --dry-run --max-age <시간>h`.
     - `max_age_days`(기본 7, 36500일까지)를 시간으로 바꿔 넘긴다(최소 1h — 1.0.92는 단위 없는 수를 거부한다). 상한은 큰 수의 시간이
       지수 표기(`2.4e+301h`)로 가지 않게 한다.
-    - `{ ok: true, dryRun: true, deadRecords, expiredWorktrees, skippedGuarded, report }`. 보고에 "Dry run: no changes made." 줄이
-      없으면 미리보기로 보이지 않고 실패다. 세 개수도 1.0.92처럼 저마다 한 줄에 하나의 수로 있어야 한다 — 빠지거나, 이름이 바뀌거나,
-      읽을 수 없는 수(`2 (1 in use)`, `1,234`)거나, 두 번 나오면 실패다.
+    - `{ ok: true, dryRun: true, deadRecords, expiredWorktrees, skippedGuarded, unparsedLines?, unparsedLineCount?, report }`. 보고에
+      "Dry run: no changes made." 줄이 없으면 미리보기로 보이지 않고 실패다. 세 개수도 1.0.92처럼 저마다 한 줄에 하나의 수로 있어야
+      한다 — 빠지거나, 이름이 바뀌거나, 읽을 수 없는 수(`2 (1 in use)`, `1,234`)거나, 두 번 나오면 실패다.
+    - 보고의 그 밖의 줄(잰 적 없는 종류 — 다른 개수, 오류 줄 등)은 `unparsedLines`로 싣는다. 세 개수가 보고의 전부가 아닐 수 있다는
+      표시다. 20줄까지 싣고, 잘랐으면 `unparsedLineCount`가 원래 줄 수를 말한다.
     - `-f`/`--force`는 넘기지 않는다.
     - grok이 시작하며 xAI API에 GET을 보낸다 — 설정 둘과 번들 둘. 세션이 있으면 인증되고, 401이면 셋에서 멈춘다. 로그아웃이면 하나도
       보내지 않았다(1.0.92 실측 — 모델 호출은 아니다).
@@ -671,7 +673,7 @@ grok 자신의 세션 기록을 읽는다 — 목록과 검색. **읽기 전용,
     모양은 grok이 바꿀 수 있고, 안정적인 것은 id 줄이다.
   - `warnings`는 stderr의 `warning:` 줄이다(클라우드 조회 실패, 거절된 세션의 "token is invalid or expired" 등). 그래도 로컬 세션은
     돌아온다. stderr의 다른 줄은 `otherStderr`로 싣는다 — 말이 바뀐 경고도 사라지지 않는다.
-  - `total`은 search의 "Total: N"이다(1.0.92가 찍은 철자 그대로 — 콜론 뒤 빈칸 하나, 0으로 시작하지 않는 수). 보여 준 수인지 모든
+  - `total`은 search의 "Total: N"이다(1.0.92가 찍은 철자 그대로 — 콜론 뒤 빈칸 하나, 앞에 0을 덧붙이지 않은 수). 보여 준 수인지 모든
     일치인지는 재지 않았다. list는 `total`을 싣지 않는다.
   - `unparsedLines`는 잰 적 없는 종류의 줄이다. 버리지 않고 싣는다. 표의 줄로 보는 것은 잰 머리글(열 이름이 같은 줄)과 "(no label)"
     뿐이다 — 다른 괄호 줄이나 행 옆의 "No sessions found."도 여기로 간다.

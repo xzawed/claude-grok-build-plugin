@@ -285,6 +285,20 @@ describe("grok's home — du --json and the gc preview", () => {
     expect(parseGcReport('no banner here')).toMatchObject({ ok: false, outputTail: 'no banner here' });
   });
 
+  it('lines of no measured kind in the gc report ride along, so the counts are not taken for all of it (re-check 2, MINOR-A)', () => {
+    const r = parseGcReport(`${GC_DRY_RUN}  Orphaned worktrees removed: 4\nError: registry locked; report incomplete\n`);
+    expect(r).toMatchObject({
+      ok: true, deadRecords: 0, expiredWorktrees: 0, skippedGuarded: 0,
+      unparsedLines: ['Orphaned worktrees removed: 4', 'Error: registry locked; report incomplete'],
+    });
+    // The measured report has none: its heading and count lines are all of a measured kind.
+    expect(parseGcReport(GC_DRY_RUN)).not.toHaveProperty('unparsedLines');
+    // Cut at 20, with the count.
+    const many = parseGcReport(`${GC_DRY_RUN}${Array.from({ length: 25 }, (_, i) => `  Would remove: C:\\wt\\${i}`).join('\n')}\n`);
+    expect(many).toMatchObject({ ok: true, unparsedLineCount: 25 });
+    expect((many as { unparsedLines: string[] }).unparsedLines).toHaveLength(20);
+  });
+
   it('a coloured gc report is read through (re-check mutants R3, R4)', () => {
     const ESC = String.fromCharCode(27);
     const coloured = GC_DRY_RUN.replace('Dry run: no changes made.', `${ESC}[1mDry run: no changes made.${ESC}[0m`)
@@ -446,9 +460,11 @@ describe('sessions — list and search', () => {
   it('beside rows, only the measured header and "(no label)" are table lines; any other line rides along (re-check MINOR-1)', () => {
     const r = readOk(`${SESSIONS_LIST_ALL}(18 more sessions not shown; raise -n)\n(cloud sessions unavailable: token expired)\n`, '', 'list');
     expect(r).toMatchObject({ count: 2, unparsedLines: ['(18 more sessions not shown; raise -n)', '(cloud sessions unavailable: token expired)'] });
-    // A header with other columns is not the measured one.
+    // A header with other columns is not the measured one — nor is one with a column more (re-check 2, NIT 1 — X17).
     const other = readOk(SESSIONS_LIST_HERE.replace('SOURCE      SUMMARY', 'SOURCE      LABEL'), '', 'list');
     expect(other.unparsedLines).toEqual([expect.stringMatching(/^SESSION ID +CREATED +UPDATED +SOURCE +LABEL$/)]);
+    const wider = readOk(SESSIONS_LIST_HERE.replace('SOURCE      SUMMARY', 'SOURCE      SUMMARY  FOLDER'), '', 'list');
+    expect(wider.unparsedLines).toEqual([expect.stringMatching(/ SUMMARY +FOLDER$/)]);
     // The measured header with other spacing is still the header.
     expect(readOk(SESSIONS_LIST_HERE.replace(/SESSION ID +CREATED/, 'SESSION ID  CREATED'), '', 'list')).not.toHaveProperty('unparsedLines');
     // The empty-list line beside rows contradicts them: shown, not dropped.
@@ -519,8 +535,14 @@ describe('sessions — list and search', () => {
     // Exit 0, "No sessions found." on stdout, an error on stderr: not a list to call empty.
     expect(parseSessions(SESSIONS_LIST_EMPTY, 'Error: failed to open the sessions index\n', 'list')).toMatchObject({ ok: false });
     expect(parseSessions(SESSIONS_SEARCH_NONE, 'Error: failed to open the sessions index\n', 'search')).toMatchObject({ ok: false });
-    // The measured warning beside the measured empty list is still an empty list (contract §18).
-    expect(parseSessions(SESSIONS_LIST_EMPTY, SESSIONS_LIST_CLOUD_WARNING, 'list')).toMatchObject({ ok: true, count: 0 });
+    // The measured warning beside the measured empty list is still an empty list (contract §18), and it keeps the warning:
+    // an empty folder with an expired session says so only there (re-check 2, MINOR-B — mutant X21).
+    expect(parseSessions(SESSIONS_LIST_EMPTY, SESSIONS_LIST_CLOUD_WARNING, 'list')).toEqual({
+      ok: true, count: 0, sessions: [], warnings: ["warning: couldn't list cloud sessions: session search failed: 404 Not Found"],
+    });
+    expect(parseSessions(SESSIONS_SEARCH_NONE, SESSIONS_SEARCH_WARNING, 'search')).toEqual({
+      ok: true, count: 0, sessions: [], total: 0, warnings: ['warning: remote session search failed: session search failed: 404 Not Found'],
+    });
   });
 
   it("a read that fails on grok's output keeps grok's stderr — a warning there may be why (re-check MINOR-3)", async () => {

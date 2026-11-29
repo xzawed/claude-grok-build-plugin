@@ -13,7 +13,7 @@ Present each entry's `id` with its `lines`, which are what grok printed.
   A warning that says the token is invalid or expired means the user should sign in again with `/grok:login`.
 - If `otherStderr` is there, show it too. A reworded "token is invalid or expired" there still means `/grok:login`.
 - If `unparsedLines` is there, show those lines as they are.
-- If `unparsedLineCount` or `otherStderrCount` is there, say how many lines were left out.
+- If `unparsedLineCount` or `otherStderrCount` is there, only the first 20 of that many lines are shown; say so.
 
 Each call sends one request to xAI's API for cloud sessions, with the user's grok session when there is one. A search
 sends the query in it, so do not search for anything the user would not send to xAI. It is not a model call.

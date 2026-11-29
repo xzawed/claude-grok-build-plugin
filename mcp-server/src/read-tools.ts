@@ -25,6 +25,8 @@ export interface ReadFailure {
 }
 
 const OUTPUT_TAIL = 500;
+/** Lines of no measured kind a read shows, at most; past it the read also gives their count. */
+const SHOWN_MAX = 20;
 const fail = (message: string, output?: string): ReadFailure =>
   ({ ok: false, message, ...(output ? { outputTail: output.slice(-OUTPUT_TAIL) } : {}) });
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -213,6 +215,10 @@ export interface GcPreview {
   deadRecords: number;
   expiredWorktrees: number;
   skippedGuarded: number;
+  /** Lines of no measured kind in the report — shown, not dropped (at most 20): the three counts may not be all of it. */
+  unparsedLines?: string[];
+  /** Set when unparsedLines was cut: how many such lines there were. */
+  unparsedLineCount?: number;
   /** The report as grok printed it. */
   report: string;
 }
@@ -220,6 +226,7 @@ export interface GcPreview {
 // The lines of grok 1.0.92's report (contract §18), compared trimmed: the dry-run line, and three counts under
 // "GC report:", each after its label.
 const GC_DRY_RUN_LINE = 'Dry run: no changes made.';
+const GC_REPORT_HEADING = 'GC report:';
 const GC_LABELS = {
   deadRecords: 'Dead records removed:',
   expiredWorktrees: 'Expired worktrees removed:',
@@ -242,7 +249,15 @@ export function parseGcReport(stdout: string): GcPreview | ReadFailure {
     if (!m) return fail(shape, stdout);
     counts[k] = Number(m[1]);
   }
-  return { ok: true, dryRun: true, ...counts, report: stdout };
+  // Any other line rides along, so the three counts are not taken for the whole report (pre-merge re-check 2).
+  const extra = lines.filter((l) => l !== '' && l !== GC_DRY_RUN_LINE && l !== GC_REPORT_HEADING
+    && !Object.values(GC_LABELS).some((label) => l.startsWith(label)));
+  return {
+    ok: true, dryRun: true, ...counts,
+    ...(extra.length === 0 ? {} : { unparsedLines: extra.slice(0, SHOWN_MAX) }),
+    ...(extra.length > SHOWN_MAX ? { unparsedLineCount: extra.length } : {}),
+    report: stdout,
+  };
 }
 
 // ---------------------------------------------------------------- sessions
@@ -309,7 +324,6 @@ const NO_LABEL = '(no label)';
 const LIST_HEADER = 'SESSION ID CREATED UPDATED SOURCE SUMMARY';
 const isListHeader = (t: string) => t.split(/[ \t]+/).join(' ') === LIST_HEADER;
 const TOTAL_RE = /^Total: (0|[1-9]\d{0,8})$/;
-const SHOWN_MAX = 20;
 
 /**
  * Each session line by its id. A table it cannot read is a failure, never an empty list (pre-merge review, MAJOR): with

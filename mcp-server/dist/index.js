@@ -26689,6 +26689,7 @@ import { isAbsolute as isAbsolute4 } from "node:path";
 
 // src/read-tools.ts
 var OUTPUT_TAIL = 500;
+var SHOWN_MAX = 20;
 var fail = (message, output) => ({ ok: false, message, ...output ? { outputTail: output.slice(-OUTPUT_TAIL) } : {} });
 var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var num2 = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
@@ -26800,6 +26801,7 @@ function gcPreviewArgs(maxAgeDays) {
   return ["worktree", "gc", "--dry-run", "--max-age", `${hours}h`];
 }
 var GC_DRY_RUN_LINE = "Dry run: no changes made.";
+var GC_REPORT_HEADING = "GC report:";
 var GC_LABELS = {
   deadRecords: "Dead records removed:",
   expiredWorktrees: "Expired worktrees removed:",
@@ -26817,7 +26819,15 @@ function parseGcReport(stdout) {
     if (!m) return fail(shape, stdout);
     counts[k] = Number(m[1]);
   }
-  return { ok: true, dryRun: true, ...counts, report: stdout };
+  const extra = lines.filter((l) => l !== "" && l !== GC_DRY_RUN_LINE && l !== GC_REPORT_HEADING && !Object.values(GC_LABELS).some((label) => l.startsWith(label)));
+  return {
+    ok: true,
+    dryRun: true,
+    ...counts,
+    ...extra.length === 0 ? {} : { unparsedLines: extra.slice(0, SHOWN_MAX) },
+    ...extra.length > SHOWN_MAX ? { unparsedLineCount: extra.length } : {},
+    report: stdout
+  };
 }
 var SESSIONS_LIMIT_DEFAULT = 20;
 var SESSIONS_LIMIT_MAX = 100;
@@ -26846,7 +26856,6 @@ var NO_LABEL = "(no label)";
 var LIST_HEADER = "SESSION ID CREATED UPDATED SOURCE SUMMARY";
 var isListHeader = (t) => t.split(/[ \t]+/).join(" ") === LIST_HEADER;
 var TOTAL_RE = /^Total: (0|[1-9]\d{0,8})$/;
-var SHOWN_MAX = 20;
 function parseSessions(stdout, stderr, action) {
   const sessions = [];
   const unparsed = [];
@@ -27208,7 +27217,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_worktree",
     {
-      description: "Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report \u2014 or with apply, remove \u2014 worktrees older than max_age_days; dry run by default). Never auto-commits. Two read-only actions look at GROK'S OWN home (~/.grok) and grok's own worktrees instead, not the wrapper's: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` \u2014 what grok's own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI's API for its settings and bundles (measured on grok 1.0.92 \u2014 no model call). A report grok did not call a dry run, or one without its three counts each on one line, is a failure, never a preview.",
+      description: "Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report \u2014 or with apply, remove \u2014 worktrees older than max_age_days; dry run by default). Never auto-commits. Two read-only actions look at GROK'S OWN home (~/.grok) and grok's own worktrees instead, not the wrapper's: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` \u2014 what grok's own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI's API for its settings and bundles (measured on grok 1.0.92 \u2014 no model call). A report grok did not call a dry run, or one without its three counts each on one line, is a failure, never a preview; any other report line rides along in unparsedLines, so the counts may not be all of it.",
       inputSchema: object({
         action: _enum(["list", "diff", "apply", "remove", "prune", "grok_du", "grok_gc_preview"]).describe("Lifecycle action, or one of the two reads of grok's own home (grok_du, grok_gc_preview)."),
         cwd: string2().describe("Absolute path of the main repository. For grok_du and grok_gc_preview: the folder grok runs in (a relative GROK_HOME resolves there)."),

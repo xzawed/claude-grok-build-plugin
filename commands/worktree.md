@@ -46,3 +46,5 @@ To look at **grok's own** home and worktrees instead (not the wrapper's), there 
     That is not a model call.
   - A report without grok's dry-run line or its three counts is a failure; show its `outputTail`
     instead of numbers.
+  - If `unparsedLines` is there, show those lines too: grok's report said more than the three
+    counts.

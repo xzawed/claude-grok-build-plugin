@@ -115,6 +115,8 @@
   - 보고에 "Dry run: no changes made." 줄이 없으면 실패다. 그 줄 없는 개수를 미리보기로 보이지 않는다(머지 전 리뷰).
   - 세 개수는 1.0.92처럼 저마다 한 줄에 하나의 수로 있어야 한다. 빠지거나, 이름이 바뀌거나, 읽을 수 없는 수거나, 두 번 나오면
     실패다 — 하나를 빼고 보이거나 틀린 수를 보이지 않는다(머지 전 재검토).
+  - 보고의 그 밖의 줄은 `unparsedLines`로 싣는다(20줄까지, 잘랐으면 `unparsedLineCount`). 세 개수를 보고의 전부로 보이지 않게
+    한다(머지 전 재검토 2회차).
   - `-f`/`--force`는 넘기지 않는다.
   - 시작 때 xAI API에 GET(설정·번들)을 낸다는 것을 설명에 둔다.
 
@@ -132,7 +134,7 @@
   - `count`;
   - `warnings`: stderr의 `warning:` 줄(클라우드 조회 실패 등). stderr의 다른 줄은 `otherStderr`로 싣는다;
   - `scope`(`folder` | `all`)와 `cwd`(runGrokCli가 정한, grok이 실제로 돈 폴더);
-  - search의 `total`("Total: N" — 1.0.92의 철자 그대로, 콜론 뒤 빈칸 하나와 0으로 시작하지 않는 수);
+  - search의 `total`("Total: N" — 1.0.92의 철자 그대로, 콜론 뒤 빈칸 하나와 앞에 0을 덧붙이지 않은 수);
   - `unparsedLines`: 잰 적 없는 종류의 줄. 버리지 않고 싣는다.
   - `unparsedLines`·`otherStderr`는 20줄까지다. 잘랐으면 `unparsedLineCount`·`otherStderrCount`가 원래 줄 수를 말한다.
 - **잰 줄만 잰 줄로 본다.** list에서 표의 줄로 보는 것은 잰 머리글(열 이름이 같은 줄, 칸 넓이는 따지지 않는다)과 "(no label)"뿐이다.

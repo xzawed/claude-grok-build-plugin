@@ -1,4 +1,4 @@
-# Plan: Grok CLI 기능 보강 — 할 일 목록 (본문 비교 나감 — 나머지는 착수 전)
+# Plan: Grok CLI 기능 보강 — 할 일 목록 (실시간 진행 밖은 모두 나감 — 실시간 진행은 보류)
 
 > **열린 계획 — 2026-10-12 작성.** 2026-10-11 오너는 이 플러그인이 더하거나 보강할 수 있는 Grok CLI 기능을 Grok이 찾아 Claude와
 > 논의하게 했다(그 요청의 원문은 레포에 남아 있지 않다). 2026-10-12 오너는 그 결과를 할 일 목록으로 레포에 남기기로 했다(선택지
@@ -14,6 +14,7 @@ routing 스킬"(v0.2.57, 402 안내와 함께). P1 usage 읽기, P2 `du --json`�
 (v0.2.58 — `docs/specs/2026-11-29-read-tools-design.md`; 2026-11-29 오너가 1.0.92 측정을 보고 넷 다 넣고, sessions는 새 도구
 `grok_build_sessions`로 두기로 정했다). P1 `--disable-web-search`, P1 verify 출력의 `--json-schema`, P2 `--fork-session`(v0.2.60 —
 `docs/specs/2026-11-29-delegate-options-design.md`, grok 쪽 사실은 계약 §19; 세 "잴 것"은 쿼터 0으로 먼저 재고 실모델 1턴씩으로 확인했다).
+**보류:** P2 실시간 진행(2026-11-30 오너 — 진행 알림이 Claude Code의 대화형·헤드리스 어디에도 보이지 않았다; 아래 그 항목).
 
 ## 근거
 
@@ -83,13 +84,16 @@ routing 스킬"(v0.2.57, 402 안내와 함께). P1 usage 읽기, P2 `du --json`�
     - Claude Code는 도구 호출마다 `_meta.progressToken`을 보낸다(2026-07-28 계열, `claudecode/toolUseId`와 함께) — 시험 MCP 서버로 잼.
     - `claude -p`에서는 서버가 보낸 진행 알림(`notifications/progress`)과 로그 알림이 stream-json에도 디버그 로그에도 나오지 않았다. stream-json의
       `tool_progress`는 Claude Code 자신이 30초마다 내는 경과 시간 heartbeat이고, 알림이 있든 없든 같았다.
-    - 대화형 화면(TUI)에 그 문구가 뜨는지는 아직 모른다 — 2026-11-29 오너가 한 번 돌렸지만 실행 중의 화면은 확인하지 못했다(끝난 대화 기록에는 없었다).
+    - 대화형 화면(TUI): 2026-11-29 오너가 한 번 돌렸지만 실행 중의 화면은 확인하지 못했다. 2026-11-30 오너가 Claude Code를 다시 시작해 한 번 더
+      돌렸다 — 60초 동안 서버가 10초마다 보낸 진행 문구("slowprobe 10s of 60s" 같은 것)는 보이지 않았고, 대화 기록에도 "Called slowprobe"와 결과만 남았다.
     - Claude Code 문서는 진행 알림의 표시를 말하지 않고, 사용자에게 진행을 보이는 문서화된 경로로 MCP tasks(`/tasks`의 `statusMessage`)만 든다 —
       위임 도구의 계약(`docs/07` 포함)을 바꾸는 큰 일이다. 같은 문서의 "2분 넘는 MCP 호출은 백그라운드로 넘어가고 `claude -p`에서는 결과를 잃는다"는
       재현되지 않았다: 150초 호출이 알림이 있든 없든 결과를 돌려받았다 — 그래서 결함(A87)으로 열지 않았다.
-  - **다음:** 대화형 화면 확인 한 번(오너, 1분, grok 쿼터 0). 그 문구가 실행 중에 뜨면 진행 알림 방식으로 설계하고(완료 기준부터), 안 뜨면 MCP task 검토와
-    보류 중에서 오너가 정한다. 확인 방법: 아무 MCP 도구 하나가 `ctx.mcpReq._meta.progressToken`으로 10초마다 `notifications/progress`(`message` 포함)를
-    보내며 60초 기다리게 하고(이 레포의 SDK v2로 쉰 줄이면 된다), `claude --mcp-config <그 서버의 설정>`으로 연 대화에서 한 번 불러 실행 중의 화면을 본다.
+  - **정했다 — 보류**(2026-11-30, 오너 선택 "7번 보류 (권장)"): 진행 알림은 Claude Code의 대화형·헤드리스 어디에도 보이지 않았으니, 위임의 핵심 파서를
+    스트리밍으로 바꾸는 큰 변경에 사용자가 볼 것이 없다. MCP task 방식(`/tasks`)은 위임 도구의 계약을 바꾸는 별개의 큰 일이라 이 항목에 싣지 않는다.
+    **다시 볼 때:** Claude Code가 MCP 진행 알림을 화면에 보이게 되거나, 오너가 MCP task 방식을 목표로 정할 때. 확인 방법은 그대로다 — 아무 MCP 도구 하나가
+    `ctx.mcpReq._meta.progressToken`으로 10초마다 `notifications/progress`(`message` 포함)를 보내며 60초 기다리게 하고(이 레포의 SDK v2로 쉰 줄이면 된다),
+    `claude --mcp-config <그 서버의 설정>`으로 연 대화에서 한 번 불러 실행 중의 화면을 본다.
 - **`--fork-session`.** A53을 고친 뒤에만 — v0.2.51에서 고쳤다(`docs/releases/v0.2.51.md`). **잴 것:** 그 플래그로 resume(쿼터: resume 턴) — 원래 세션에 새 턴이 붙으면 버린다.
 - **`du --json`과 `worktree gc --dry-run`.** 워크트리 도구의 opt-in 읽기로 둔다(Grok의 수정안 — Claude는 status에도 붙이자고 했다).
   `--clean`은 쓰지 않고(1.0.50 도움말은 그것이 Grove 데몬에 요청한다고 말한다), status에는 붙이지 않는다. **잴 것:** 모델 호출을

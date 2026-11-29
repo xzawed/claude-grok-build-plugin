@@ -250,9 +250,9 @@ commands, which spend no turn: `grok_build_usage` with `session_id`, two `grok_b
 | `grok_auth_check` | Is grok installed, and is the session file (or the API key) there? It checks presence, never contents | No |
 | `grok_build_status` | The dashboard `/grok:status` reads: auth, `mode` and `billing`, usage, last session, next steps, and any `billingCaveat` | No |
 | `grok_build_route` | Recommend Claude vs Grok for a task and return a `nextAction` | No |
-| `grok_build_delegate` | Hand a task to grok, in `cwd` or an isolated git worktree; reports `filesChanged`, `billing`, `committed` | Yes |
-| `grok_build_plan` | Plan preview: the shell, edits, writes and MCP tools are denied to grok, and `planWroteFiles` says whether it wrote anyway | Yes |
-| `grok_build_verify` | Delegate with a self-verification checklist in the prompt | Yes |
+| `grok_build_delegate` | Hand a task to grok, in `cwd` or an isolated git worktree; reports `filesChanged`, `billing`, `committed`. Opt-in: `disable_web_search`, and `fork_session` to continue a session under a new id | Yes |
+| `grok_build_plan` | Plan preview: the shell, edits, writes and MCP tools are denied to grok, and `planWroteFiles` says whether it wrote anyway. Opt-in: `fork_session` | Yes |
+| `grok_build_verify` | Delegate with a self-verification checklist, asked for in a fixed JSON schema and returned as `verification` fields. Opt-in: `disable_web_search`, `fork_session` | Yes |
 | `grok_build_usage` | Delegation history from `~/.grok-build/history.jsonl`, with success rate and subscription share. With `session_id`: one grok session's tokens, `modelCalls` and model, from `grok usage` | With `session_id` |
 | `grok_build_worktree` | List the repository's worktrees; diff, apply, remove or prune the wrapper's own isolation worktrees. It never commits. `grok_du` and `grok_gc_preview` read grok's own home and preview grok's own gc instead | For `grok_du`, `grok_gc_preview` |
 | `grok_build_sessions` | List or search grok's own sessions, read-only. Each call also asks xAI's API for cloud sessions, and a search sends its query there | Yes |

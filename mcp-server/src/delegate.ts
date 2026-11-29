@@ -11,7 +11,7 @@ import { isSuccessfulStopReason, parseGrokResult } from './grok-result.js';
 import { createGrokWorktree } from './worktree.js';
 import { parsePorcelain, untrackedPaths } from './git-porcelain.js';
 import { startSignInWatch, signInLogForRun } from './sign-in-watch.js';
-import type { AuthMode, Billing, DelegateInput, DelegateResult, GrokResult } from './types.js';
+import type { AuthMode, Billing, DelegateInput, DelegateResult, GrokResult, VerifyChecklistItem, VerifyReport } from './types.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -1120,16 +1120,118 @@ export const PLAN_DISALLOWED_TOOLS_ARGS: readonly string[] = [
   '--disallowed-tools', 'scheduler_create,scheduler_delete,scheduler_list,workflow',
 ];
 
-/** Appended when `input.check` is set. CLI 1.0 removed `--check` (2026-08-14). */
+/**
+ * Appended when `input.check` is set. CLI 1.0 removed `--check` (2026-08-14). Since bundle 6 (docs/specs/2026-11-29-delegate-
+ * options-design.md) a verify run also passes `--json-schema` with VERIFY_OUTPUT_SCHEMA, so the final reply is asked for in
+ * that schema's fields; "Do not commit" stays the last instruction (A32 — check runs carry no other no-commit suffix).
+ */
 export const VERIFY_PROMPT_SUFFIX = [
   '',
   '---',
   'After you finish the task, verify your own work before ending the turn:',
   '1. Re-read every file you changed.',
   '2. Run the project\'s relevant tests or typecheck if they exist and are cheap; if none, say so.',
-  '3. In your final reply, include a short Verification checklist (item / pass|fail / note) and any remaining risks.',
+  '3. End with your Verification checklist as the final reply, in the required JSON: summary (what you changed), checklist '
+    + '(one entry per check: item, result pass|fail|not_run, note), and remainingRisks (an empty list when there are none).',
   'Do not commit. Do not start unrelated work.',
 ].join('\n');
+
+/**
+ * The fixed output schema of every verify run (`--json-schema`). MEASURED 2026-11-29 on grok 1.0.13, 1.0.30 and 1.0.92
+ * (quota 0, a mock model): grok sends it as `response_format: {type: "json_schema", json_schema: {name: "structured_output",
+ * schema, strict: true}}` on the turn, checks the answer itself, and puts the result on the envelope — `structuredOutput`,
+ * or `structuredOutputError` with no second model call. `strict` wants every object closed and every property required, so
+ * "no risks" is an empty list, not a missing field. Callers choose no schema here (the enhancement backlog: a caller's
+ * schema would be a second contract).
+ */
+export const VERIFY_OUTPUT_SCHEMA = {
+  type: 'object',
+  properties: {
+    summary: { type: 'string' },
+    checklist: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          item: { type: 'string' },
+          result: { type: 'string', enum: ['pass', 'fail', 'not_run'] },
+          note: { type: 'string' },
+        },
+        required: ['item', 'result', 'note'],
+        additionalProperties: false,
+      },
+    },
+    remainingRisks: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['summary', 'checklist', 'remainingRisks'],
+  additionalProperties: false,
+} as const;
+
+const CHECK_RESULTS: ReadonlySet<string> = new Set(['pass', 'fail', 'not_run']);
+
+/**
+ * grok's `structuredOutput` read as VERIFY_OUTPUT_SCHEMA's shape, or undefined when it is not that shape. grok checked it
+ * against the schema already (measured); this is the backstop for a grok that did not, so a value it cannot read is never
+ * passed on as if it were the checklist (the read-tools rule of v0.2.58: output it cannot read is a failure, never empty).
+ */
+export function readVerifyReport(v: unknown): VerifyReport | undefined {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return undefined;
+  const o = v as Record<string, unknown>;
+  if (typeof o.summary !== 'string' || !Array.isArray(o.checklist) || !Array.isArray(o.remainingRisks)) return undefined;
+  const checklist: VerifyChecklistItem[] = [];
+  for (const c of o.checklist) {
+    if (typeof c !== 'object' || c === null || Array.isArray(c)) return undefined;
+    const e = c as Record<string, unknown>;
+    if (typeof e.item !== 'string' || typeof e.result !== 'string' || !CHECK_RESULTS.has(e.result) || typeof e.note !== 'string') {
+      return undefined;
+    }
+    checklist.push({ item: e.item, result: e.result as VerifyChecklistItem['result'], note: e.note });
+  }
+  if (!o.remainingRisks.every((r) => typeof r === 'string')) return undefined;
+  return { summary: o.summary, checklist, remainingRisks: o.remainingRisks as string[] };
+}
+
+/**
+ * A verify run's `summary` when its final answer was read: that answer's summary and checklist as text. MEASURED 2026-11-29
+ * in a real session (grok 1.0.92, grok-4.7-build, through this bundle): under the strict schema every assistant message
+ * followed it — the envelope's `text` held three JSON objects, two progress notes before tool calls and the final answer, and
+ * `structuredOutput` was the last. Passing that text on would make `summary` a stack of JSON instead of the readable text
+ * with its checklist that docs/04 promises; the fields themselves are in `verification`.
+ */
+export function renderVerifyReport(r: VerifyReport): string {
+  const lines = [r.summary, '', 'Verification checklist:'];
+  for (const c of r.checklist) lines.push(`- [${c.result}] ${c.item}${c.note ? ` — ${c.note}` : ''}`);
+  if (r.checklist.length === 0) lines.push('- (none)');
+  if (r.remainingRisks.length === 0) lines.push('Remaining risks: none');
+  else lines.push('Remaining risks:', ...r.remainingRisks.map((x) => `- ${x}`));
+  return lines.join('\n');
+}
+
+/**
+ * grok's structuredOutputError can quote the model's answer, and its length was never measured (the pre-merge review): the
+ * field keeps at most VERIFY_ERROR_MAX_CHARS of it and the message, which a caller shows to the user, a shorter part.
+ */
+export const VERIFY_ERROR_MAX_CHARS = 1000;
+export const VERIFY_ERROR_MESSAGE_CHARS = 300;
+export function capText(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let cut = s.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1); // never leave half of a surrogate pair
+  return `${cut}…`;
+}
+
+/** What a completed verify run adds from the envelope: the checklist as fields, or why it could not be read. */
+function verificationOf(parsed: GrokResult): Pick<DelegateResult, 'verification' | 'verificationError'> {
+  if (parsed.structuredOutputError !== undefined) return { verificationError: capText(parsed.structuredOutputError, VERIFY_ERROR_MAX_CHARS) };
+  if (parsed.structuredOutput === undefined) {
+    return { verificationError: 'grok이 구조화된 검증 결과(structuredOutput)를 돌려주지 않았습니다 — summary에 grok의 글이 있습니다.' };
+  }
+  const report = readVerifyReport(parsed.structuredOutput);
+  return report
+    ? { verification: report }
+    : { verificationError: 'grok의 structuredOutput이 검증 체크리스트의 모양이 아니었습니다 — summary에 grok의 글이 있습니다.' };
+}
 
 /** Measured 2026-08-14: `grok models` lists grok-4.6 / grok-4.5. `grok-build` is unknown. */
 export const RETIRED_MODEL_ALIASES: Readonly<Record<string, null>> = {
@@ -1228,6 +1330,27 @@ export function validateDelegateOptions(input: DelegateInput): ValidateDelegateO
   }
   if (input.continueSession) {
     extraArgs.push('--continue');
+  }
+  // Bundle 6 (docs/specs/2026-11-29-delegate-options-design.md), MEASURED 2026-11-29 on 1.0.13, 1.0.30 and 1.0.92 (quota 0):
+  // --fork-session resumes the conversation under a new id and leaves the original session's files untouched; grok refuses
+  // it without a session to resume from, so it is refused here first, without spawning.
+  if (input.forkSession !== undefined && typeof input.forkSession !== 'boolean') {
+    return { ok: false, message: 'fork_session 은 true 또는 false 여야 합니다.' };
+  }
+  if (input.forkSession === true) {
+    if (input.resumeSessionId === undefined && !input.continueSession) {
+      return { ok: false, message: 'fork_session 은 resume 또는 continue 와 함께만 쓸 수 있습니다 — 이어받을 세션이 있어야 포크합니다.' };
+    }
+    extraArgs.push('--fork-session');
+  }
+  // Same measurement: the flag removes grok's built-in web_search from the tools the model is offered, and grok refuses a
+  // call to it ("Tool not found: web_search") — its Responses API request is not sent. MCP tools the user configured for
+  // grok go through search_tool/use_tool and are not affected. The plan tool does not declare the field.
+  if (input.disableWebSearch !== undefined && typeof input.disableWebSearch !== 'boolean') {
+    return { ok: false, message: 'disable_web_search 는 true 또는 false 여야 합니다.' };
+  }
+  if (input.disableWebSearch === true) {
+    extraArgs.push('--disable-web-search');
   }
   if (input.sandbox !== undefined) {
     if (typeof input.sandbox !== 'string' || !SAFE_CLI_TOKEN.test(input.sandbox)) {
@@ -1572,15 +1695,26 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
     });
   }
 
+  // Bundle 6: a verify run asked for VERIFY_OUTPUT_SCHEMA, so its checklist comes back as fields when grok could read the
+  // answer in that shape — and when it could not, the run still completed (the edits happened), so it says why beside it.
+  // `summary` stays text with the checklist in it (docs/04; docs/07's consumers read it): the final answer rendered when it
+  // was read (renderVerifyReport — grok's own text was a stack of JSON, measured), grok's own text when it was not.
+  const verify = input.check ? verificationOf(parsed) : {};
+  const summary = verify.verification ? renderVerifyReport(verify.verification) : (parsed.text || '(no summary)');
+  const commitMessage = committed === true ? commitNotice(ctx.moved, worktreePath, false) : undefined;
+  const message = verify.verificationError !== undefined
+    ? joinMessage(commitMessage, `검증 체크리스트를 필드로 읽지 못했습니다: ${capText(verify.verificationError, VERIFY_ERROR_MESSAGE_CHARS)}`)
+    : commitMessage;
   return finish({
     status: 'completed', mode, billing,
-    summary: parsed.text || '(no summary)',
+    summary,
     filesChanged, worktreePath,
     // A32: `committed` is stated whenever it could be read, so a caller can gate on the machine
     // signal instead of parsing prose. The message fires only on true — a run that behaved needs
     // no warning, and undefined means unverifiable, which must not read as either answer.
     ...(committed === undefined ? {} : { committed }),
-    ...(committed === true ? { message: commitNotice(ctx.moved, worktreePath, false) } : {}),
+    ...verify,
+    ...(message === undefined ? {} : { message }),
   });
 }
 
@@ -2128,10 +2262,23 @@ interface OffloadSnapshot { sessionId: string; minted: boolean; files: ReadonlyM
 /**
  * The listing taken before the spawn, wherever the folder can be named then — undefined otherwise. A minted id can hold
  * nothing yet; a resume's folder is listed. It speaks for its own session id only.
+ *
+ * A fork (v0.2.60) is a resume in a new folder. MEASURED 2026-11-29 on grok 1.0.92 (quota 0, and a real fork's files): the
+ * fork's chat_history.jsonl starts with the original's whole history, byte for byte (its prompt_index 0 turn included),
+ * then "This session was forked" and this run's turn as the NEXT prompt_index; the fork writes its own offloaded prompt as
+ * prompts/prompt_1.txt after a one-turn original, and copies none of the original's prompts/. So a resume's listing is the
+ * right one, taken for the fork's id: no prompt files yet, and the history read from the original's size — never "turn 0
+ * of a minted folder", which read the copied turn as this run's (the pre-merge review's MAJOR). A continue's fork names its
+ * original only after the run, so it gets no listing, as a plain continue does.
  */
 function offloadSnapshot(
-  mintedSessionId: string | undefined, resumeSessionId: string | undefined, index: SessionsIndex,
+  mintedSessionId: string | undefined, resumeSessionId: string | undefined, index: SessionsIndex, fork = false,
 ): OffloadSnapshot | undefined {
+  if (fork) {
+    const original = sessionFolderOf(resumeSessionId, index);
+    if (mintedSessionId === undefined || original === undefined) return undefined;
+    return { sessionId: mintedSessionId, minted: false, files: new Map(), historyBytes: historySize(original) };
+  }
   if (mintedSessionId !== undefined) return { sessionId: mintedSessionId, minted: true, files: new Map(), historyBytes: 0 };
   const folder = sessionFolderOf(resumeSessionId, index);
   if (folder === undefined || resumeSessionId === undefined) return undefined;
@@ -2631,11 +2778,13 @@ export async function runDelegate(
    * listed by `grok sessions list`). Without this, the only runs with no handle were the ones
    * that cost the most — 82 of the owner's 845 recorded delegations timed out, none resumable.
    *
-   * Not minted for resume/continue: `grok --help` says `-s` is legal with those only alongside
-   * `--fork-session`, which this wrapper does not pass, so minting there would exit 2 on every
-   * resume.
+   * Not minted for a plain resume/continue: `grok --help` says `-s` is legal with those only alongside
+   * `--fork-session` — MEASURED 2026-11-29 on 1.0.13, 1.0.30 and 1.0.92: a resume with `--session-id` and no fork exits 1
+   * ("--session-id can only be used with --continue or --resume if --fork-session is also specified."). A fork is minted:
+   * the same measurement saw grok take the minted id as the fork's and make that session folder, so a fork that never
+   * prints an envelope keeps a handle too (A53 still offers it only once that folder exists).
    */
-  const mintedSessionId = (input.resumeSessionId === undefined && !input.continueSession)
+  const mintedSessionId = ((input.resumeSessionId === undefined && !input.continueSession) || input.forkSession === true)
     ? randomUUID()
     : undefined;
 
@@ -2647,13 +2796,17 @@ export async function runDelegate(
   // A59: a prompt grok may cut. The prompt files its session folder already holds, wherever that folder can be named now —
   // none under a freshly minted id, the listing of a resume the index finds — so a file an earlier turn left is never
   // taken for this run's. A continue's session is named only after the run.
-  const offloadsBefore = mayBeCut(prompt) ? offloadSnapshot(mintedSessionId, input.resumeSessionId, sessionsIndex) : undefined;
+  const offloadsBefore = mayBeCut(prompt)
+    ? offloadSnapshot(mintedSessionId, input.resumeSessionId, sessionsIndex, input.forkSession === true)
+    : undefined;
 
   const args = [
     '--no-auto-update',
     ...(input.plan ? ['--permission-mode', 'plan', ...PLAN_DENY_ARGS, ...PLAN_DISALLOWED_TOOLS_ARGS] : ['--always-approve']),
     '--cwd', effectiveCwd,
     ...promptArgs.args, '--output-format', 'json',
+    // Bundle 6: every verify run asks for its checklist in VERIFY_OUTPUT_SCHEMA (one argument — spawn passes it without a shell).
+    ...(input.check ? ['--json-schema', JSON.stringify(VERIFY_OUTPUT_SCHEMA)] : []),
     ...(mintedSessionId ? ['--session-id', mintedSessionId] : []),
     ...(input.sandbox ? ['--sandbox', input.sandbox] : []),
     ...options.extraArgs,
@@ -2716,7 +2869,10 @@ export async function runDelegate(
   const started = result.status === 'completed' || !refusedBeforeStart(r);
   const annotated = annotateResumedCwd(result, input, effectiveCwd,
     { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true }, sessionsIndex);
-  return noteOffload(annotated, prompt, sessionsIndex, [mintedSessionId, annotated.sessionId, input.resumeSessionId],
+  // A fork leaves the original session's folder untouched (measured — contract §19), so that folder is not searched for
+  // this run's prompt file: its turns and files are an earlier run's, and the fork's folder holds this run's.
+  return noteOffload(annotated, prompt, sessionsIndex,
+    [mintedSessionId, annotated.sessionId, input.forkSession === true ? undefined : input.resumeSessionId],
     offloadsBefore, spawnedAt);
 }
 

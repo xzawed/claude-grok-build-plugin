@@ -39,6 +39,27 @@ export interface GrokResult {
   turns?: number;
   /** B3, 1.0.30+: the model the run RECORDED (`modelUsage` key), not the catalog default. */
   model?: string;
+  /**
+   * `--json-schema` runs (verify): grok's `structuredOutput` — the model's answer parsed and checked against the schema by
+   * grok itself (1.0.13/1.0.30/1.0.92, docs/specs/2026-11-29-delegate-options-design.md). `null` on the envelope is kept
+   * out: present only when grok gave a value.
+   */
+  structuredOutput?: unknown;
+  /** grok's `structuredOutputError` when the answer was not JSON or broke the schema (grok asked no second time). */
+  structuredOutputError?: string;
+}
+
+/** The checklist a verify run's fixed output schema asks for (VERIFY_OUTPUT_SCHEMA in delegate.ts). */
+export interface VerifyChecklistItem {
+  item: string;
+  result: 'pass' | 'fail' | 'not_run';
+  note: string;
+}
+
+export interface VerifyReport {
+  summary: string;
+  checklist: VerifyChecklistItem[];
+  remainingRisks: string[];
 }
 
 export interface DelegateInput {
@@ -65,6 +86,16 @@ export interface DelegateInput {
   resumeSessionId?: string;
   /** Opt-in --continue (last session). Mutually exclusive with resumeSessionId. */
   continueSession?: boolean;
+  /**
+   * Opt-in --disable-web-search (delegate and verify only — the plan tool does not declare it). Removes grok's built-in
+   * web_search tool, and grok refuses a call to it; MCP tools the user configured for grok are not affected.
+   */
+  disableWebSearch?: boolean;
+  /**
+   * Opt-in --fork-session, with resumeSessionId or continueSession only: the run continues that session's conversation
+   * under a new session id the wrapper mints, and leaves the original session untouched (measured).
+   */
+  forkSession?: boolean;
 }
 
 export type DelegateStatus = 'completed' | 'auth_error' | 'timeout' | 'grok_error';
@@ -127,6 +158,17 @@ export interface DelegateResult {
    * refused. Absent otherwise (docs/09 §4 J; measured shapes in delegate.ts `paymentRequiredReason`).
    */
   paymentRequired?: boolean;
+  /**
+   * A completed verify run whose envelope carried grok's `structuredOutput` in the fixed schema's shape: the checklist as
+   * fields. `summary` is then that answer rendered as text (renderVerifyReport), not grok's own text — which, under the
+   * strict schema, held every message the model wrote as JSON (measured).
+   */
+  verification?: VerifyReport;
+  /**
+   * A completed verify run whose checklist could not be read as fields: grok's `structuredOutputError` (the answer was not
+   * JSON, or broke the schema), or the wrapper's note that the structured output did not have the expected shape.
+   */
+  verificationError?: string;
   /**
    * Internal — never in a tool response or a history row. Set on an auth_error whose evidence was grok's "invalid or
    * expired credentials" (delegate.ts `saysCredentialRefused`, A85). runAndRecord (server.ts) reads it for

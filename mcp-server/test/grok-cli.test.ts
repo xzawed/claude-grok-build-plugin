@@ -2050,3 +2050,35 @@ describe('402 — a grok_cli run xAI refused for payment says so', () => {
     expect(r.message).toBeUndefined();
   });
 });
+
+// Bundle 5 (docs/specs/2026-11-29-read-tools-design.md): the structured reads parse grok's whole output, which the result
+// clips. onOutput is a function, so it cannot arrive as MCP input — grok_cli's own surface does not change.
+describe('onOutput — the untruncated output, for the structured reads', () => {
+  it('hands over the whole stdout and stderr once, while the result stays clipped', async () => {
+    const big = 'x'.repeat(250_000);
+    const seen: [string, string, boolean][] = [];
+    const r = await runGrokCli('subscription', ['du', '--json'], deps({ code: 0, stdout: big, stderr: 'warn\n' }), {
+      onOutput: (stdout, stderr, cutShort) => { seen.push([stdout, stderr, cutShort]); },
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0][0].length).toBe(250_000);
+    expect(seen[0][1]).toBe('warn\n');
+    expect(seen[0][2]).toBe(false);
+    expect((r.stdoutTail ?? '').length).toBeLessThan(250_000);
+  });
+
+  it('reports a cut-short read', async () => {
+    let cut: boolean | undefined;
+    await runGrokCli('subscription', ['du', '--json'], deps({ code: 0, stdout: '{', stderr: '', cutShort: true }), {
+      onOutput: (_o, _e, c) => { cut = c; },
+    });
+    expect(cut).toBe(true);
+  });
+
+  it('is not called for a run refused before spawning', async () => {
+    let called = false;
+    const r = await runGrokCli('subscription', ['dashboard'], deps({ code: 0 }), { onOutput: () => { called = true; } });
+    expect(r.status).toBe('blocked');
+    expect(called).toBe(false);
+  });
+});

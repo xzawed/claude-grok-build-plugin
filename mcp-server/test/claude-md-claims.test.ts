@@ -187,13 +187,14 @@ describe('CLAUDE.md machine-checkable claims', () => {
     const registered = (server.match(/server\.registerTool\(/g) ?? []).length;
     expect(registered).toBeGreaterThan(0);
 
-    const LIVE = ['CLAUDE.md', 'docs/03-plugin-spec.md', 'docs/04-mcp-server-spec.md', 'docs/11-maintainer-playbook.md'];
+    const LIVE = ['CLAUDE.md', 'docs/03-plugin-spec.md', 'docs/04-mcp-server-spec.md', 'docs/11-maintainer-playbook.md', 'README.ko.md'];
     const wrong: string[] = [];
     for (const rel of LIVE) {
       const text = readFileSync(join(repoRoot, rel), 'utf8');
       text.split('\n').forEach((line, i) => {
-        // "9 tools", "9개 tool", "**9 tools**" — the shapes these four sentences actually use.
-        for (const m of line.matchAll(/(\d+)\s*(?:개\s*)?tools?\b/gi)) {
+        // "9 tools", "9개 tool", "**9 tools**", and the Korean "도구 9개" — v0.2.58's pre-merge review found docs/04 still
+        // saying "도구 9개" after the tenth tool, a shape the first pattern did not match.
+        for (const m of [...line.matchAll(/(\d+)\s*(?:개\s*)?tools?\b/gi), ...line.matchAll(/도구\s*(\d+)\s*개/g)]) {
           const claimed = Number(m[1]);
           if (claimed !== registered) wrong.push(`${rel}:${i + 1} says ${claimed}, server registers ${registered}`);
         }

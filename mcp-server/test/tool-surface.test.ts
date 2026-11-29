@@ -29,6 +29,7 @@ export const EXPECTED_MCP_TOOLS = [
   'grok_build_worktree',
   'grok_build_route',
   'grok_cli',
+  'grok_build_sessions',
 ] as const;
 
 describe('dist tool surface', () => {
@@ -42,7 +43,7 @@ describe('dist tool surface', () => {
     for (const name of EXPECTED_MCP_TOOLS) {
       expect(src.includes(`"${name}"`) || src.includes(`'${name}'`), name).toBe(true);
     }
-    expect(EXPECTED_MCP_TOOLS.length).toBe(9);
+    expect(EXPECTED_MCP_TOOLS.length).toBe(10);
   });
 
   it('dist/hook.js includes PreToolUse deny contract markers', () => {

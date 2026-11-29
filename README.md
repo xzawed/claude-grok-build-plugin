@@ -240,9 +240,10 @@ Two things worth knowing about this group:
 
 ## MCP tools
 
-The commands drive nine MCP tools that `mcp-server/` (TypeScript, ESM) serves over stdio, plus a PreToolUse
-auth-check hook. Four of them run the grok CLI; the hook gates those four. Request and response schemas:
-[`docs/04-mcp-server-spec.md`](docs/04-mcp-server-spec.md).
+The commands drive ten MCP tools that `mcp-server/` (TypeScript, ESM) serves over stdio, plus a PreToolUse
+auth-check hook. Four of them can run a grok turn, and the hook gates those four. Three more run grok's own read
+commands, which spend no turn: `grok_build_usage` with `session_id`, two `grok_build_worktree` actions, and
+`grok_build_sessions`. Request and response schemas: [`docs/04-mcp-server-spec.md`](docs/04-mcp-server-spec.md).
 
 | Tool | What it does | Runs grok |
 |---|---|---|
@@ -252,8 +253,9 @@ auth-check hook. Four of them run the grok CLI; the hook gates those four. Reque
 | `grok_build_delegate` | Hand a task to grok, in `cwd` or an isolated git worktree; reports `filesChanged`, `billing`, `committed` | Yes |
 | `grok_build_plan` | Plan preview: the shell, edits, writes and MCP tools are denied to grok, and `planWroteFiles` says whether it wrote anyway | Yes |
 | `grok_build_verify` | Delegate with a self-verification checklist in the prompt | Yes |
-| `grok_build_usage` | Delegation history from `~/.grok-build/history.jsonl`, with success rate and subscription share | No |
-| `grok_build_worktree` | List the repository's worktrees; diff, apply, remove or prune the wrapper's own isolation worktrees. It never commits | No |
+| `grok_build_usage` | Delegation history from `~/.grok-build/history.jsonl`, with success rate and subscription share. With `session_id`: one grok session's tokens, `modelCalls` and model, from `grok usage` | With `session_id` |
+| `grok_build_worktree` | List the repository's worktrees; diff, apply, remove or prune the wrapper's own isolation worktrees. It never commits. `grok_du` and `grok_gc_preview` read grok's own home and preview grok's own gc instead | For `grok_du`, `grok_gc_preview` |
+| `grok_build_sessions` | List or search grok's own sessions, read-only. Each call also asks xAI's API for cloud sessions, and a search sends its query there | Yes |
 | `grok_cli` | Any grok subcommand under the billing-safe env; refuses the ones that cannot run headless or act on your account | Yes |
 
 ## How a delegation runs
@@ -380,7 +382,7 @@ Two equivalent ways:
 ## Protocol support
 
 The server answers either MCP protocol era on stdio; each connection's opening exchange picks one. Both eras serve the
-same nine tools, input schemas, result shapes and capabilities. What differs from the SDK v1 bundles (v0.2.55 and older) is
+same ten tools, input schemas, result shapes and capabilities. What differs from the SDK v1 bundles (v0.2.55 and older) is
 in [`docs/04-mcp-server-spec.md`](docs/04-mcp-server-spec.md), "두 프로토콜 계열".
 
 | Protocol era | How a session opens | Revisions served | Who connects this way |

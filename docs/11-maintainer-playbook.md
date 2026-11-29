@@ -320,9 +320,9 @@ v0.2.20(감사 큐 A1~A6)을 만든 절차이고, 다음 세션이 트랜스크�
 Phase는 `docs/06-roadmap.md`, 그리고 각 파일의 **소스 주석**이다. 이 절은 파일이 무엇을 하는지
 설명하지 않는다(그건 소스가 한다). **손대기 전에 알아야 할 것**만 남긴다.
 
-- `mcp-server/src/` — MCP 서버. 9 tools: `grok_build_delegate` · `grok_build_plan` ·
+- `mcp-server/src/` — MCP 서버. 10 tools: `grok_build_delegate` · `grok_build_plan` ·
   `grok_build_verify` · `grok_build_route` · `grok_build_worktree` · `grok_build_usage` ·
-  `grok_build_status` · `grok_auth_check` · `grok_cli`.
+  `grok_build_sessions` · `grok_build_status` · `grok_auth_check` · `grok_cli`.
 - `hooks/hooks.json` + `src/hook-entry.ts` → `dist/hook.js` — PreToolUse 인증 게이트.
 - `.claude/tools/` — 유지보수자 도구. **엔드유저 디스크에 그대로 내려간다**(마켓플레이스 소스가 `./`).
 

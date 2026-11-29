@@ -98,12 +98,12 @@ const call = async (client: Client, name: string, args: Record<string, unknown> 
 const payload = (res: { content: { text: string }[] }) => JSON.parse(res.content[0].text);
 
 describe('registered tool surface', () => {
-  it('lists exactly the nine documented tools', async () => {
+  it('lists exactly the ten documented tools', async () => {
     const client = await connect();
     const names = (await client.listTools()).tools.map((t) => t.name).sort();
     expect(names).toEqual([
       'grok_auth_check', 'grok_build_delegate', 'grok_build_plan', 'grok_build_route',
-      'grok_build_status', 'grok_build_usage', 'grok_build_verify', 'grok_build_worktree',
+      'grok_build_sessions', 'grok_build_status', 'grok_build_usage', 'grok_build_verify', 'grok_build_worktree',
       'grok_cli',
     ]);
   });
@@ -1019,6 +1019,7 @@ describe('every tool enforces the additionalProperties:false it publishes (A21)'
     ['grok_build_worktree', { action: 'list', cwd: '/abs' }],
     ['grok_build_route', { task: 't' }],
     ['grok_cli', { args: ['--version'] }],
+    ['grok_build_sessions', { action: 'list' }],
   ];
 
   for (const [name, base] of CASES) {
@@ -1192,9 +1193,10 @@ describe('A34 — inside a grok worker, every tool refuses and touches nothing',
     ['grok_build_usage', {}],
     ['grok_build_status', {}],
     ['grok_build_route', { task: 't' }],
+    ['grok_build_sessions', { action: 'list' }],
   ];
 
-  it('still lists all nine tools — a refusal ends the attempt, a missing tool starts a search', async () => {
+  it('still lists all ten tools — a refusal ends the attempt, a missing tool starts a search', async () => {
     // MEASURED: with grok-build absent from the worker's tools, the worker searched for it for
     // 10 turns and ~380k tokens (M2, twice). Listed-and-refused is one call.
     const names = (await (await inWorker()).listTools()).tools.map((t) => t.name).sort();
@@ -1483,5 +1485,188 @@ describe('A35 — the task folder reaches every GROK_HOME lookup', () => {
       } as unknown as Partial<ServerDeps>);
       expect((await call(client, 'grok_build_delegate', { prompt: 'p', cwd: TASK })).content[0].text).toBe(`<${reason}>`);
     }
+  });
+});
+
+// Bundle 5 (docs/specs/2026-11-29-read-tools-design.md): the structured reads, wired through the registered tools. The fake
+// runGrokCli hands each read what grok 1.0.92 printed (read-tools-fixtures.ts) and records the argv it was asked to run.
+describe('bundle 5 — the structured reads of grok\'s own records', () => {
+  const SID = '28defbce-32de-4e2a-8284-f0b3caf3900f';
+  const ABS = process.platform === 'win32' ? 'C:\\w' : '/w';
+  const reading = (stdout: string, result: Record<string, unknown> = {}, stderr = '') => {
+    const calls: { args: string[]; opts: Record<string, unknown> }[] = [];
+    const runGrokCli = async (_mode: AuthMode, args: string[], opts: Record<string, unknown> = {}) => {
+      calls.push({ args, opts });
+      (opts.onOutput as ((o: string, e: string, c: boolean) => void) | undefined)?.(stdout, stderr, false);
+      return { status: 'ok', exitCode: 0, cwd: ABS, mode: 'subscription', billing: 'subscription', ...result };
+    };
+    return { calls, over: { runGrokCli } as unknown as Partial<ServerDeps> };
+  };
+  const never = { runGrokCli: async () => { throw new Error('must not spawn'); } } as unknown as Partial<ServerDeps>;
+  // A refusal test must not lean on `never`: a thrown fake is isError too, so a refusal that went missing would still
+  // pass (the mutation check found seven that did). This fake answers like a run and counts the calls instead.
+  const counting = () => {
+    let calls = 0;
+    const over = {
+      runGrokCli: async () => { calls += 1; return { status: 'ok', exitCode: 0, cwd: ABS, mode: 'subscription', billing: 'subscription' }; },
+    } as unknown as Partial<ServerDeps>;
+    return { over, calls: () => calls };
+  };
+
+  it('grok_build_usage with session_id reads that session and records nothing', async () => {
+    const { USAGE_SESSION } = await import('./read-tools-fixtures.js');
+    const { calls, over } = reading(USAGE_SESSION);
+    let recorded = 0;
+    const client = await connect({ ...over, recordDelegation: () => { recorded += 1; } } as Partial<ServerDeps>);
+    const res = await call(client, 'grok_build_usage', { session_id: SID, cwd: ABS });
+    expect(res.isError).toBe(false);
+    expect(payload(res)).toMatchObject({ ok: true, sessionId: SID, modelCalls: 14, model: 'grok-4.7-build' });
+    expect(calls.map((c) => c.args)).toEqual([['usage', '--', SID]]);
+    expect(calls[0].opts).toMatchObject({ cwd: ABS });
+    expect(recorded).toBe(0);
+  });
+
+  it('grok_build_usage without session_id is the history summary, as before', async () => {
+    const client = await connect({ ...never, summarizeHistory: () => ({ total: 3 }) } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(client, 'grok_build_usage', {}))).toEqual({ total: 3 });
+  });
+
+  it('grok_build_usage refuses a bad session_id, a turn alone and limit beside session_id, without spawning', async () => {
+    const c = counting();
+    const client = await connect(c.over);
+    for (const args of [
+      { session_id: 'not-a-session' },
+      { session_id: `${SID} --json` },
+      { turn: 1 },
+      { session_id: SID, limit: 5 },
+    ]) {
+      const res = await call(client, 'grok_build_usage', args);
+      expect(res.isError, JSON.stringify(args)).toBe(true);
+      expect(payload(res), JSON.stringify(args)).toMatchObject({ ok: false, message: expect.any(String) });
+    }
+    // The schema's own refusal (a turn that is not positive) is a validation error, not a payload.
+    expect((await call(client, 'grok_build_usage', { session_id: SID, turn: 0 })).isError).toBe(true);
+    expect(c.calls()).toBe(0);
+  });
+
+  it('a failed session read is an error', async () => {
+    const { calls, over } = reading('', { status: 'error', exitCode: 1, stderrTail: "Error: Session 'x' not found.\n" }, "Error: Session 'x' not found.\n");
+    const res = await call(await connect(over), 'grok_build_usage', { session_id: SID });
+    expect(res.isError).toBe(true);
+    expect(payload(res)).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('grok_build_worktree grok_du and grok_gc_preview run grok\'s own reads', async () => {
+    const { DU_JSON, GC_DRY_RUN } = await import('./read-tools-fixtures.js');
+    const du = reading(DU_JSON);
+    const res = await call(await connect(du.over), 'grok_build_worktree', { action: 'grok_du', cwd: ABS });
+    expect(res.isError).toBe(false);
+    expect(payload(res)).toMatchObject({ ok: true, schemaVersion: 3 });
+    expect(du.calls.map((c) => c.args)).toEqual([['du', '--json']]);
+    const gc = reading(GC_DRY_RUN);
+    const g = await call(await connect(gc.over), 'grok_build_worktree', { action: 'grok_gc_preview', cwd: ABS, max_age_days: 2 });
+    expect(g.isError).toBe(false);
+    expect(payload(g)).toMatchObject({ ok: true, dryRun: true, expiredWorktrees: 0 });
+    expect(gc.calls.map((c) => c.args)).toEqual([['worktree', 'gc', '--dry-run', '--max-age', '48h']]);
+  });
+
+  it('the gc preview never runs for real: apply or force beside it is refused without spawning', async () => {
+    const c = counting();
+    const client = await connect(c.over);
+    for (const extra of [{ apply: true }, { force: true }]) {
+      for (const action of ['grok_gc_preview', 'grok_du']) {
+        const res = await call(client, 'grok_build_worktree', { action, cwd: ABS, ...extra });
+        expect(res.isError, `${action} ${JSON.stringify(extra)}`).toBe(true);
+        expect(payload(res)).toMatchObject({ ok: false, message: expect.stringContaining('읽기만') });
+      }
+    }
+    expect(c.calls()).toBe(0);
+  });
+
+  it('grok_build_sessions lists and searches, the query behind --', async () => {
+    const { SESSIONS_LIST_ALL, SESSIONS_SEARCH } = await import('./read-tools-fixtures.js');
+    const list = reading(SESSIONS_LIST_ALL);
+    const res = await call(await connect(list.over), 'grok_build_sessions', { action: 'list', all: true, limit: 5, cwd: ABS });
+    expect(res.isError).toBe(false);
+    expect(payload(res)).toMatchObject({ ok: true, count: 2, scope: 'all' });
+    expect(list.calls.map((c) => c.args)).toEqual([['sessions', 'list', '-n', '5', '--all']]);
+    const search = reading(SESSIONS_SEARCH);
+    const s = await call(await connect(search.over), 'grok_build_sessions', { action: 'search', query: '-STATIC' });
+    expect(payload(s)).toMatchObject({ ok: true, count: 1, scope: 'folder' });
+    expect(search.calls.map((c) => c.args)).toEqual([['sessions', 'search', '-n', '20', '--', '-STATIC']]);
+  });
+
+  it('grok_build_sessions refuses what does not fit its action, without spawning', async () => {
+    const c = counting();
+    const client = await connect(c.over);
+    for (const args of [
+      { action: 'search' },
+      { action: 'search', query: '' },
+      { action: 'search', query: 'a\nb' },
+      { action: 'search', query: 'x'.repeat(201) },
+      { action: 'search', query: 'x', all: true },
+      { action: 'list', query: 'x' },
+    ]) {
+      const res = await call(client, 'grok_build_sessions', args);
+      expect(res.isError, JSON.stringify(args)).toBe(true);
+      expect(payload(res), JSON.stringify(args)).toMatchObject({ ok: false, message: expect.any(String) });
+    }
+    // The schema's own refusals: a limit out of range, an action that does not exist.
+    for (const args of [{ action: 'list', limit: 0 }, { action: 'list', limit: 101 }, { action: 'delete' }]) {
+      expect((await call(client, 'grok_build_sessions', args)).isError, JSON.stringify(args)).toBe(true);
+    }
+    expect(c.calls()).toBe(0);
+  });
+
+  // Pre-merge review, mutants S1–S6 and MINOR 6: only the usage read had its failure, history and defaults pinned here.
+  it('a failed sessions or worktree read is an error', async () => {
+    const failing = { status: 'error', exitCode: 1, stderrTail: 'Error: boom\n' };
+    const s = reading('', failing, 'Error: boom\n');
+    const sr = await call(await connect(s.over), 'grok_build_sessions', { action: 'list' });
+    expect(sr.isError).toBe(true);
+    expect(payload(sr)).toMatchObject({ ok: false });
+    for (const action of ['grok_du', 'grok_gc_preview']) {
+      const w = reading('', failing, 'Error: boom\n');
+      const wr = await call(await connect(w.over), 'grok_build_worktree', { action, cwd: ABS });
+      expect(wr.isError, action).toBe(true);
+      expect(payload(wr), action).toMatchObject({ ok: false });
+    }
+  });
+
+  it('no sessions or worktree read writes a history row', async () => {
+    const { SESSIONS_LIST_HERE, DU_JSON, GC_DRY_RUN } = await import('./read-tools-fixtures.js');
+    for (const [stdout, tool, args] of [
+      [SESSIONS_LIST_HERE, 'grok_build_sessions', { action: 'list' }],
+      [DU_JSON, 'grok_build_worktree', { action: 'grok_du', cwd: ABS }],
+      [GC_DRY_RUN, 'grok_build_worktree', { action: 'grok_gc_preview', cwd: ABS }],
+    ] as const) {
+      let recorded = 0;
+      const { over } = reading(stdout);
+      const res = await call(await connect({ ...over, recordDelegation: () => { recorded += 1; } } as Partial<ServerDeps>), tool, args);
+      expect(res.isError, tool).toBe(false);
+      expect(recorded, tool).toBe(0);
+    }
+  });
+
+  it('the gc preview defaults to 7 days, and a plain list is the folder\'s, named by the folder grok ran in', async () => {
+    const { GC_DRY_RUN, SESSIONS_LIST_HERE } = await import('./read-tools-fixtures.js');
+    const gc = reading(GC_DRY_RUN);
+    await call(await connect(gc.over), 'grok_build_worktree', { action: 'grok_gc_preview', cwd: ABS });
+    expect(gc.calls[0].args).toEqual(['worktree', 'gc', '--dry-run', '--max-age', '168h']);
+    const list = reading(SESSIONS_LIST_HERE);
+    expect(payload(await call(await connect(list.over), 'grok_build_sessions', { action: 'list' })))
+      .toMatchObject({ ok: true, scope: 'folder', cwd: ABS });
+  });
+
+  it('the new descriptions say which reads reach xAI\'s API', async () => {
+    const tools = (await (await connect()).listTools()).tools;
+    const text = (name: string) => JSON.stringify(tools.find((t) => t.name === name));
+    // sessions: a GET for cloud sessions, authenticated only when grok holds a session, and search sends the query in it
+    // (measured — pre-merge review, MINOR 7 and 8).
+    expect(text('grok_build_sessions')).toMatch(/one GET to xAI's API for cloud sessions, authenticated when grok holds a session/);
+    expect(text('grok_build_sessions')).toMatch(/search sends the query in it/);
+    expect(text('grok_build_worktree')).toMatch(/authenticated GETs to xAI's API for its settings and bundles/);
+    expect(text('grok_build_usage')).toMatch(/inputTokens already includes cachedReadTokens/);
   });
 });

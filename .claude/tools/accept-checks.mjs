@@ -210,6 +210,11 @@ export async function gradeEra({ era, server, hook, iso, expected, open, include
         ['grok_build_route', { task: 'x' }],
         ['grok_cli', { args: ['--version'] }],
       ];
+      // v0.2.58 (bundle 5) added grok_build_sessions. Older bundles are graded too, so it joins only when the server
+      // lists it; the unknown key is refused by the schema before anything spawns.
+      if ((await session.listTools()).some((t) => t.name === 'grok_build_sessions')) {
+        cases.push(['grok_build_sessions', { action: 'list', cwd: work }]);
+      }
       const accepted = [];
       for (const [name, base] of cases) {
         const r = await session.call(name, { ...base, totally_bogus: 1 });
@@ -221,8 +226,8 @@ export async function gradeEra({ era, server, hook, iso, expected, open, include
         const refused = r.isError && r.text.includes('totally_bogus') && /unrecognized_keys|Unrecognized key/.test(r.text);
         if (!refused) accepted.push(name);
       }
-      check('A21', 'all 9 tools refuse an unknown key', accepted.length === 0,
-        accepted.length ? `still accepting: ${accepted.join(', ')}` : '9/9 refused');
+      check('A21', `all ${cases.length} tools refuse an unknown key`, accepted.length === 0,
+        accepted.length ? `still accepting: ${accepted.join(', ')}` : `${cases.length}/${cases.length} refused`);
     }
 
     // A21 — and a typo on an isolation flag is refused rather than silently run without isolation
@@ -261,12 +266,18 @@ export async function gradeEra({ era, server, hook, iso, expected, open, include
 
     // A17 — an empty SCOPED result must not read as an empty history
     {
-      const nowhere = join(tmpdir(), 'accept-no-history-here');
-      const r = await session.call('grok_build_usage', { cwd: nowhere });
-      const headline = JSON.parse(r.text).insights?.headline ?? '';
-      check('A17', 'a cwd-scoped empty result names the directory',
-        headline.includes(nowhere) || headline.includes('디렉터리'),
-        headline.slice(0, 90));
+      // A folder this check makes, not a fixed name under TEMP (residual plan, bundle 5): grok_build_usage can now start
+      // grok (with session_id), and a predictable folder someone else could seed is not one to point a tool at.
+      const nowhere = mkdtempSync(join(tmpdir(), 'accept-a17-'));
+      try {
+        const r = await session.call('grok_build_usage', { cwd: nowhere });
+        const headline = JSON.parse(r.text).insights?.headline ?? '';
+        check('A17', 'a cwd-scoped empty result names the directory',
+          headline.includes(nowhere) || headline.includes('디렉터리'),
+          headline.slice(0, 90));
+      } finally {
+        rmSync(nowhere, { recursive: true, force: true });
+      }
     }
 
     if (includeEraFree) {

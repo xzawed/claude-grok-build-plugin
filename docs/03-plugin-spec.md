@@ -15,7 +15,7 @@ claude-grok-build-plugin/
 │   ├── build.mjs             # esbuild 번들러 (src → dist/index.js + dist/hook.js 자립 번들)
 │   ├── src/
 │   │   ├── index.ts           # MCP 서버 엔트리포인트
-│   │   ├── server.ts          # buildServer() — 9개 tool 등록 + 핸들러
+│   │   ├── server.ts          # buildServer() — 10개 tool 등록 + 핸들러
 │   │   ├── env.ts             # buildGrokEnv() — API 키 제거 + grok bin PATH prepend
 │   │   ├── auth.ts            # 인증 상태 확인 (checkAuth, GROK_NOT_INSTALLED_MESSAGE)
 │   │   ├── config.ts          # resolveAuthMode() — GROK_BUILD_AUTH_MODE 해석
@@ -29,6 +29,7 @@ claude-grok-build-plugin/
 │   │   ├── hook-entry.ts      # hook 실행 진입점 (실제 stdin/stdout/deps) → dist/hook.js
 │   │   ├── prompt-flags.ts    # extractPromptRun()/mayRunTurn() — 턴을 쓰는 인자 판별 (hook이 import하는 리프 모듈)
 │   │   ├── grok-cli.ts        # runGrokCli() — 빌링 안전 임의 grok 서브커맨드 (비-헤드리스 denylist, timeout)
+│   │   ├── read-tools.ts      # grok 자신의 기록 읽기 — usage <id>·du·gc 미리보기·sessions (v0.2.58)
 │   │   ├── status.ts          # buildStatusSnapshot() — auth+usage 대시보드
 │   │   ├── config-keys.ts     # configBillingCaveat() — config.toml 모델별 키 → billingCaveat (막지 않음)
 │   │   ├── routing.ts         # routeTask() — LOW/MEDIUM/HIGH 추천
@@ -74,7 +75,7 @@ claude-grok-build-plugin/
 ```json
 {
   "name": "grok",
-  "version": "0.2.57",
+  "version": "0.2.58",
   "description": "Grok Build CLI에 코딩 작업을 위임하는 MCP 브리지 (route · nextAction · worktree · subscription-safe)",
   "author": { "name": "xzawed" },
   "license": "MIT"

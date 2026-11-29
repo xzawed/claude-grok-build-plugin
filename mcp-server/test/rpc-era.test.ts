@@ -82,7 +82,7 @@ function spawnServer(file: string, home: string) {
 const exited = (child: ReturnType<typeof spawn>) => new Promise<void>((r) => { if (child.exitCode !== null) r(); else child.once('exit', () => r()); });
 
 describe('rpc-era.mjs — the 2025 and the 2026-07-28 era over raw lines (MCP 2.0 plan, Task 2.4)', () => {
-  it.each(['legacy', 'modern'] as const)('opens the built bundle in the %s era and lists the nine tools', async (era) => {
+  it.each(['legacy', 'modern'] as const)('opens the built bundle in the %s era and lists the ten tools', async (era) => {
     const home = mkdtempSync(join(tmpdir(), 'rpc-era-'));
     const child = spawnServer(bundlePath, home);
     try {
@@ -91,7 +91,7 @@ describe('rpc-era.mjs — the 2025 and the 2026-07-28 era over raw lines (MCP 2.
       expect(s.protocolVersion).toBe(era === 'modern' ? MODERN_VERSION : LEGACY_VERSION);
       expect(s.serverInfo).toMatchObject({ name: 'grok-build', version });
       const listed = await s.request('tools/list', {});
-      expect((listed.result.tools as { name: string }[]).map((t) => t.name).sort()).toHaveLength(9);
+      expect((listed.result.tools as { name: string }[]).map((t) => t.name).sort()).toHaveLength(10);
       // the revision travels with every 2026 request: a call answers in the same era
       const call = await s.request('tools/call', { name: 'grok_build_route', arguments: { task: 'x' } });
       expect(call.result.isError).toBeFalsy();
@@ -220,11 +220,11 @@ describe('rpc-era.mjs — the 2025 and the 2026-07-28 era over raw lines (MCP 2.
   }, 240_000);
 
   // Task 2.4 Step 4: the audit harness takes the era too (`list` spends no quota).
-  it.each(['legacy', 'modern'] as const)('mcpcall.mjs --era %s lists the nine tools of the built bundle', (era) => {
+  it.each(['legacy', 'modern'] as const)('mcpcall.mjs --era %s lists the ten tools of the built bundle', (era) => {
     const r = spawnSync(process.execPath, [join(repoRoot, '.claude/tools/mcpcall.mjs'), '--era', era, 'list'],
       { encoding: 'utf8', timeout: 60_000, env: { ...process.env, GROK_BUILD_AUTH_MODE: 'subscription' } });
     expect(r.status, r.stderr).toBe(0);
-    expect(JSON.parse(r.stdout)).toHaveLength(9);
+    expect(JSON.parse(r.stdout)).toHaveLength(10);
   }, 60_000);
 
   // ...and really opens that era: in a layout whose bundle is the SDK-v1-like stand-in, the 2026 era is not served.

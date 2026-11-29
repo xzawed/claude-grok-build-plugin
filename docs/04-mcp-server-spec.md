@@ -17,7 +17,7 @@
 
 이 서버가 띄우는 모든 grok에는 env `GROK_BUILD_WORKER=1`이 붙는다(`env.ts`의 `buildGrokEnv`).
 grok은 설치된 Claude Code 플러그인을 자기 것으로 로드하므로, 워커 안에서 **이 서버의 사본**이
-그 env를 물려받아 뜬다. 그 사본은 9개 tool을 목록에 그대로 두되, 인자가 유효한 호출이면 무엇이든
+그 env를 물려받아 뜬다. 그 사본은 10개 tool을 목록에 그대로 두되, 인자가 유효한 호출이면 무엇이든
 `isError: true`와 `{"status":"blocked","reason":"inside_grok_worker","message":…}`로 답하고
 **아무것도 실행하지 않는다**(grok spawn 없음, 이력 행 없음). 인자 검증 실패는 그보다 먼저 검증
 오류로 돌아온다. 거절 문구는 변수 이름을 말하지 않는다 — 읽는 쪽이 워커 모델이기 때문이다.
@@ -73,7 +73,7 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
   정보). SDK v1로 만든 번들은 `server/discover`에 −32601 "Method not found"로 답한다.
 - **Claude Code가 고르는 계열.** 2.1.332는 서버를 한 번 띄우고 `server/discover`(2026-07-28)를 먼저 보낸다 — 이 번들에는 그 계열로
   붙고, SDK v1 번들에는 같은 프로세스에서 `initialize`(2025-11-25)로 돌아간다(2026-11-28, stdio 중계로 첫 교환을 기록해 잼).
-- **두 계열에서 같은 것.** 도구 9개와 입력 스키마, 결과 모양(`isError`·`mode`·`billing`), capabilities(`tools.listChanged: true`),
+- **두 계열에서 같은 것.** 도구 10개와 입력 스키마, 결과 모양(`isError`·`mode`·`billing`), capabilities(`tools.listChanged: true`),
   워커 안의 거절, 요청 한도(위). `test/dual-era-bundle.test.ts`가 배포 번들로 지킨다.
 - **SDK v1 번들과 달라진 것과 같은 것** (두 계열 공통, 2026-11-28 v0.2.55 번들과 대조해 실측 — 다섯 항목 모두 v2 쪽을
   `test/dual-era-bundle.test.ts`(stdin은 `test/stdin-eof.test.ts`)가 지킨다):
@@ -82,7 +82,8 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
     (v1은 `<메시지> at <경로>`), 오류가 여럿이면 쉼표로(v1은 줄바꿈) 잇는다 — `{task: 123, bogus: 1}`이면
     `Input validation error: Invalid arguments for tool grok_build_route: task: Invalid input: expected string, received number, Unrecognized key: "bogus"`.
   - 광고하는 입력 스키마의 `$schema`가 draft-07에서 `https://json-schema.org/draft/2020-12/schema`로 바뀌었고, 도구마다 붙던
-    `execution: {"taskSupport": "forbidden"}`이 없다. 그 밖의 필드는 아홉 도구 모두 같다.
+    `execution: {"taskSupport": "forbidden"}`이 없다. 그 밖의 필드는 두 번들의 아홉 도구 모두 같다(v0.2.55와 v0.2.56을 비교한 것이다 —
+    열째 도구 `grok_build_sessions`는 v0.2.58에서 생겼다).
   - `params` 없는 `tools/call`(2025 계열 — 2026 요청에는 늘 `_meta`가 실린다)은 −32602("Invalid tools/call request: …")다; v1은
     −32603. 그 밖의 모양이 틀린 프레임 — JSON이 아닌 줄, `jsonrpc`가 없는 요청, 문자열이 아닌 `method`, 문자열 `params`, 배치 — 은
     **v1과 같이** 답 없이 버리고, 서버는 다음 요청에 답한다.
@@ -95,7 +96,7 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
 
 ## Tool 목록
 
-구현 SSOT: `mcp-server/src/server.ts` (9 tools). 번들 존재는 `test/tool-surface.test.ts`가 검증.
+구현 SSOT: `mcp-server/src/server.ts` (10 tools). 번들 존재는 `test/tool-surface.test.ts`가 검증.
 
 | # | Tool | 역할 |
 |---|---|---|
@@ -105,8 +106,9 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
 | 3 | `grok_build_verify` | 위임 + 자기검증 프롬프트 (CLI 1.0에 `--check` 없음) |
 | 4 | `grok_build_usage` | 이력 집계 |
 | 4a | `grok_build_status` | 대시보드 (auth+usage, 구독 모드면 `billingCaveat`) |
-| 4b | `grok_build_worktree` | worktree 수명 |
+| 4b | `grok_build_worktree` | worktree 수명 (+ grok 자신의 홈 읽기 둘, v0.2.58) |
 | 4c | `grok_build_route` | 추천 + `nextAction` |
+| 4d | `grok_build_sessions` | grok의 세션 목록·검색 (읽기 전용, v0.2.58) |
 | 5 | `grok_cli` | 서브커맨드 패스스루 |
 
 ### 1. `grok_auth_check`
@@ -548,8 +550,8 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
 
 ### 4. `grok_build_usage`
 
-`~/.grok-build/history.jsonl`(Phase 2 이력)을 집계하는 **읽기전용** 요약. grok 호출·인증
-없음(로컬 로그만 읽음). 과금 투명성(절대 원칙 #1)과 직결.
+`~/.grok-build/history.jsonl`(Phase 2 이력)을 집계하는 **읽기전용** 요약. `session_id`가 없으면 grok 호출·인증
+없음(로컬 로그만 읽음) — 있으면 아래처럼 `grok usage`를 부른다. 과금 투명성(절대 원칙 #1)과 직결.
 
 - **Input:** `{ cwd?, limit? }` (cwd로 프로젝트별 필터, limit=recent 개수 기본 10)
 - **Output:** `UsageSummary` — `total`, `byMode`, `byBilling`(구독 vs 종량제 강조),
@@ -560,6 +562,20 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   파일 없으면 `total: 0` + 온보딩용 insights.
 - 구현: `usage.ts`의 `readHistory` + `summarizeHistory` + `buildUsageInsights`.
   슬래시 커맨드 `/grok:usage`.
+- **`session_id`(v0.2.58 — opt-in, `docs/specs/2026-11-29-read-tools-design.md`).** 세션 UUID를 주면 이력 요약 대신
+  `grok usage -- <id> [turn]`을 돌려 그 세션(`turn`을 주면 그 턴)의 수만 돌려준다.
+  - grok 1.0.92에서 요청 0이었다(쿼터 0, 실측). 위임 이력에는 행을 남기지 않는다(A53).
+  - **Input:** `session_id`(UUID 꼴만 — 아니면 spawn 없이 거절), `turn?`(양의 정수, `session_id`와 함께만), `cwd?`(grok이 실행될
+    절대 폴더 — 상대 `GROK_HOME`이 그 폴더를 따른다). `limit`과 함께 쓰면 거절한다.
+  - **Output:** `{ ok: true, sessionId, updatedAt?, turn?, model?, inputTokens, cachedReadTokens?, cacheCreationTokens?,
+    outputTokens, reasoningTokens?, totalTokens, modelCalls, byModel? }`. `byModel`은 grok의 출력에 `modelUsage`가 없으면 빠지고,
+    읽을 수 없는 `modelUsage`(객체가 아니거나 `null`이거나 항목의 수가 빠진 것)는 빈 값이 아니라 실패다. 그 밖의 `?` 필드는 grok이
+    찍지 않았거나 `null`로 찍었으면 빠지고, 다른 형(수 자리의 글자 등)으로 찍었으면 실패다. 토큰 함정(계약 §2):
+    - `inputTokens`는 `cachedReadTokens`를 포함한다;
+    - `reasoningTokens`는 `outputTokens`의 일부다;
+    - `totalTokens`에 다시 더하지 않는다.
+  - 달러(`costUsdTicks`)와 `turnCount`는 싣지 않는다 — 구독 실행의 비용 숫자는 청구가 아니고, 턴은 모델 호출이 아니다.
+  - **실패:** `{ ok: false, message }`(`isError: true`) — 없는 세션·턴은 grok의 말("Session '…' not found.")을 싣는다.
 
 ### 4a. `grok_build_status`
 
@@ -584,7 +600,7 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
 
 래퍼 관리 worktree 수명 주기. **자동 커밋 없음.** 구현: `worktree.ts`.
 
-- **Input:** `{ action: "list"|"diff"|"apply"|"remove"|"prune", cwd: string, worktree_path?: string, max_age_days?: number, apply?: boolean, force?: boolean }`
+- **Input:** `{ action: "list"|"diff"|"apply"|"remove"|"prune"|"grok_du"|"grok_gc_preview", cwd: string, worktree_path?: string, max_age_days?: number, apply?: boolean, force?: boolean }`
 - **list** — `git worktree list --porcelain` (cwd 절대경로 필수)
 - **diff** — worktree uncommitted 파일 + `diff --stat`
 - **apply** — worktree에서 `git add -A` 후 `diff --cached`(untracked 신규 파일 포함)를
@@ -606,6 +622,25 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
   디렉토리는 경로가 base dir 안임을 다시 확인한 뒤 디렉토리째 지우고(`removedOrphan`),
   소유 레포가 있으면 `git worktree prune`으로 등록을 정리한다. 하나가 실패해도 나머지는
   계속한다(`removed` / `removedOrphan` / `skippedDirty` / `failed`).
+- **grok 자신의 홈 읽기 둘(v0.2.58 — `docs/specs/2026-11-29-read-tools-design.md`).** 래퍼의 worktree가 아니라 grok의
+  홈(`~/.grok`)과 grok 자신의 worktree를 읽는다. `cwd`는 grok이 실행될 폴더다. `apply`·`force`를 함께 주면 spawn 없이 거절한다.
+  - **grok_du** — `grok du --json`. `{ ok: true, schemaVersion?, grokHome?, totalBytes, topLevelDirs?, rootFilesBytes?,
+    worktrees?, registry? }`.
+    - `worktrees`는 grok이 준 그대로다. `worktrees`와 `topLevelDirs`는 grok의 출력에 그 키가 없으면 빠진다.
+    - 읽을 수 없는 모양은 빈 목록이 아니라 실패다 — 배열이 아니거나 `null`인 `worktrees`·`top_level_dirs`, 키가 바뀐 `top_level_dirs`
+      항목. 나머지 `?` 필드는 grok이 찍지 않았거나 `null`로 찍었으면 빠지고, 다른 형으로 찍었으면 실패다.
+    - `--clean`·`--clean-orphaned`·`--yes`는 넘기지 않는다. 1.0.92에서 요청 0.
+  - **grok_gc_preview** — `grok worktree gc --dry-run --max-age <시간>h`.
+    - `max_age_days`(기본 7, 36500일까지)를 시간으로 바꿔 넘긴다(최소 1h — 1.0.92는 단위 없는 수를 거부한다). 상한은 큰 수의 시간이
+      지수 표기(`2.4e+301h`)로 가지 않게 한다.
+    - `{ ok: true, dryRun: true, deadRecords, expiredWorktrees, skippedGuarded, unparsedLines?, unparsedLineCount?, report }`. 보고에
+      "Dry run: no changes made." 줄이 없으면 미리보기로 보이지 않고 실패다. 세 개수도 1.0.92처럼 저마다 한 줄에 하나의 수로 있어야
+      한다 — 빠지거나, 이름이 바뀌거나, 읽을 수 없는 수(`2 (1 in use)`, `1,234`)거나, 두 번 나오면 실패다.
+    - 보고의 그 밖의 줄(잰 적 없는 종류 — 다른 개수, 오류 줄 등)은 `unparsedLines`로 싣는다. 세 개수가 보고의 전부가 아닐 수 있다는
+      표시다. 20줄까지 싣고, 잘랐으면 `unparsedLineCount`가 원래 줄 수를 말한다.
+    - `-f`/`--force`는 넘기지 않는다.
+    - grok이 시작하며 xAI API에 GET을 보낸다 — 설정 둘과 번들 둘. 세션이 있으면 인증되고, 401이면 셋에서 멈춘다. 로그아웃이면 하나도
+      보내지 않았다(1.0.92 실측 — 모델 호출은 아니다).
 - 슬래시: `/grok:worktree`
 
 ### 4c. `grok_build_route`
@@ -619,6 +654,39 @@ Claude vs Grok 추천만. **spawn 없음 · 파일 편집 없음 · 과금 영�
   — `risk`, `worker`, `reasons`, `suggestedTool?`, `suggestedFlags?`, `safetyNotes`
 - HIGH 신호(security/architecture/…)는 LOW보다 항상 우선 → `worker: "claude"`
 - 슬래시: `/grok:route` · 위임 후 검수: `/grok:review`
+
+### 4d. `grok_build_sessions`
+
+grok 자신의 세션 기록을 읽는다 — 목록과 검색. **읽기 전용, 삭제 없음**(삭제는 `grok_cli`의 `sessions delete`로 남는다 — 그
+확인 규칙과 함께). v0.2.58, 2026-11-29 오너가 정한 새 도구(`docs/specs/2026-11-29-read-tools-design.md`). 구현: `read-tools.ts`.
+
+- **Input:** `{ action: "list"|"search", query?: string, limit?: number, all?: boolean, cwd?: string }`.
+  - `query`는 search에만 쓰고, search에는 필수다. 비지 않은 한 줄, 200자까지. `--` 뒤에 넘기므로 `-`로 시작해도 검색어다.
+  - `limit`은 1–100, 기본 20(grok과 같다).
+  - `all`은 list에만 쓴다(모든 폴더). search는 grok이 그 폴더의 세션만 찾는다.
+  - `cwd`는 grok이 실행되고 목록·검색이 좁혀지는 절대 폴더다. 없으면 서버의 작업 폴더다.
+- **실행:** list는 `grok sessions list -n <limit> [--all]`, search는 `grok sessions search -n <limit> -- <query>`.
+- **Output:** `{ ok: true, action, scope: "folder"|"all", cwd, count, sessions: [{ id, lines }], warnings, otherStderr?,
+  otherStderrCount?, total?, unparsedLines?, unparsedLineCount? }`.
+  - `cwd`는 grok이 실제로 돈 폴더다 — 목록이 그 폴더의 것이다.
+  - `lines`는 id로 시작하는 줄과 바로 이어지는 들여 쓴 줄이고, grok이 찍은 그대로다(색 코드는 뗀다). 열·날짜는 풀지 않는다 — 표
+    모양은 grok이 바꿀 수 있고, 안정적인 것은 id 줄이다.
+  - `warnings`는 stderr의 `warning:` 줄이다(클라우드 조회 실패, 거절된 세션의 "token is invalid or expired" 등). 그래도 로컬 세션은
+    돌아온다. stderr의 다른 줄은 `otherStderr`로 싣는다 — 말이 바뀐 경고도 사라지지 않는다.
+  - `total`은 search의 "Total: N"이다(1.0.92가 찍은 철자 그대로 — 콜론 뒤 빈칸 하나, 앞에 0을 덧붙이지 않은 수). 보여 준 수인지 모든
+    일치인지는 재지 않았다. list는 `total`을 싣지 않는다.
+  - `unparsedLines`는 잰 적 없는 종류의 줄이다. 버리지 않고 싣는다. 표의 줄로 보는 것은 잰 머리글(열 이름이 같은 줄)과 "(no label)"
+    뿐이다 — 다른 괄호 줄이나 행 옆의 "No sessions found."도 여기로 간다.
+  - `unparsedLines`·`otherStderr`는 20줄까지 싣고, 잘랐으면 `unparsedLineCount`·`otherStderrCount`가 원래 줄 수를 말한다.
+  - 읽은 항목이 없을 때 빈 목록으로 받는 것은 그 action의 잰 빈 출력뿐이다 — list는 "No sessions found.", search는 "Total: 0". 그 밖은
+    실패다 — 읽지 못한 표를 "세션 없음"으로 말하지 않는다. 빈 stdout, 행 없는 머리글·그룹 라벨, 다른 action의 빈 출력도 실패다.
+    빈 목록 옆에 잰 적 없는 stderr 줄(오류 등)이 있어도 실패다.
+- **네트워크:** 부를 때마다 클라우드 세션을 묻는 GET 하나(`/v1/sessions/search?limit=100`)를 xAI API에 보낸다. search는 그 요청에
+  검색어를 싣는다(`&query=…`). 세션이 있으면 인증 헤더가 붙고, 로그아웃이면 붙지 않는다. 401이든 로그아웃이든 브라우저 로그인은
+  시작하지 않았다(1.0.92 실측 — 모델 호출은 아니다). 위임 이력에는 행을 남기지 않는다.
+- **실패:** `{ ok: false, message, outputTail?, stderrTail? }`(`isError: true`). 입력이 action에 맞지 않으면 spawn 없이 거절한다.
+  grok의 출력을 읽지 못한 실패도 grok의 stderr 끝을 싣는다 — 그곳의 경고가 까닭일 수 있다.
+- id는 `grok_build_delegate`의 `resume`과 `grok_build_usage`의 `session_id`에 쓴다. 슬래시: `/grok:sessions`.
 
 ### 5. `grok_cli`
 

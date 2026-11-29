@@ -44,14 +44,28 @@ export const DEVICE_AUTH_SIGNALS = [
 //
 // Non-timeout auth text (parse fail, type:error JSON, non-EndTurn). Broad 401/403 still
 // excluded — this matches the credential phrase, not the status code.
+// A85: the last one is also read alone (saysCredentialRefused) — the only one of these that a refused config.toml model key
+// and a rejected session both produce; the others say the session is missing.
+const CREDENTIAL_REFUSED_SIGNAL = /invalid or expired credentials/i;
 export const AUTH_ERROR_SIGNALS = [
   /not signed in/i,
   /not authenticated/i,
   /grok login --device-code/i,
   /grok login/i,
   /set the xai_api_key/i,
-  /invalid or expired credentials/i,
+  CREDENTIAL_REFUSED_SIGNAL,
 ];
+
+/**
+ * A85: whether grok's auth evidence is "invalid or expired credentials" — a credential grok sent was refused. A refused
+ * config.toml model key ends that way (MEASURED 2026-11-29 in the owner's real session, grok 1.0.92: a fake key on the run's
+ * model, the session fine — contract §7 D), and so does a rejected session (1.0.13–1.0.44, contract §7 C/D). The other auth
+ * signals say the session is missing, and a sign-in grok began (A68) or a device-code wait until the cap is grok asking for
+ * a login itself: there "the key may be the one refused" would point the wrong way (the pre-merge review).
+ */
+export function saysCredentialRefused(...chunks: string[]): boolean {
+  return CREDENTIAL_REFUSED_SIGNAL.test(chunks.filter(Boolean).join('\n'));
+}
 
 // A33 — MEASURED 2026-09-23 (Linux/Docker, grok 1.0.41), the Linux half of docs/10 B4.
 //
@@ -370,30 +384,20 @@ export const PAYMENT_CAVEAT_NOTE = '다만 이 응답의 billingCaveat대로 gro
   + '이 실행이 그 모델로 돌았을 때는 위의 "구독" 판단이 맞지 않을 수 있습니다 — 이 402는 그 키의 계정에서 왔을 수 있습니다.';
 
 /**
- * Added to an auth_error by the server (runAndRecord) when the same response carries billingCaveat, as the 402 note is.
- * A85 (docs/10 B7 — MEASURED 2026-11-29 in the owner's real session: grok 1.0.92, a container-only login, a relay in front
- * of xAI's API): with a fake key on the run's model in config.toml, the turn carrying that key got 401 ("Invalid or expired
- * credentials … upstream=PermissionDenied"), while the title request of the same run went out on the session and got 200 —
- * the session was fine, and "grok login" alone sent the user the wrong way. grok's own text said "Your session is still
- * signed in … no need to run /login", with "Auth: Oidc" in its diagnostics although the refused request carried the key.
- * The note claims "may" only: the wrapper does not see which credential grok sent.
+ * Added by the server (runAndRecord) to an auth_error marked credentialRefused when the same response carries
+ * billingCaveat, as the 402 note is. A85 (docs/10 B7 — MEASURED 2026-11-29 in the owner's real session: grok 1.0.92, a
+ * container-only login, a relay in front of xAI's API): with a fake key on the run's model in config.toml, the turn
+ * carrying that key got 401 ("Invalid or expired credentials … upstream=PermissionDenied"), while the title request of the
+ * same run went out on the session and got 200 — the session was fine, and "grok login" alone sent the user the wrong way.
+ * grok's own text said "Your session is still signed in … no need to run /login", with "Auth: Oidc" in its diagnostics
+ * although the refused request carried the key.
+ * The note claims "may" only: the wrapper does not see which credential grok sent. It speaks for a run on that model, as
+ * the 402 note does: a key on a model the run did not use ended no run in auth_error (B10 — the title request it rode on was
+ * refused, and the run completed). An inherited key is the provider table's, not the model's (the pre-merge review).
  */
 export const AUTH_CAVEAT_NOTE = '다만 이 응답의 billingCaveat대로 grok 설정이 어떤 모델에 자체 키를 주거나 그 설정을 확인하지 못했다면, '
-  + '거부된 자격증명은 구독 세션이 아니라 그 키일 수 있습니다 — grok은 그 키를 세션보다 먼저 씁니다. '
-  + '`grok login` 전에 그 모델 절의 api_key·env_key가 맞는지 먼저 확인하세요.';
-
-/**
- * Whether an auth_error is one where grok itself asked for a login: a browser sign-in it began (A68), or a device-code
- * login it waited on until the cap. There the session is what grok found refused, so AUTH_CAVEAT_NOTE's "the key, not the
- * session" would point the wrong way, and the server leaves it off. The refused model key of the A85 measurement began no
- * sign-in: exit 1, a 401 envelope, "Your session is still signed in … no need to run /login".
- * Read from the guidance this file writes: classifySpawnResult opens every auth_error with one, and every later note is
- * appended after it (joinMessage).
- */
-export function grokAskedForLogin(mode: AuthMode, message: string | undefined): boolean {
-  const m = message ?? '';
-  return m.startsWith(signInStartedMessage(mode)) || m.startsWith(authNeededMessage(mode, { timedOutDeviceFlow: true }));
-}
+  + '이 실행이 그 모델로 돌았을 때는 거부된 자격증명이 구독 세션이 아니라 그 키일 수 있습니다 — grok은 그 키를 세션보다 먼저 씁니다. '
+  + '`grok login` 전에 그 키(그 모델 절의 api_key·env_key, 물려받은 키면 [model_providers."…"]의 키)가 맞는지 먼저 확인하세요.';
 
 export interface SpawnResult {
   code: number | null;
@@ -1414,6 +1418,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
       return handle({
         status: 'auth_error', mode, billing, message: authNeededMessage(mode),
         rawStderrTail: tail, filesChanged, worktreePath,
+        ...(saysCredentialRefused(r.stderr, r.stdout) ? { credentialRefused: true as const } : {}),
       });
     }
     // docs/09 §4 J: xAI refused the turn for payment (paymentRequiredReason). After auth, because a rejected credential is
@@ -1470,6 +1475,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
       message: authNeededMessage(mode),
       rawStderrTail: (r.stderr || '').slice(-500) || undefined,
       filesChanged, worktreePath,
+      ...(saysCredentialRefused(r.stderr, r.stdout, parsed.text) ? { credentialRefused: true as const } : {}),
     });
   }
 
@@ -1545,6 +1551,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
         message: authNeededMessage(mode),
         rawStderrTail: r.stderr.slice(-500) || undefined,
         filesChanged, worktreePath,
+        ...(saysCredentialRefused(r.stderr) ? { credentialRefused: true as const } : {}),
       });
     }
     // docs/09 §4 J: a 402 grok reported on stderr (paymentRequiredReason) — stderr only, as the auth check above, never the

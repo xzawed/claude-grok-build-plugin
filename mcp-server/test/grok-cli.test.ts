@@ -1052,11 +1052,11 @@ describe('A2 — a passthrough that carries a prompt is a delegation', () => {
     expect(r.filesChanged).toBeUndefined();
   });
 
-  // A84 (docs/10 — found by the v0.2.58 pre-merge re-check, opened by the owner 2026-11-29). MEASURED that day through the
-  // shipped v0.2.58 bundle (synthetic session, 404 loopback): after `--` every token is text — a search query here — yet one
-  // that reads like a prompt flag made the run a prompt run. `sessions search -- "-p x"` came back promptRun: true, ran
-  // git twice, and grok_cli wrote a completed delegation row for a search. The parse places `--` as grok does: a value
-  // flag's value is not a separator.
+  // A84 (docs/releases/v0.2.59.md — found by the v0.2.58 pre-merge re-check, opened by the owner 2026-11-29). MEASURED that
+  // day through the shipped v0.2.58 bundle (synthetic session, 404 loopback): after `--` every token is text — a search
+  // query here — yet one that reads like a prompt flag made the run a prompt run. `sessions search -- "-p x"` came back
+  // promptRun: true, ran git twice, and grok_cli wrote a completed delegation row for a search. `--` is placed by the
+  // parse every rule in grok-cli.ts reads.
   it.each([
     [['sessions', 'search', '--', '-p x']],
     [['sessions', 'search', '--', '-p', 'x']],
@@ -1078,7 +1078,10 @@ describe('A2 — a passthrough that carries a prompt is a delegation', () => {
     expect(promptGrokSends(args)).toBeUndefined();
   });
 
-  it('a prompt flag before `--` is still a prompt run (A80), and a value flag that takes `--` leaves no separator (A84)', async () => {
+  // The last case: the parse lets `--model` take the `--`, so it places no separator and the `-p` after it still counts.
+  // grok refuses that run at clap ("a value is required for '--model <MODEL>'", exit 2, no request — contract §16), so this
+  // pins how a run grok refuses is recorded (as a prompt run, like the others grok refuses), not what grok does with it.
+  it('a prompt flag before `--` is still a prompt run (A80), and so is one behind a `--` the parse gives a value flag (A84)', async () => {
     for (const args of [['-p', '--', 'Say ok.'], ['--single', 'Say', '--', 'ok.'], ['--model', '--', '-p', 'x']]) {
       const r = await runGrokCli('subscription', args, {
         spawn: async () => ({ stdout: 'ok', stderr: '', code: 0 }),
@@ -1090,8 +1093,9 @@ describe('A2 — a passthrough that carries a prompt is a delegation', () => {
   });
 
   // The hook's gate stays wider than the recorder on purpose (prompt-flags.ts: "over-gating costs a signed-in user
-  // nothing"): that leaf module holds no flag table, so it cannot tell a separator from a value flag's `--`, and a turn
-  // it let through ungated would spend quota with no check. A84 changes what is recorded, not what is gated.
+  // nothing"), and does not place `--` at all. grok refused a run with a bare `--` right after a value flag for the flags
+  // measured (`--model`/`-m`, `--cwd` — contract §16), but the gate does not lean on a snapshot of a CLI that updates itself:
+  // a turn it let through ungated would spend quota with no check. A84 changes what is recorded, not what is gated.
   it('the auth gate still counts a prompt flag after `--` (A84 leaves the gate as it was)', () => {
     expect(mayRunTurn(['sessions', 'search', '--', '-p', 'x'])).toBe(true);
     expect(mayRunTurn(['--model', '--', '-p', 'x'])).toBe(true);

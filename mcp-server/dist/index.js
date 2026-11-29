@@ -23770,14 +23770,18 @@ var DEVICE_AUTH_SIGNALS = [
   /accounts\.x\.ai\/oauth2\/device/i,
   /waiting for authorization/i
 ];
+var CREDENTIAL_REFUSED_SIGNAL = /invalid or expired credentials/i;
 var AUTH_ERROR_SIGNALS = [
   /not signed in/i,
   /not authenticated/i,
   /grok login --device-code/i,
   /grok login/i,
   /set the xai_api_key/i,
-  /invalid or expired credentials/i
+  CREDENTIAL_REFUSED_SIGNAL
 ];
+function saysCredentialRefused(...chunks) {
+  return CREDENTIAL_REFUSED_SIGNAL.test(chunks.filter(Boolean).join("\n"));
+}
 var SANDBOX_ERROR_SIGNALS = [
   /sandbox could not enforce/i,
   /sandbox profile resolve failed/i,
@@ -23907,11 +23911,7 @@ function paymentRequiredMessage(mode, reason) {
   return `\uC694\uCCAD\uC744 \uBC1B\uC740 \uBAA8\uB378 API\uAC00 HTTP 402(Payment Required)\uB85C \uAC70\uC808\uD588\uC2B5\uB2C8\uB2E4${words}. \uADF8\uB300\uB85C \uB2E4\uC2DC \uC2DC\uB3C4\uD574\uB3C4 \uAC19\uC744 \uAC00\uB2A5\uC131\uC774 \uD07D\uB2C8\uB2E4 \u2014 \uC774 \uC694\uCCAD\uC774 \uC4F4 \uC790\uACA9\uC99D\uBA85(\uAD6C\uB3C5 \uC138\uC158\uC774\uB098 API \uD0A4)\uC758 \uC0AC\uC6A9\uB7C9\xB7\uACB0\uC81C \uC0C1\uD0DC\uB97C \uD655\uC778\uD558\uC138\uC694.`;
 }
 var PAYMENT_CAVEAT_NOTE = '\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uC774 \uC2E4\uD589\uC774 \uADF8 \uBAA8\uB378\uB85C \uB3CC\uC558\uC744 \uB54C\uB294 \uC704\uC758 "\uAD6C\uB3C5" \uD310\uB2E8\uC774 \uB9DE\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC774 402\uB294 \uADF8 \uD0A4\uC758 \uACC4\uC815\uC5D0\uC11C \uC654\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.';
-var AUTH_CAVEAT_NOTE = "\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uAC70\uBD80\uB41C \uC790\uACA9\uC99D\uBA85\uC740 \uAD6C\uB3C5 \uC138\uC158\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uC77C \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 grok\uC740 \uADF8 \uD0A4\uB97C \uC138\uC158\uBCF4\uB2E4 \uBA3C\uC800 \uC501\uB2C8\uB2E4. `grok login` \uC804\uC5D0 \uADF8 \uBAA8\uB378 \uC808\uC758 api_key\xB7env_key\uAC00 \uB9DE\uB294\uC9C0 \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694.";
-function grokAskedForLogin(mode, message) {
-  const m = message ?? "";
-  return m.startsWith(signInStartedMessage(mode)) || m.startsWith(authNeededMessage(mode, { timedOutDeviceFlow: true }));
-}
+var AUTH_CAVEAT_NOTE = '\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uC774 \uC2E4\uD589\uC774 \uADF8 \uBAA8\uB378\uB85C \uB3CC\uC558\uC744 \uB54C\uB294 \uAC70\uBD80\uB41C \uC790\uACA9\uC99D\uBA85\uC774 \uAD6C\uB3C5 \uC138\uC158\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uC77C \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 grok\uC740 \uADF8 \uD0A4\uB97C \uC138\uC158\uBCF4\uB2E4 \uBA3C\uC800 \uC501\uB2C8\uB2E4. `grok login` \uC804\uC5D0 \uADF8 \uD0A4(\uADF8 \uBAA8\uB378 \uC808\uC758 api_key\xB7env_key, \uBB3C\uB824\uBC1B\uC740 \uD0A4\uBA74 [model_providers."\u2026"]\uC758 \uD0A4)\uAC00 \uB9DE\uB294\uC9C0 \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694.';
 var DOT_CWD_MAX_BYTES = 8192;
 function readLongNameCwdFile(path) {
   try {
@@ -24432,7 +24432,8 @@ function classifySpawnResult(r, input, ctx) {
         message: authNeededMessage(mode),
         rawStderrTail: tail,
         filesChanged,
-        worktreePath
+        worktreePath,
+        ...saysCredentialRefused(r.stderr, r.stdout) ? { credentialRefused: true } : {}
       });
     }
     const payment = paymentRequiredReason(r.stderr);
@@ -24491,7 +24492,8 @@ function classifySpawnResult(r, input, ctx) {
       message: authNeededMessage(mode),
       rawStderrTail: (r.stderr || "").slice(-500) || void 0,
       filesChanged,
-      worktreePath
+      worktreePath,
+      ...saysCredentialRefused(r.stderr, r.stdout, parsed.text) ? { credentialRefused: true } : {}
     });
   }
   if (parsed.isError) {
@@ -24564,7 +24566,8 @@ function classifySpawnResult(r, input, ctx) {
         message: authNeededMessage(mode),
         rawStderrTail: r.stderr.slice(-500) || void 0,
         filesChanged,
-        worktreePath
+        worktreePath,
+        ...saysCredentialRefused(r.stderr) ? { credentialRefused: true } : {}
       });
     }
     const payment = paymentRequiredReason(r.stderr);
@@ -27080,10 +27083,10 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     }
     const caveat = caveatFor(mode, base);
     const t0 = deps.now();
-    const result = await deps.runDelegate(mode, input);
+    const { credentialRefused, ...result } = await deps.runDelegate(mode, input);
     deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
     const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
-    const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.status === "auth_error" && !grokAskedForLogin(result.mode, result.message) ? AUTH_CAVEAT_NOTE : void 0;
+    const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.status === "auth_error" && credentialRefused === true ? AUTH_CAVEAT_NOTE : void 0;
     const shown = note ? { ...annotated, message: result.message ? `${result.message} ${note}` : note } : annotated;
     return json(shown, result.status !== "completed");
   };

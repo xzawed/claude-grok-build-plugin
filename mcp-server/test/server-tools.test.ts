@@ -1268,19 +1268,33 @@ describe('402 × billingCaveat — a refused run on a config that gives a model 
 // relay in front of xAI's API). With a fake key on the run's model in config.toml, the turn carrying that key got 401
 // while the title request of the same run went out on the session and got 200: the session was fine. The run still ended
 // auth_error with "grok login" — the wrong prescription. With a caveat beside it, the note says the rejected credential
-// may be that key, like the 402 note above.
+// may be that key, like the 402 note above — where grok's evidence was "invalid or expired credentials", which the
+// delegate marks credentialRefused (the pre-merge review: the other auth signals say the session is missing).
 describe('auth_error × billingCaveat — a rejected run on a config that gives a model its own key says the key may be the one refused', () => {
   const caveat = { reason: 'config_model_keys', configPath: '/fake/.grok/config.toml', models: [{ model: 'grok-4.7', via: 'api_key' }], message: '<stub caveat message>' };
-  const rejected = { status: 'auth_error', mode: 'subscription', billing: 'subscription', message: '<auth guidance>' };
+  const rejected = { status: 'auth_error', mode: 'subscription', billing: 'subscription', message: '<auth guidance>', credentialRefused: true };
 
   for (const tool of ['grok_build_delegate', 'grok_build_plan', 'grok_build_verify']) {
-    it(`${tool}: the note follows the guidance, beside the caveat`, async () => {
+    it(`${tool}: the note follows the guidance, beside the caveat, and the marker stays out of the response`, async () => {
       const client = await connect({ runDelegate: async () => rejected, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
       const res = await call(client, tool, { prompt: 'p', cwd: '/tmp/x' });
       expect(res.isError).toBe(true);
       expect(payload(res)).toMatchObject({ status: 'auth_error', billingCaveat: caveat, message: `<auth guidance> ${AUTH_CAVEAT_NOTE}` });
+      expect(payload(res)).not.toHaveProperty('credentialRefused');
     });
   }
+
+  it('the history row gets the run without the marker', async () => {
+    const recorded: unknown[] = [];
+    const client = await connect({
+      runDelegate: async () => rejected, billingCaveat: () => caveat,
+      recordDelegation: (_input: unknown, result: unknown) => { recorded.push(result); },
+    } as unknown as Partial<ServerDeps>);
+    await call(client, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' });
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ status: 'auth_error', message: '<auth guidance>' });
+    expect(recorded[0]).not.toHaveProperty('credentialRefused');
+  });
 
   it('a caveat that could not check the config adds it too, as the 402 note does', async () => {
     const unreadable = { reason: 'config_unreadable', configPath: '/fake/.grok/config.toml', message: '<stub>' };
@@ -1302,24 +1316,26 @@ describe('auth_error × billingCaveat — a rejected run on a config that gives 
     expect(payload(await call(other, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<stub failure message>');
   });
 
-  // There grok itself asked for a login — a browser sign-in it began (A68), or a device-code login it waited on until the
-  // cap — so the session is what it refused, and "the key may be the one refused, not the session" would point the wrong
-  // way. Read on the guidance delegate.ts really writes, with a later note appended (joinMessage) too.
-  it('a sign-in grok began, or a device-code login it waited on, gets no note: grok asked for the login itself', async () => {
-    const asked = [signInStartedMessage('subscription'), authNeededMessage('subscription', { timedOutDeviceFlow: true })];
-    for (const message of [...asked, ...asked.map((m) => `${m} <a later note>`)]) {
-      const client = await connect({ runDelegate: async () => ({ ...rejected, message }), billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+  // An auth_error without the marker: grok's evidence said the session is missing ("Not signed in", "grok login", a
+  // device-code prompt), or grok asked for a login itself (a sign-in it began — A68 — or a device-code wait until the cap).
+  // There "the key may be the one refused, not the session" would point the wrong way, whatever the message says.
+  it('an auth_error whose evidence was not "invalid or expired credentials" gets no note', async () => {
+    const messages = [authNeededMessage('subscription'), signInStartedMessage('subscription'), authNeededMessage('subscription', { timedOutDeviceFlow: true })];
+    for (const message of messages) {
+      const client = await connect({ runDelegate: async () => ({ ...rejected, message, credentialRefused: undefined }), billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
       expect(payload(await call(client, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe(message);
     }
-    const refused = authNeededMessage('subscription');
-    const client = await connect({ runDelegate: async () => ({ ...rejected, message: refused }), billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
-    expect(payload(await call(client, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe(`${refused} ${AUTH_CAVEAT_NOTE}`);
   });
 
-  it('the note names the model key as a possible cause before `grok login`, and claims no more', () => {
+  it('the note names the key as a possible cause before `grok login`, for a run on that model, and claims no more', () => {
     expect(AUTH_CAVEAT_NOTE).toMatch(/billingCaveat/);
     expect(AUTH_CAVEAT_NOTE).toMatch(/api_key·env_key/);
+    // An inherited key lives in the provider's table, not the model's (the pre-merge review).
+    expect(AUTH_CAVEAT_NOTE).toMatch(/model_providers/);
     expect(AUTH_CAVEAT_NOTE).toMatch(/`grok login`/);
+    // A key on a model the run did not use ends no run in auth_error (B10: a refused side request did not), so the note
+    // speaks for a run on that model, as the 402 note does.
+    expect(AUTH_CAVEAT_NOTE).toMatch(/이 실행이 그 모델로 돌았을 때는/);
     // "may": the wrapper does not see which credential grok sent.
     expect(AUTH_CAVEAT_NOTE).toMatch(/수 있습니다/);
   });

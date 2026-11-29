@@ -17,7 +17,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { checkAuth, defaultAuthDeps } from './auth.js';
-import { runDelegate, defaultSpawn, MAX_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE, grokAskedForLogin } from './delegate.js';
+import { runDelegate, defaultSpawn, MAX_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE } from './delegate.js';
 import { runGrokCli, promptGrokSends } from './grok-cli.js';
 import { recordDelegation } from './history.js';
 import { readHistory, summarizeHistory } from './usage.js';
@@ -271,7 +271,8 @@ export function buildServer(
     // Read before the spawn: the config that matters is the one grok starts with.
     const caveat = caveatFor(mode, base);
     const t0 = deps.now();
-    const result = await deps.runDelegate(mode, input);
+    // credentialRefused is the delegate's word to this function alone (A85): it goes into neither the record nor the response.
+    const { credentialRefused, ...result } = await deps.runDelegate(mode, input);
     // History gets the run as it was; the caveat describes configuration, not the run.
     deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
     const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
@@ -279,11 +280,12 @@ export function buildServer(
     // have come from a config.toml model key's account (the pre-merge review's MAJOR — PAYMENT_CAVEAT_NOTE).
     // Appended to the message as it came; nothing of it is trimmed (the third Grok falsification found the first version did).
     // A85 (docs/10 B7, measured in the owner's real session): an auth_error beside such a caveat may be that key refused
-    // while the session is fine, so "grok login" alone is not the answer — the same shape as the 402 note. Not where grok
-    // itself asked for a login (grokAskedForLogin): there the session is what it found refused.
+    // while the session is fine, so "grok login" alone is not the answer — the same shape as the 402 note. Only where grok's
+    // evidence was "invalid or expired credentials" (credentialRefused): the other auth signals say the session is missing,
+    // or grok asked for a login itself, and there the note would point the wrong way (the pre-merge review).
     const note = !caveat ? undefined
       : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE
-        : result.status === 'auth_error' && !grokAskedForLogin(result.mode, result.message) ? AUTH_CAVEAT_NOTE : undefined;
+        : result.status === 'auth_error' && credentialRefused === true ? AUTH_CAVEAT_NOTE : undefined;
     const shown = note ? { ...annotated, message: result.message ? `${result.message} ${note}` : note } : annotated;
     return json(shown, result.status !== 'completed');
   };

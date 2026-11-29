@@ -66,7 +66,8 @@ Parse the user's raw Grok arguments into a string array and call `grok_cli` with
   `-p`, `--single` (or its hidden alias `--print`), `--prompt-file` or `--prompt-json`, the run is gated by the pre-delegate auth
   hook and recorded to delegation history with `via: "grok_cli"` — it shows up in `/grok:usage`
   and `/grok:status` beside ordinary delegations, and the result carries `promptRun` and
-  `filesChanged`. Subcommands without a prompt (`sessions`, `models`, `inspect`, `--version`) are
+  `filesChanged`. After `--` such a flag is only text (`sessions search -- "-p x"` searches for
+  "-p x"): that run is not recorded and carries no `promptRun`, though the hook still gates it. Subcommands without a prompt (`sessions`, `models`, `inspect`, `--version`) are
   neither gated nor recorded: they spend no turn, and blocking them would break the commands you
   run to work out why you are signed out. Some of them still delete (`sessions delete`,
   `memory clear`, `worktree rm`) — the scope bullet above applies.

@@ -287,6 +287,10 @@ interface GrokParse {
 // grok's own reading of its arguments, as far as the tables above describe it: `--x=y` and `-xy`
 // carry their value, value flags take the next token whatever it is, optional-value flags take the
 // next token unless it is an option, switches may cluster (`-cv`), and `--` ends the options.
+// One known gap (contract §16, "1.0.92 재측정"): grok 1.0.92's value flags take no token that starts with "-", a bare
+// `--` included — clap refuses the run instead ("a value is required …"; for a bare `--` after --model/-m or --cwd, exit 2
+// and no request) — while this parse lets the flag take it. The rules here then judge a run grok will refuse, so the gap
+// decides only how that run is refused or recorded.
 function parseGrokArgs(args: string[]): GrokParse {
   const out: GrokParse = { positionals: [], positionalAt: [], unknownFlags: [], consumed: [], printsAndExits: false };
   // Only what happens before the first positional decides which token that is. An optional-value
@@ -388,9 +392,12 @@ function promptFlagBeforeSeparator(args: string[], parse: GrokParse): boolean {
 function promptRunOf(args: string[], parse: GrokParse = parseGrokArgs(args)): ReturnType<typeof extractPromptRun> {
   const run = extractPromptRun(args);
   // A84 (MEASURED 2026-11-29 through the shipped v0.2.58 bundle): after `--` a token is text, whatever it reads like —
-  // `sessions search -- "-p x"` searched, yet was taken for a prompt run (git twice, a history row for a search). The
-  // parse places `--` as grok does — a value flag's value is no separator — which the leaf reader, holding no flag table,
-  // cannot. extractPromptRun returns the first prompt flag, so one found after `--` means there is none before it.
+  // `sessions search -- "-p x"` searched, yet was taken for a prompt run (git twice, a history row for a search). `--` is
+  // placed by the parse every rule in this file reads, which the leaf reader, holding no flag table, cannot do. Where a
+  // value flag stands right before `--`, that parse lets the flag take it; grok refuses such a run at clap instead ("a
+  // value is required …", exit 2, no request — contract §16, re-measured on 1.0.92 in the pre-merge review), so that
+  // reading decides only how a run grok refuses is recorded. extractPromptRun returns the first prompt flag it can name, so
+  // one found after `--` means there is none it can name before it.
   if (run !== undefined) return parse.separator !== undefined && run.at > parse.separator.at ? undefined : run;
   const at = trailingPromptFlag(args);
   if (at === undefined || parse.separator !== undefined || parse.unknownFlags.length > 0) return undefined;

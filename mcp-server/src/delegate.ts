@@ -1207,7 +1207,6 @@ export function renderVerifyReport(r: VerifyReport): string {
   return lines.join('\n');
 }
 
-/** What a completed verify run adds from the envelope: the checklist as fields, or why it could not be read. */
 /**
  * grok's structuredOutputError can quote the model's answer, and its length was never measured (the pre-merge review): the
  * field keeps at most VERIFY_ERROR_MAX_CHARS of it and the message, which a caller shows to the user, a shorter part.
@@ -1222,6 +1221,7 @@ export function capText(s: string, max: number): string {
   return `${cut}…`;
 }
 
+/** What a completed verify run adds from the envelope: the checklist as fields, or why it could not be read. */
 function verificationOf(parsed: GrokResult): Pick<DelegateResult, 'verification' | 'verificationError'> {
   if (parsed.structuredOutputError !== undefined) return { verificationError: capText(parsed.structuredOutputError, VERIFY_ERROR_MAX_CHARS) };
   if (parsed.structuredOutput === undefined) {

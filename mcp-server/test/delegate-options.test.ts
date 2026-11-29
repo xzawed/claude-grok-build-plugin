@@ -313,7 +313,7 @@ describe('A59 on a fork: the fork folder is read as a resume of the original, fr
   };
   const ENC = 'C%3A%5Cproj';
   const ORIGINAL = '11111111-1111-4111-8111-111111111111';
-  type Turn = { file: boolean; note: 'file' | 'not_saved' | 'whole' };
+  type Turn = { file: boolean; note: 'file' | 'not_saved' | 'whole' | 'none' };
   // A turn grok kept whole: the prompt as it was, no omission and no offload note.
   const wholeLine = (index: number, p: string) => `${JSON.stringify({
     type: 'user', content: [{ type: 'text', text: `<user_query>\n${kept(p)}\n</user_query>` }], prompt_index: index,
@@ -344,6 +344,8 @@ describe('A59 on a fork: the fork folder is read as a resume of the original, fr
         copyFileSync(join(o, 'chat_history.jsonl'), join(forkFolder, 'chat_history.jsonl'));
         appendFileSync(join(forkFolder, 'chat_history.jsonl'), forkReminder);
         if (opts.turn.file) saveFile(forkFolder, 1, opts.prompt);
+        // 'none': the run was stopped (the cap) before grok recorded this run's turn — the fork folder holds the copy only.
+        if (opts.turn.note === 'none') return { code: null, stdout: '', stderr: '', timedOut: true };
         appendFileSync(join(forkFolder, 'chat_history.jsonl'), opts.turn.note === 'whole' ? wholeLine(1, opts.prompt) : userLine(1, opts.prompt,
           opts.turn.note === 'file' ? offloadedNote(join(forkFolder, 'prompts', 'prompt_1.txt')) : NOT_SAVED));
         return { code: 0, stdout: JSON.stringify({ text: 'done', stopReason: 'end_turn', sessionId: sid }), stderr: '', timedOut: false };
@@ -384,10 +386,18 @@ describe('A59 on a fork: the fork folder is read as a resume of the original, fr
     expect(result.message).toMatch(/잘랐/);
   });
 
-  it('the original session\'s folder is never searched for this run\'s file', async () => {
-    // This run's turn was kept whole, so the fork's folder gives no cut; the original's cut turn 0 of the same prompt, saved as
-    // prompt_0.txt, is an earlier run's and must not be reported as this run's.
+  it('a fork whose turn was kept whole reports no cut', async () => {
     const { result } = await forkRun({ original: { prompt: P, turn: { file: true, note: 'file' } }, prompt: P, turn: { file: false, note: 'whole' } });
+    expect(result.message ?? '').not.toContain('prompt_0.txt');
+    expect(result.message ?? '').not.toMatch(/잘랐|따로 저장했습니다/);
+  });
+
+  it('the original session\'s folder is never searched for this run\'s file', async () => {
+    // The fork was stopped before grok recorded this run's turn, so its folder holds only the copied history and gives no
+    // answer. The original's cut turn 0 of the same prompt, saved as prompt_0.txt, is an earlier run's: searching the
+    // original named that file and said grok cut this run's prompt (the re-check review's NIT A).
+    const { result } = await forkRun({ original: { prompt: P, turn: { file: true, note: 'file' } }, prompt: P, turn: { file: false, note: 'none' } });
+    expect(result.status).toBe('timeout');
     expect(result.message ?? '').not.toContain('prompt_0.txt');
     expect(result.message ?? '').not.toMatch(/잘랐|따로 저장했습니다/);
   });

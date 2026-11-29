@@ -293,6 +293,11 @@ describe("grok's home — du --json and the gc preview", () => {
     });
     // The measured report has none: its heading and count lines are all of a measured kind.
     expect(parseGcReport(GC_DRY_RUN)).not.toHaveProperty('unparsedLines');
+    // Only those exact lines are left out — not every line that starts like them (re-check 3, mutants Y6 and Y7). The
+    // first is what a preview is for.
+    expect(parseGcReport(`${GC_DRY_RUN}Dry run: 3 worktrees would be removed\nGC report (legacy registry):\n`)).toMatchObject({
+      ok: true, unparsedLines: ['Dry run: 3 worktrees would be removed', 'GC report (legacy registry):'],
+    });
     // Cut at 20, with the count.
     const many = parseGcReport(`${GC_DRY_RUN}${Array.from({ length: 25 }, (_, i) => `  Would remove: C:\\wt\\${i}`).join('\n')}\n`);
     expect(many).toMatchObject({ ok: true, unparsedLineCount: 25 });

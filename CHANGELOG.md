@@ -28,6 +28,7 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 
 ## 2026-11-29
 
+- v0.2.59 수락 — 머지 트리 `d4cf086b` = 검토 머리(git·REST), 태그·릴리스 Latest(본문은 태그의 LF 원본 — CR 0), dist = 태그 = 캐시(blob `da267cd`·`46c46b2`·`4f8df65`), `accept-release` 레포·캐시 29/29, 새 세션이 2026-07-28로 붙어 `serverVersion` 0.2.59·위임 1회 완료. 태그 안의 노트 한 줄(두 검색 모두 ok)은 틀렸다. 원천 `docs/09` §5.
 - v0.2.59 — 결함 셋: `--` 뒤의 검색어를 `grok_cli`가 prompt run으로 세지 않는다(A84). 실세션 측정(B7·B10)으로, `billingCaveat` 옆의 401 `auth_error`에 "거부된 것이 그 키일 수 있다"를 붙이고(A85) caveat가 다른 모델 위임의 부속 요청에도 그 키가 실릴 수 있다고 말한다(A86). 원천 `docs/releases/v0.2.59.md`.
 - v0.2.58 수락 — 머지 트리 `28d4bd8c` = 검토 머리(git·REST), 태그·릴리스 Latest(본문은 태그의 LF 원본 — CR 0), dist = 태그 = 캐시(개행 정규화; blob `9299542`·`6bb0109`·`4f8df65`), `accept-release` 레포·캐시 29/29, 캐시 번들의 쿼터 0 하네스 13경우가 머지 전 최종 번들과 같음, 새 세션이 2026-07-28로 붙어 `serverVersion` 0.2.58과 위임 1회 완료. 원천 `docs/09` §5.
 - v0.2.58 — 읽기 보강: `grok_build_usage`의 `session_id`(grok 세션 하나의 토큰·`modelCalls`·모델), `grok_build_worktree`의 `grok_du`·`grok_gc_preview`(grok 자신의 홈과 gc 미리보기), 새 도구 `grok_build_sessions`(세션 목록·검색, 읽기 전용). 모두 모델 호출 0(1.0.92 실측), 이력 행 없음. 원천 `docs/releases/v0.2.58.md`.

@@ -28,6 +28,7 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 
 ## 2026-11-29
 
+- v0.2.60 수락 — 머지 트리 `5114274d` = 검토 머리(git·REST), 태그·릴리스 Latest(본문은 태그의 LF 원본 — CR 0), dist = 태그 = 캐시(blob `058bdb3`·`aaff751`·`4f8df65`), `accept-release` 레포·캐시 29/29, 새 세션이 2026-07-28로 붙어 `serverVersion` 0.2.60·verify 1회 완료(`verification` 실림). 원천 `docs/09` §5.
 - v0.2.60 — 위임 옵션 셋: delegate·verify의 `disable_web_search`, verify의 고정 `--json-schema`(`verification` 필드, 읽은 답을 펼친 `summary`), resume·continue의 `fork_session`(새 id, 원래 세션 그대로). 쿼터 0과 실모델 3턴으로 쟀다. 원천 `docs/releases/v0.2.60.md`.
 - v0.2.59 수락 — 머지 트리 `d4cf086b` = 검토 머리(git·REST), 태그·릴리스 Latest(본문은 태그의 LF 원본 — CR 0), dist = 태그 = 캐시(blob `da267cd`·`46c46b2`·`4f8df65`), `accept-release` 레포·캐시 29/29, 새 세션이 2026-07-28로 붙어 `serverVersion` 0.2.59·위임 1회 완료. 태그 안의 노트 한 줄(두 검색 모두 ok)은 틀렸다. 원천 `docs/09` §5.
 - v0.2.59 — 결함 셋: `--` 뒤의 검색어를 `grok_cli`가 prompt run으로 세지 않는다(A84). 실세션 측정(B7·B10)으로, `billingCaveat` 옆의 401 `auth_error`에 "거부된 것이 그 키일 수 있다"를 붙이고(A85) caveat가 다른 모델 위임의 부속 요청에도 그 키가 실릴 수 있다고 말한다(A86). 원천 `docs/releases/v0.2.59.md`.

@@ -438,6 +438,35 @@ grep -rlnE "FOUND BY GROK|AUDITED BY GROK" mcp-server/src/
 않으면 사라진다**(v0.2.30에서 그 결함을 내가 직접 만들었다). ③ Grok의 답이 **참이면서 결함이
 아닐 수 있다** — `auth.ts`가 그랬고, 구분하지 못하면 없는 일을 만든다.
 
+### 실행 기록 — v0.2.60 (2026-11-29) · 위임 옵션 셋(2차 순서 6번), 머지 전 리뷰 1회·재확인 둘과 Grok 반증 두 회차 뒤
+
+| 단계 | 결과 |
+|---|---|
+| 머지 내용 검증 | 오너의 2차 순서 머지 위임(2026-11-29 — 잔여 계획의 머리, 6번 묶음)으로 PR #241(커밋 여섯 — `e8d3f47`·`0f366fb`·`016e6e7`·`450c32d`·`68558e2`·`07da8d5`)을 머리 `07da8d5`에 고정해(`--match-head-commit`, 전체 SHA) squash-merge(`7e7282c`, 2026-11-29 22:53:22 KST — PR의 `mergedAt`). `7e7282c`의 트리(`5114274d…`) = `07da8d5`의 트리 — git과 GitHub REST(`commits/main`의 `commit.tree.sha`)가 같고, 부모는 `f1551b5`다. squash 커밋의 제목과 본문은 준비한 것(`--subject`, `--body-file`)과 글자까지 같다 |
+| CI | `07da8d5` 세 작업 green(ubuntu·windows와 필수가 아닌 Node 20)과 SonarCloud success. 머지 커밋 `7e7282c`의 CI green(세 작업 — 마지막인 windows가 22:56:14 KST에 끝났다), SonarCloud success(22:54:09 KST — 머지 47초 뒤) |
+| 태그·릴리스 | 머지 5초 뒤 `v0.2.60`(annotated — tagger 시각 22:53:27 KST, → `7e7282c`) + GitHub 릴리스(Latest — `releases/latest`가 `v0.2.60`, draft·prerelease 아님, `published_at` 22:53:34 KST — 머지 12초 뒤). 본문은 태그 안의 LF 원본(`git show v0.2.60:docs/releases/v0.2.60.md`)을 임시 파일로 꺼내 올렸다 — REST 응답에서 CR 0, 그 파일과 같다(끝 개행을 걷고 비교; 게시 뒤 편집 0회). 노트의 맨 `#숫자`는 0이다. `release tag check` 워크플로를 손으로 돌려 success |
+| 산출물 동일성 | 태그 = `origin/main` = PR 머리의 dist blob — `index.js` `058bdb3…`(개행을 맞춘 sha256 `75cb22dc…`), `hook.js` `aaff751…`(`a3184f76…`), `THIRD_PARTY_NOTICES.md` `4f8df65…`(`59553d6c…`). 머지 전에 다시 빌드해 같은 blob을 얻었다 |
+| 설치본 갱신 | Claude Code 2.1.332·grok 1.0.92(같은 세션의 v0.2.59 수락 때 맞췄다): `claude plugin marketplace update grok-marketplace`가 클론의 HEAD를 `d25ef73`에서 태그 커밋 `7e7282c`로 올렸고 → `claude plugin update grok@grok-marketplace` **0.2.59 → 0.2.60**, 캐시 `0.2.60/` 생성 22:54:22.826 KST |
+| 캐시 바이트 신원 | 캐시 dist = **태그 blob** — `git hash-object --path`와 따로 짠 blob-id 계산(CRLF를 LF로 바꾼 뒤 git blob sha1)이 세 파일 모두 위 blob이다. 원바이트는 CR만큼 길다: `index.js` 1,127,057 = 1,099,532 + CR 27,525, `hook.js` 17,012 = 16,666 + CR 346, `THIRD_PARTY_NOTICES.md` 35,790 = 35,127 + CR 663 |
+| 5a 헤드리스 | `accept-release` 레포 **29/29**(`7e7282c`에 있는 깨끗한 메인 체크아웃) · 캐시 **29/29**(`serverVersion=0.2.60`, 채점한 번들은 `…\grok\0.2.60`) — A14 칸(plan의 필드 = verify의 필드에서 `disable_web_search`를 뺀 것)도 캐시 번들에서 통과했다 |
+| 배포 번들 재현 | 캐시 안의 `.claude/tools/mcpcall.mjs`(캐시 번들을 띄운다)로 쿼터 0인 둘: 혼자 준 `fork_session`은 `isError`·`grok_error`·"*fork_session 은 resume 또는 continue 와 함께만 …*"(spawn 없음), plan에 준 `disable_web_search`는 "*Unrecognized key: "disable_web_search"*"로 거절. 앞의 거절은 위임 이력에 `grok_error` 한 행(프롬프트 "x")을 남겼다 — 위임 도구는 spawn 전 거절까지 모든 결과를 기록한다(`runAndRecord`, 전과 같다). 세 기능의 실모델 재현은 머지 전 실세션 3턴(릴리스 노트 "측정 2")이고, 배포 경로의 verify는 아래 마지막 칸이 다시 쳤다 |
+| 독립 재도출 | 머지·태그·릴리스는 git과 GitHub REST 둘로; 바이트는 `git hash-object`와 따로 짠 blob 계산으로; 버전은 도구의 응답과 Claude Code 자신의 디버그 로그로; 프로세스는 아래 마지막 칸. 머지 전 검토는 새 리뷰어 1회차(`0f366fb`: MAJOR 1·MINOR 1·NIT 4 — MAJOR는 포크와 A59, 실세션 포크의 바이트로 두 번째 확인을 한 뒤 고쳤다)와 재확인 둘(`016e6e7`: NIT 3 → `450c32d`+노트: MINOR 1·NIT 1, 모두 `Review OK: Yes`)이다. 마지막 MINOR(동등하다고 적은 변이가 동등하지 않음)는 그 배치의 테스트를 더해 하네스로 그 변이가 잡히는 것을 확인한 뒤 `07da8d5`에서 닫았다. Grok 반증은 두 회차 — 포크에서 래퍼가 만든 id를 쓰는 일곱 곳 HOLDS(남긴 질문 하나는 쿼터 0으로 재서 닫았다), 포크의 A59 경로 다섯 곳 HOLDS(NOT_SHOWN 셋은 그 코드를 원문으로 더해 같은 세션을 이었다). 변이는 `e8d3f47`에서 21개, `450c32d`에서 수정을 겨냥한 9개가 모두 잡혔다. 처분은 릴리스 노트의 검증 절과 PR #241 본문이다 |
+
+**마지막 칸 — 2026-11-29, 헤드리스 새 세션이 닫았다(`serverVersion`·verify 1회·§5b의 두 조건, 그리고 접속 계열).** 갱신(0.2.60 캐시 폴더 생성
+22:54:22.826 KST) 뒤 `claude -p`(Claude Code 2.1.332, 모델 haiku — init 기록은 `claude-haiku-5-5`)로, 부모 세션이 넣은 변수(`CLAUDE_CODE_*` 열·`CLAUDECODE`·
+`CLAUDE_PID`·`CLAUDE_EFFORT`)를 지우고 자동 갱신을 끈 채(`DISABLE_AUTOUPDATER=1`) 버릴 git 저장소(빈 커밋 하나)에서 띄운 새 세션이 `grok_build_status`를
+한 번, 이번 릴리스의 기능을 끝까지 타도록 `grok_build_verify`를 한 번(그 폴더에 `hello.txt`를 내용 `ok`로) 불렀다(그 앞의 `ToolSearch`는 도구 정의를 불러온
+것이다). 도구의 원래 결과(stream-json)에서 status는 `serverVersion: 0.2.60`·`ready: true`·`billing: subscription`이었고, verify는 `status: completed`·
+`billing: subscription`·`filesChanged: ["hello.txt"]`·`committed: false`에 `verification`(체크리스트 둘 — `pass`·`not_run`, 위험 없음)을 실었으며 `summary`는
+JSON이 아니라 그 답을 펼친 글이었다(HEAD도 그대로, 파일은 2바이트 `ok`, grok 토큰 101,587, `grok-4.7-build`). init 기록은 `plugin:grok:grok-build`를
+`connected`로 적었고, Claude Code 자신의 디버그 로그(`--debug-file`)는 그 연결을 `"serverVersion":{"name":"grok-build","version":"0.2.60"}`·
+`"protocolEra":"modern","negotiatedProtocolVersion":"2026-07-28"`로 적었다. 세션 자신(claude.exe pid 67048)의 시작 시각은 `Win32_Process`의 `CreationDate`
+22:55:50.450370 KST다 — 세션이 도는 동안 62번 읽어 모두 같았다(하네스의 시계는 그보다 0.4초 앞). 그 세션의 직계 MCP 자식(pid 41780, 22:55:52.394763 시작 —
+59번 읽음)의 명령줄은 `node …/.claude/plugins/cache/grok-marketplace/grok/0.2.60/mcp-server/dist/index.js`였다(홈 경로는 줄였다). 같은 감시는 캐시의
+`dist/hook.js`(pid 42372)와, 세션의 자식이 아닌 0.2.60 서버 하나(pid 82208, 부모 pid 27000 — 계약 §14의 grok 워커가 플러그인을 로드한 것으로 보인다)도 봤다.
+모두 끝난 뒤 남지 않았다. Claude 비용은 USD 0.0100이다. 감시와 stream 판독기는 v0.2.59 수락 때 이 세션이 짠 것이다(세션 스크래치). 이 기록을 쓴 세션
+(2026-11-29 17:44 KST 시작)은 갱신 전에 시작해 0.2.54 캐시의 MCP를 물고 있다 — 이 세션의 Grok 반증 위임도 그 MCP로 갔다(반증은 번들을 재는 일이 아니다).
+
 ### 실행 기록 — v0.2.59 (2026-11-29) · A84·A85·A86(2차 순서 4번이 연 것과 v0.2.58 재확인이 짚은 것), 다른 PC에서 마친 머지 전 검토 뒤
 
 | 단계 | 결과 |

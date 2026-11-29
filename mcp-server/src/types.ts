@@ -127,4 +127,10 @@ export interface DelegateResult {
    * refused. Absent otherwise (docs/09 §4 J; measured shapes in delegate.ts `paymentRequiredReason`).
    */
   paymentRequired?: boolean;
+  /**
+   * Internal — never in a tool response or a history row. Set on an auth_error whose evidence was grok's "invalid or
+   * expired credentials" (delegate.ts `saysCredentialRefused`, A85). runAndRecord (server.ts) reads it for
+   * AUTH_CAVEAT_NOTE and takes it off.
+   */
+  credentialRefused?: true;
 }

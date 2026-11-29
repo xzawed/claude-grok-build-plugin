@@ -701,14 +701,26 @@ describe('configBillingCaveat — reported, never thrown, never leaked', () => {
     expect(JSON.stringify(caveat)).not.toContain(value);
   });
 
-  it('keeps the v0.2.33 message when no model inherits', () => {
+  // A86 (docs/10 B10 — MEASURED 2026-11-29 in the owner's real session, bundle 4: grok 1.0.92, a relay in front of xAI's
+  // API). Every headless run sent a title request on grok-4.6 beside its turn on grok-4.7, and with a key planted on
+  // grok-4.6 alone that request carried the key on a grok-4.7 run. "그 모델로 도는 위임" alone undersold it. The new
+  // sentence says "may": which side requests go where is grok's to change.
+  const SIDE_REQUESTS = '다른 모델로 도는 위임에서도 grok이 그 모델로 보내는 부속 요청(제목 생성 같은)에는 그 키가 실릴 수 있습니다. ';
+  it('keeps the v0.2.33 message when no model inherits, widened to the side requests of other runs (A86)', () => {
     const caveat = configBillingCaveat('subscription', env(), deps(toml('[model."grok-4.7"]', 'api_key = "k"')));
     expect(caveat?.message).toBe(
       `grok 설정(${configPath})에 자체 자격증명을 가진 모델이 있습니다: grok-4.7 (api_key). `
       + 'grok 문서의 자격증명 순서에서 모델 자체 자격증명은 구독 세션보다 앞서므로, 그 모델로 도는 위임은 '
-      + 'billing이 "subscription"이어도 구독이 아니라 그 키로(종량제) 청구될 수 있습니다. 실행은 막지 않습니다 — '
-      + '의도한 설정이 아니면 해당 [model."…"] 절에서 api_key·env_key를 지우세요.',
+      + 'billing이 "subscription"이어도 구독이 아니라 그 키로(종량제) 청구될 수 있습니다. '
+      + SIDE_REQUESTS
+      + '실행은 막지 않습니다 — 의도한 설정이 아니면 해당 [model."…"] 절에서 api_key·env_key를 지우세요.',
     );
+  });
+
+  it('the inheritance message says the same about side requests (A86)', () => {
+    const caveat = configBillingCaveat('subscription', env(), deps(toml('[model_providers.p]', 'api_key = "k"', '[model."m"]', 'model_provider = "p"')));
+    expect(caveat?.message).toContain(SIDE_REQUESTS);
+    expect(caveat?.message).toContain('물려받은 키는 model_provider를 지우세요');
   });
 
   // The plan's "not reported" list: a provider no model points at, a variable that is not set, and a

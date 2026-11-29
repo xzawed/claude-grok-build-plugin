@@ -19,6 +19,9 @@ import {
   win32RenamedCwdMessage, paymentRequiredReason, paymentRequiredMessage, PAYMENT_CAVEAT_NOTE,
   type SpawnFn, type SpawnResult, type DelegateDeps,
 } from '../src/delegate.js';
+
+/** grok 1.0.92's 401 line, as the owner's real session gave it for a refused model key (contract §7 D), cut to its head. */
+const UNAUTHORIZED_401 = 'Unauthorized (401) from https://cli-chat-proxy.grok.com/v1/responses: Invalid or expired credentials (auth_kind=bearer, upstream=PermissionDenied)';
 import { PAYMENT_LINE, ENVELOPE_402, STDERR_402, PAYMENT_LINE_CODE, PAYMENT_LINE_TYPE, PAYMENT_LINE_PLAIN, LINE_404 } from './payment-402-fixtures.js';
 import { buildHistoryEntry } from '../src/history.js';
 import { signInLogFor } from '../src/sign-in-watch.js';
@@ -198,6 +201,26 @@ describe('runDelegate', () => {
     expect(r.message).toMatch(/grok login/);
     // The CLI's misleading trailer must not reach the user as our guidance.
     expect(r.message).not.toMatch(/no need to run/);
+  });
+  // A85: credentialRefused marks the auth_errors whose evidence is grok's "invalid or expired credentials" — the one auth
+  // signal a refused config.toml model key and a rejected session share. The server reads it for AUTH_CAVEAT_NOTE. Read on
+  // what runDelegate really returns, in each branch that can end in auth_error.
+  it.each([
+    ['the 401 envelope', { code: 1, stdout: JSON.stringify({ type: 'error', message: `Internal error: "${UNAUTHORIZED_401}` }), stderr: `Error: ${UNAUTHORIZED_401}` }, true],
+    // The envelope alone carries the phrase: the marker reads the chunks the auth decision read, envelope text included — the
+    // pre-merge mutation run found a branch reading stderr only went unseen while every 401 row also put it on stderr.
+    ['the 401 envelope, nothing on stderr', { code: 1, stdout: JSON.stringify({ type: 'error', message: `Internal error: "${UNAUTHORIZED_401}` }), stderr: '' }, true],
+    ['no envelope, the 401 on stderr', { code: 1, stdout: '', stderr: `Error: ${UNAUTHORIZED_401}` }, true],
+    ['a turn that did not end well, the 401 on stderr', { code: 0, stdout: okJson({ stopReason: 'Cancelled' }), stderr: `Error: ${UNAUTHORIZED_401}` }, true],
+    ['"Not signed in"', { code: 1, stdout: JSON.stringify({ type: 'error', message: 'Not signed in. To authenticate without a browser, run:\n  grok login --device-code' }), stderr: '' }, false],
+    ['no envelope, "not authenticated" on stderr', { code: 1, stdout: '', stderr: 'Error: not authenticated' }, false],
+    ['a turn that did not end well, a device-code prompt on stderr', { code: 0, stdout: okJson({ stopReason: 'Cancelled' }), stderr: 'Waiting for authorization... https://accounts.x.ai/oauth2/device?user_code=ABCD' }, false],
+    ['a sign-in grok began (A68)', { code: null, signInStarted: true }, false],
+    ['a device-code wait until the cap', { timedOut: true, code: null, stderr: 'Waiting for authorization... https://accounts.x.ai/oauth2/device?user_code=ABCD' }, false],
+  ] as const)('credentialRefused only where the evidence is "invalid or expired credentials": %s (A85)', async (_name, spawnR, refused) => {
+    const r = await runDelegate('subscription', input, deps(spawnR));
+    expect(r.status).toBe('auth_error');
+    expect(r.credentialRefused).toBe(refused ? true : undefined);
   });
   it('JSON type:error with unrelated message stays grok_error', async () => {
     const stdout = JSON.stringify({ type: 'error', message: 'Internal compiler panic in tool X' });

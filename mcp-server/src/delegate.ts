@@ -45,7 +45,7 @@ export const DEVICE_AUTH_SIGNALS = [
 // Non-timeout auth text (parse fail, type:error JSON, non-EndTurn). Broad 401/403 still
 // excluded — this matches the credential phrase, not the status code.
 // A85: the last one is also read alone (saysCredentialRefused) — the only one of these that a refused config.toml model key
-// and a rejected session both produce; the others say the session is missing.
+// and a rejected session both produce; the others say the session is missing (or, `set the xai_api_key`, that api mode's key is).
 const CREDENTIAL_REFUSED_SIGNAL = /invalid or expired credentials/i;
 export const AUTH_ERROR_SIGNALS = [
   /not signed in/i,

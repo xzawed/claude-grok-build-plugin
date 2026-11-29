@@ -1314,6 +1314,10 @@ describe('auth_error × billingCaveat — a rejected run on a config that gives 
     expect(payload(await call(plain, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<auth guidance>');
     const other = await connect({ runDelegate: async () => failed, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
     expect(payload(await call(other, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<stub failure message>');
+    // The delegate marks auth_errors only, and the server checks the status as well: a marker on another failure (a branch
+    // added later) still adds no note. The pre-merge mutation run found this check untested — dropping it survived.
+    const marked = await connect({ runDelegate: async () => ({ ...failed, credentialRefused: true }), billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(marked, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<stub failure message>');
   });
 
   // An auth_error without the marker: grok's evidence said the session is missing ("Not signed in", "grok login", a

@@ -288,8 +288,8 @@ interface GrokParse {
 // carry their value, value flags take the next token whatever it is, optional-value flags take the
 // next token unless it is an option, switches may cluster (`-cv`), and `--` ends the options.
 // One known gap (contract §16, "1.0.92 재측정"): grok 1.0.92's value flags take no token that starts with "-", a bare
-// `--` included — clap refuses the run instead ("a value is required …"; for a bare `--` after --model/-m or --cwd, exit 2
-// and no request) — while this parse lets the flag take it. The rules here then judge a run grok will refuse, so the gap
+// `--` included — clap refuses the run instead ("a value is required …", or "unexpected argument '-x'" for `--cwd -x`; for a
+// bare `--` after --model/-m or --cwd, exit 2 and no request) — while this parse lets the flag take it. The rules here then judge a run grok will refuse, so the gap
 // decides only how that run is refused or recorded.
 function parseGrokArgs(args: string[]): GrokParse {
   const out: GrokParse = { positionals: [], positionalAt: [], unknownFlags: [], consumed: [], printsAndExits: false };

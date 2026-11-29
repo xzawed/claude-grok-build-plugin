@@ -207,6 +207,9 @@ describe('runDelegate', () => {
   // what runDelegate really returns, in each branch that can end in auth_error.
   it.each([
     ['the 401 envelope', { code: 1, stdout: JSON.stringify({ type: 'error', message: `Internal error: "${UNAUTHORIZED_401}` }), stderr: `Error: ${UNAUTHORIZED_401}` }, true],
+    // The envelope alone carries the phrase: the marker reads the chunks the auth decision read, envelope text included — the
+    // pre-merge mutation run found a branch reading stderr only went unseen while every 401 row also put it on stderr.
+    ['the 401 envelope, nothing on stderr', { code: 1, stdout: JSON.stringify({ type: 'error', message: `Internal error: "${UNAUTHORIZED_401}` }), stderr: '' }, true],
     ['no envelope, the 401 on stderr', { code: 1, stdout: '', stderr: `Error: ${UNAUTHORIZED_401}` }, true],
     ['a turn that did not end well, the 401 on stderr', { code: 0, stdout: okJson({ stopReason: 'Cancelled' }), stderr: `Error: ${UNAUTHORIZED_401}` }, true],
     ['"Not signed in"', { code: 1, stdout: JSON.stringify({ type: 'error', message: 'Not signed in. To authenticate without a browser, run:\n  grok login --device-code' }), stderr: '' }, false],

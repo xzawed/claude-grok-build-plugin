@@ -23908,6 +23908,10 @@ function paymentRequiredMessage(mode, reason) {
 }
 var PAYMENT_CAVEAT_NOTE = '\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uC774 \uC2E4\uD589\uC774 \uADF8 \uBAA8\uB378\uB85C \uB3CC\uC558\uC744 \uB54C\uB294 \uC704\uC758 "\uAD6C\uB3C5" \uD310\uB2E8\uC774 \uB9DE\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC774 402\uB294 \uADF8 \uD0A4\uC758 \uACC4\uC815\uC5D0\uC11C \uC654\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.';
 var AUTH_CAVEAT_NOTE = "\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uAC70\uBD80\uB41C \uC790\uACA9\uC99D\uBA85\uC740 \uAD6C\uB3C5 \uC138\uC158\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uC77C \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 grok\uC740 \uADF8 \uD0A4\uB97C \uC138\uC158\uBCF4\uB2E4 \uBA3C\uC800 \uC501\uB2C8\uB2E4. `grok login` \uC804\uC5D0 \uADF8 \uBAA8\uB378 \uC808\uC758 api_key\xB7env_key\uAC00 \uB9DE\uB294\uC9C0 \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694.";
+function grokAskedForLogin(mode, message) {
+  const m = message ?? "";
+  return m.startsWith(signInStartedMessage(mode)) || m.startsWith(authNeededMessage(mode, { timedOutDeviceFlow: true }));
+}
 var DOT_CWD_MAX_BYTES = 8192;
 function readLongNameCwdFile(path) {
   try {
@@ -27079,7 +27083,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     const result = await deps.runDelegate(mode, input);
     deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
     const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
-    const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.status === "auth_error" ? AUTH_CAVEAT_NOTE : void 0;
+    const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.status === "auth_error" && !grokAskedForLogin(result.mode, result.message) ? AUTH_CAVEAT_NOTE : void 0;
     const shown = note ? { ...annotated, message: result.message ? `${result.message} ${note}` : note } : annotated;
     return json(shown, result.status !== "completed");
   };

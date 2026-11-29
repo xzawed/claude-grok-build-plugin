@@ -382,6 +382,19 @@ export const AUTH_CAVEAT_NOTE = '다만 이 응답의 billingCaveat대로 grok �
   + '거부된 자격증명은 구독 세션이 아니라 그 키일 수 있습니다 — grok은 그 키를 세션보다 먼저 씁니다. '
   + '`grok login` 전에 그 모델 절의 api_key·env_key가 맞는지 먼저 확인하세요.';
 
+/**
+ * Whether an auth_error is one where grok itself asked for a login: a browser sign-in it began (A68), or a device-code
+ * login it waited on until the cap. There the session is what grok found refused, so AUTH_CAVEAT_NOTE's "the key, not the
+ * session" would point the wrong way, and the server leaves it off. The refused model key of the A85 measurement began no
+ * sign-in: exit 1, a 401 envelope, "Your session is still signed in … no need to run /login".
+ * Read from the guidance this file writes: classifySpawnResult opens every auth_error with one, and every later note is
+ * appended after it (joinMessage).
+ */
+export function grokAskedForLogin(mode: AuthMode, message: string | undefined): boolean {
+  const m = message ?? '';
+  return m.startsWith(signInStartedMessage(mode)) || m.startsWith(authNeededMessage(mode, { timedOutDeviceFlow: true }));
+}
+
 export interface SpawnResult {
   code: number | null;
   stdout: string;

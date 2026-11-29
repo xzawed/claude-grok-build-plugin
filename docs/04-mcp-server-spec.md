@@ -334,7 +334,9 @@ billingCaveat?:
 - 같은 응답이 `auth_error`이면 서버가 메시지 끝에 `AUTH_CAVEAT_NOTE`를 붙인다(A85, v0.2.59): 거부된 자격증명은 구독 세션이
   아니라 그 키일 수 있으니 `grok login` 전에 그 모델 절의 `api_key`·`env_key`를 확인하라는 것이다. 실세션에서 모델 키만 거부되고
   세션은 멀쩡했는데 안내는 `grok login`이었다(계약 §7 D). 402의 `PAYMENT_CAVEAT_NOTE`와 같은 모양이고, `config_unreadable`에도
-  붙는다.
+  붙는다. grok이 스스로 로그인을 청한 `auth_error`에는 붙이지 않는다 — 브라우저 로그인을 시작했거나(A68) device code 로그인을 기다리다
+  시간이 다 된 것이다. 거기서는 grok이 세션을 거부된 것으로 봤으니 "세션이 아니라 그 키"는 거꾸로 가리킨다(`grokAskedForLogin`).
+  실세션에서 거부된 모델 키는 로그인을 시작하지 않았다.
 - `config_unreadable` — 파일을 읽거나 해석하지 못했다는 뜻이다. "키 없음"이 아니라 "확인 못 함"이다.
   **정규 파일이 아니거나(FIFO·장치·디렉터리) 1 MiB를 넘으면 열지 않고** 이것으로 답한다. FIFO를 그냥 읽던
   첫 버전은 서버 전체를 멈췄다(머지 전 검토, Linux 실측). 파일이 없으면 caveat도 없다.
@@ -837,4 +839,5 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
     자체 키를 주거나 확인되지 않았다면, 그 모델로 돈 실행에는 앞 문장의 "구독" 판단이 맞지 않을 수 있고 그 402는 그 키의 계정에서
     왔을 수 있다. "env의 종량제 키"라는 말은 `buildGrokEnv`가 보장하는 것만 말한다: 설정의 모델 키는 grok이 구독 세션보다 먼저
     쓴다(계약 §10).
-  - `auth_error`도 같다: 같은 응답에 `billingCaveat`가 있으면 서버가 끝에 `AUTH_CAVEAT_NOTE`를 붙인다(A85 — 위 `billingCaveat` 절).
+  - `auth_error`도 같다: 같은 응답에 `billingCaveat`가 있으면 서버가 끝에 `AUTH_CAVEAT_NOTE`를 붙인다. grok이 스스로 로그인을 청한
+    것은 빼고다(A85 — 위 `billingCaveat` 절).

@@ -22,7 +22,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { buildServer, defaultServerDeps, type BuildServerOptions, type ServerDeps } from '../src/server.js';
 import { buildHistoryEntry, recordDelegation } from '../src/history.js';
 import { runGrokCli, type GrokCliDeps } from '../src/grok-cli.js';
-import { PAYMENT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE } from '../src/delegate.js';
+import { PAYMENT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE, authNeededMessage, signInStartedMessage } from '../src/delegate.js';
 import type { AuthMode, AuthCheckResult } from '../src/types.js';
 
 // Round 19 of the v0.2.36 pre-merge review: a handler that cut the prompt only past some length, or at 1,000
@@ -1300,6 +1300,20 @@ describe('auth_error × billingCaveat — a rejected run on a config that gives 
     expect(payload(await call(plain, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<auth guidance>');
     const other = await connect({ runDelegate: async () => failed, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
     expect(payload(await call(other, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<stub failure message>');
+  });
+
+  // There grok itself asked for a login — a browser sign-in it began (A68), or a device-code login it waited on until the
+  // cap — so the session is what it refused, and "the key may be the one refused, not the session" would point the wrong
+  // way. Read on the guidance delegate.ts really writes, with a later note appended (joinMessage) too.
+  it('a sign-in grok began, or a device-code login it waited on, gets no note: grok asked for the login itself', async () => {
+    const asked = [signInStartedMessage('subscription'), authNeededMessage('subscription', { timedOutDeviceFlow: true })];
+    for (const message of [...asked, ...asked.map((m) => `${m} <a later note>`)]) {
+      const client = await connect({ runDelegate: async () => ({ ...rejected, message }), billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+      expect(payload(await call(client, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe(message);
+    }
+    const refused = authNeededMessage('subscription');
+    const client = await connect({ runDelegate: async () => ({ ...rejected, message: refused }), billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(client, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe(`${refused} ${AUTH_CAVEAT_NOTE}`);
   });
 
   it('the note names the model key as a possible cause before `grok login`, and claims no more', () => {

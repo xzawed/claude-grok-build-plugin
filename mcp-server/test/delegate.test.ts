@@ -16,7 +16,7 @@ import {
   looksLikeAuthFailure, isTimedOutDeviceAuth, resolveSessionCwd, defaultSessionsIndex, sameDirectory, shellDir,
   NO_COMMIT_PROMPT_SUFFIX, OFFLOAD_MIN_BYTES, offloadNote, keptByGrok, writtenByTime, defaultSpawnWatch,
   refusedBeforeStart, resumeProfileMismatch, resumeProfileMessage, sandboxRefusalMessage, sandboxSourcesFor,
-  win32RenamedCwdMessage, paymentRequiredReason, paymentRequiredMessage, PAYMENT_CAVEAT_NOTE,
+  win32RenamedCwdMessage, paymentRequiredReason, paymentRequiredMessage, PAYMENT_CAVEAT_NOTE, grokAskedForLogin,
   type SpawnFn, type SpawnResult, type DelegateDeps,
 } from '../src/delegate.js';
 import { PAYMENT_LINE, ENVELOPE_402, STDERR_402, PAYMENT_LINE_CODE, PAYMENT_LINE_TYPE, PAYMENT_LINE_PLAIN, LINE_404 } from './payment-402-fixtures.js';
@@ -198,6 +198,20 @@ describe('runDelegate', () => {
     expect(r.message).toMatch(/grok login/);
     // The CLI's misleading trailer must not reach the user as our guidance.
     expect(r.message).not.toMatch(/no need to run/);
+  });
+  // A85: grokAskedForLogin decides where the server leaves AUTH_CAVEAT_NOTE off — read on what runDelegate really returns
+  // for each kind of auth_error, not on retyped messages.
+  it('grokAskedForLogin: a sign-in grok began and a device-code wait, yes; a refused credential, no', async () => {
+    const device = 'Waiting for authorization... https://accounts.x.ai/oauth2/device?user_code=ABCD';
+    const envelope = 'Internal error: "Unauthorized (401) from https://cli-chat-proxy.grok.com/v1/responses: Invalid or expired credentials"';
+    const signIn = await runDelegate('subscription', input, deps({ code: null, signInStarted: true }));
+    const deviceWait = await runDelegate('subscription', input, deps({ timedOut: true, code: null, stderr: device }));
+    const refused = await runDelegate('subscription', input,
+      deps({ code: 1, stdout: JSON.stringify({ type: 'error', message: envelope }), stderr: `Error: ${envelope}` }));
+    for (const r of [signIn, deviceWait, refused]) expect(r.status).toBe('auth_error');
+    expect(grokAskedForLogin(signIn.mode, signIn.message)).toBe(true);
+    expect(grokAskedForLogin(deviceWait.mode, deviceWait.message)).toBe(true);
+    expect(grokAskedForLogin(refused.mode, refused.message)).toBe(false);
   });
   it('JSON type:error with unrelated message stays grok_error', async () => {
     const stdout = JSON.stringify({ type: 'error', message: 'Internal compiler panic in tool X' });

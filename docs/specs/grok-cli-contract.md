@@ -35,6 +35,7 @@
 | §17 HTTP 402 — 결제·사용량으로 거절된 턴 | 2026-11-04 · 2026-11-29 | 1.0.70 (실제 구독 위임 넷의 응답 — `docs/09` §4 J) · 1.0.92 (win32, 버릴 홈·합성 세션, 주 턴에만 402로 답하는 루프백 — 오류 봉투·stderr·본문 모양 넷과 404 대조) |
 | §18 읽기 명령 — `usage`·`du`·`worktree gc --dry-run`·`sessions` | 2026-11-29 | 1.0.92 (win32, 버릴 홈·합성 세션·실제 세션 둘을 시드로, 모든 요청을 기록하는 404 루프백; 실제 홈에서는 `du --json`과 `sessions list` 하나) |
 | §19 위임 옵션 — `--disable-web-search`·`--json-schema`·`--fork-session` | 2026-11-29 | 1.0.13·1.0.30·1.0.92 (win32, 쿼터 0 — 가짜 모델·합성 세션·404 루프백) · 1.0.92 실세션 3턴(배포 번들) |
+| §20 스트리밍 출력 형식 — `streaming-json`·`streaming-messages-json` | 2026-11-29 | 1.0.92 (win32, 쿼터 0 — §19와 같은 방법; 래퍼는 쓰지 않는다) |
 
 > **1.0.41 표면 (2026-09-24, Docker, 쿼터 0):** `probe:contract`를 컨테이너에서 돌린 결과 플래그·
 > 서브커맨드는 1.0.30 스냅샷과 **동일**하고 `--no-auto-update`도 수용된다 — `NON_HEADLESS`/
@@ -1731,3 +1732,20 @@ session.*" 안내와 이 실행의 턴이 **다음** `prompt_index`(1)로 온다
 읽는다. 첫 구현은 래퍼가 만든 id라 새 세션으로 보아 복사된 턴 0을 이 실행의 것으로 읽었다(v0.2.60 머지 전 리뷰의 MAJOR).
 
 재지 않은 것: 1.0.13·1.0.30의 스키마 위반 문구; 1.0.13·1.0.30에서 포크와 떼어 둔 프롬프트; 사용자 MCP 서버의 웹 도구.
+
+## 20. 스트리밍 출력 형식 — `streaming-json`·`streaming-messages-json` (2026-11-29, 1.0.92)
+
+잔여 계획 2차 순서 7번(실시간 진행)의 "잴 것"이다. 방법은 §19와 같다(쿼터 0 — 가짜 모델·합성 세션·404 루프백). 가짜 모델은 주 턴에 `list_dir` 호출 하나를 강제하고
+답마다 1.5초 기다린 뒤 "ok"로 끝냈고, 하네스는 stdout 조각이 도착한 시각을 적었다. 래퍼는 지금 쓰지 않는다 — 위임은 `--output-format json`이다(§2).
+
+| 형식 | 줄 | 도착 | 줄의 종류(순서대로) |
+|---|---|---|---|
+| `streaming-json` | 11 | 조각 11개, 5.0초 → 8.6초(전체 8.7초) | `available_commands` 셋, `usage`, `tool_call`, `tool_call_update` 둘, `text`, `available_commands`, `usage`, `end` |
+| `streaming-messages-json` | 5 | 조각 4개, 2.9초 → 5.1초 | `system`(subtype `init` — `session_id`·`model`·`cwd`), `assistant`(`tool_use`), `user`(`tool_result`), `assistant`, `result` |
+| `streaming-messages-json` + `--include-partial-messages` | 17 | 조각 5개, 2.8초 → 4.7초 | 위에 `stream_event`(`message_start`·`content_block_start` 같은 델타) 열둘이 더해진다 |
+
+- 두 형식 모두 줄을 최종 결과 **전에** 차례로 보낸다 — 기능 보강 할 일 문서의 "최종 결과 전에 줄이 오지 않으면 버린다"에 걸리지 않는다.
+- `streaming-json`의 마지막 `end` 줄은 `stopReason`·`sessionId`·`requestId`·`cwd`·`usage`를 싣는다(봉투의 `text`는 `text` 줄들에 있다).
+  `streaming-messages-json`의 마지막 `result` 줄은 `subtype`·`is_error`·`num_turns`·`result`(답의 글)·`stop_reason`·`usage`를 싣는다.
+- 재지 않은 것: 실모델에서의 줄의 수와 간격, `--json-schema`와의 조합, 1.0.92보다 옛 grok, 줄이 아주 긴 도구 결과. 진행을 사용자가 볼 경로(Claude Code 쪽)는
+  기능 보강 할 일 문서의 "실시간 진행"이 원천이다.

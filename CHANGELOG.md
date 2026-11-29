@@ -28,6 +28,7 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 
 ## 2026-11-29
 
+- 2차 순서 7번(실시간 진행)을 잰 데서 멈춤 — grok의 두 스트리밍 형식은 줄을 결과 전에 보내지만(계약 §20), Claude Code의 헤드리스에는 진행 알림이 보이지 않았고 대화형 화면은 미확인; 2분 넘는 호출의 결과 유실은 재현되지 않음. 원천 기능 보강 할 일 문서 "실시간 진행".
 - v0.2.60 수락 — 머지 트리 `5114274d` = 검토 머리(git·REST), 태그·릴리스 Latest(본문은 태그의 LF 원본 — CR 0), dist = 태그 = 캐시(blob `058bdb3`·`aaff751`·`4f8df65`), `accept-release` 레포·캐시 29/29, 새 세션이 2026-07-28로 붙어 `serverVersion` 0.2.60·verify 1회 완료(`verification` 실림). 원천 `docs/09` §5.
 - v0.2.60 — 위임 옵션 셋: delegate·verify의 `disable_web_search`, verify의 고정 `--json-schema`(`verification` 필드, 읽은 답을 펼친 `summary`), resume·continue의 `fork_session`(새 id, 원래 세션 그대로). 쿼터 0과 실모델 3턴으로 쟀다. 원천 `docs/releases/v0.2.60.md`.
 - v0.2.59 수락 — 머지 트리 `d4cf086b` = 검토 머리(git·REST), 태그·릴리스 Latest(본문은 태그의 LF 원본 — CR 0), dist = 태그 = 캐시(blob `da267cd`·`46c46b2`·`4f8df65`), `accept-release` 레포·캐시 29/29, 새 세션이 2026-07-28로 붙어 `serverVersion` 0.2.59·위임 1회 완료. 태그 안의 노트 한 줄(두 검색 모두 ok)은 틀렸다. 원천 `docs/09` §5.

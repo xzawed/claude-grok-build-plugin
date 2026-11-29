@@ -19,6 +19,10 @@ Continue Grok work **in the same session** instead of starting cold.
    - `prompt` = the user's follow-up task
    - `cwd` = absolute project path (prefer `lastSession.cwd` when it matches the project)
    - **`resume` = that sessionId** (do not also set `continue`)
+   - `fork_session: true` only when the user wants to try another direction while keeping the
+     original session as it was: the run then continues that conversation under a **new**
+     `sessionId` (the result names it), and the original session stays resumable unchanged. It
+     still runs in the original session's folder, like any resume.
 6. If `status` is not `completed` (`auth_error`, `timeout`, or `grok_error`), show the
    returned `message` and stop — do not report the run as done; `filesChanged` may still
    list partial edits. Otherwise show `summary`, `filesChanged`, `billing`, and the new

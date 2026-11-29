@@ -250,9 +250,9 @@ grok의 읽기 명령을 돌립니다 — `session_id`를 준 `grok_build_usage`
 | `grok_auth_check` | grok이 설치돼 있는지, 세션 파일(또는 API 키)이 있는지 — 있는지만 보고 내용은 읽지 않습니다 | 아니요 |
 | `grok_build_status` | `/grok:status`가 읽는 대시보드: 인증, `mode`와 `billing`, 사용량, 마지막 세션, 다음 단계, 있으면 `billingCaveat` | 아니요 |
 | `grok_build_route` | 작업에 Claude와 Grok 중 무엇이 맞는지 추천하고 `nextAction`을 돌려줍니다 | 아니요 |
-| `grok_build_delegate` | 작업을 grok에 넘깁니다 — `cwd`나 격리된 git worktree에서; `filesChanged`·`billing`·`committed`를 알립니다 | 예 |
+| `grok_build_delegate` | 작업을 grok에 넘깁니다 — `cwd`나 격리된 git worktree에서; `filesChanged`·`billing`·`committed`를 알립니다. 선택: `disable_web_search`, 세션을 새 id로 이어 가는 `fork_session` | 예 |
 | `grok_build_plan` | 계획 미리보기: grok에게 셸·편집·쓰기·MCP 도구를 거부하고, 그래도 썼는지는 `planWroteFiles`가 알립니다 | 예 |
-| `grok_build_verify` | 프롬프트에 자기검증 체크리스트를 넣어 위임합니다 | 예 |
+| `grok_build_verify` | 자기검증 체크리스트를 고정 JSON 스키마로 받아 `verification` 필드로 돌려주는 위임입니다 | 예 |
 | `grok_build_usage` | `~/.grok-build/history.jsonl`의 위임 이력과 성공률·구독 비중. `session_id`를 주면 `grok usage`로 grok 세션 하나의 토큰·`modelCalls`·모델 | `session_id`를 주면 |
 | `grok_build_worktree` | 저장소의 worktree를 나열하고, 래퍼가 만든 격리 worktree를 diff·apply·remove·prune합니다. 커밋은 하지 않습니다. `grok_du`·`grok_gc_preview`는 대신 grok 자신의 홈을 읽고 grok의 gc를 미리 봅니다 | `grok_du`·`grok_gc_preview` |
 | `grok_build_sessions` | grok 자신의 세션을 나열하거나 찾습니다 — 읽기만 합니다. 부를 때마다 xAI API에 클라우드 세션도 묻고, 검색은 그 요청에 검색어를 싣습니다 | 예 |

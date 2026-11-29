@@ -232,6 +232,11 @@ export function buildServer(
     best_of_n: z.number().optional().describe('Removed in Grok CLI 1.0 — if set, the tool fails without spawning. Do not pass.'),
     resume: z.string().optional().describe('Opt-in --resume <sessionId> from a prior result.sessionId. Mutually exclusive with continue.'),
     continue: z.boolean().optional().describe('Opt-in --continue last session. Mutually exclusive with resume.'),
+    fork_session: z.boolean().optional().describe('Opt-in --fork-session, with resume or continue only (refused without spawning otherwise): the run continues that session\'s conversation under a new session id, which the result\'s sessionId names, and leaves the original session as it was (measured, grok 1.0.13–1.0.92). It runs in the original session\'s folder, as a resume does.'),
+  };
+  // Bundle 6: delegate and verify only — the enhancement backlog leaves it off plan, whose schema therefore refuses it (A21).
+  const webSearchField = {
+    disable_web_search: z.boolean().optional().describe('Opt-in grok --disable-web-search: removes grok\'s built-in web_search tool, and grok refuses a call to it (measured, grok 1.0.13–1.0.92). MCP tools you configured for grok are not affected.'),
   };
 
   /** delegate/plan/verify share one shape: auth pre-check → run → record → isError by status. */
@@ -301,13 +306,15 @@ export function buildServer(
         worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath.'),
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
+        ...webSearchField,
       }).strict(),
     },
-    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns }) =>
+    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns,
+      fork_session, disable_web_search }) =>
       runAndRecord({
         prompt, cwd, timeoutMs: timeout_ms, worktree, sandbox,
         model, effort, bestOfN: best_of_n, resumeSessionId: resume, continueSession: cont,
-        maxTurns: max_turns,
+        maxTurns: max_turns, forkSession: fork_session, disableWebSearch: disable_web_search,
       }),
   );
 
@@ -335,18 +342,19 @@ export function buildServer(
         ...strengthFields,
       }).strict(),
     },
-    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns }) =>
+    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns,
+      fork_session }) =>
       runAndRecord({
         prompt, cwd, timeoutMs: timeout_ms, worktree, sandbox, plan: true,
         model, effort, bestOfN: best_of_n, resumeSessionId: resume, continueSession: cont,
-        maxTurns: max_turns,
+        maxTurns: max_turns, forkSession: fork_session,
       }),
   );
 
   server.registerTool(
     'grok_build_verify',
     {
-      description: 'Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. ' + COMMIT_SIGNALS + ' May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
+      description: 'Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer\'s summary and checklist as text; otherwise verificationError with grok\'s reason (grok asks the model no second time) and summary is grok\'s own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects — measured). ' + COMMIT_SIGNALS + ' May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
       inputSchema: z.object({
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
@@ -354,13 +362,15 @@ export function buildServer(
         worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath.'),
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
+        ...webSearchField,
       }).strict(),
     },
-    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns }) =>
+    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns,
+      fork_session, disable_web_search }) =>
       runAndRecord({
         prompt, cwd, timeoutMs: timeout_ms, worktree, sandbox, check: true,
         model, effort, bestOfN: best_of_n, resumeSessionId: resume, continueSession: cont,
-        maxTurns: max_turns,
+        maxTurns: max_turns, forkSession: fork_session, disableWebSearch: disable_web_search,
       }),
   );
 

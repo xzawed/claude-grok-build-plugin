@@ -942,13 +942,26 @@ describe('grok_build_plan honours the fields its siblings take (A14)', () => {
   // a plan's edits for review but does not contain grok (a plan in a worktree still pushed per an
   // allow rule — contract §6); what stops a plan from acting is grok honouring the deny rules (A50).
 
-  it('advertises the same strength fields as verify', async () => {
+  // Bundle 6 (docs/specs/2026-11-29-delegate-options-design.md): disable_web_search is delegate's and verify's only — the
+  // enhancement backlog leaves it off plan. That is not A14's failure: plan's schema is strict, so the field is refused
+  // out loud (A21), never accepted and dropped. Every other field stays shared.
+  it('advertises the same strength fields as verify, all but disable_web_search', async () => {
     const client = await connect();
     const tools = (await client.listTools()).tools;
     const props = (n: string) => Object.keys(
       (tools.find((t) => t.name === n)!.inputSchema as { properties: Record<string, unknown> }).properties,
     ).sort();
-    expect(props('grok_build_plan')).toEqual(props('grok_build_verify'));
+    expect(props('grok_build_verify')).toContain('disable_web_search');
+    expect(props('grok_build_plan')).toEqual(props('grok_build_verify').filter((p) => p !== 'disable_web_search'));
+  });
+
+  it('refuses disable_web_search out loud rather than dropping it', async () => {
+    let ran = false;
+    const client = await connect({ runDelegate: async () => { ran = true; return completed; } } as unknown as Partial<ServerDeps>);
+    const res = await call(client, 'grok_build_plan', { prompt: 'p', cwd: '/abs', disable_web_search: true });
+    expect(res.isError).toBe(true);
+    expect(res.content[0].text).toMatch(/disable_web_search/);
+    expect(ran).toBe(false);
   });
 
   it('passes them through to runDelegate instead of dropping them', async () => {
@@ -971,6 +984,23 @@ describe('grok_build_plan honours the fields its siblings take (A14)', () => {
       effort: 'high',
       resumeSessionId: 'sess-1',
     });
+  });
+
+  it('passes fork_session through on all three, and disable_web_search on delegate and verify (bundle 6)', async () => {
+    const seen: Record<string, Record<string, unknown>> = {};
+    let current = '';
+    const client = await connect({
+      runDelegate: async (_mode: unknown, input: Record<string, unknown>) => { seen[current] = input; return completed; },
+    } as unknown as Partial<ServerDeps>);
+    for (const tool of ['grok_build_delegate', 'grok_build_verify', 'grok_build_plan']) {
+      current = tool;
+      const web = tool === 'grok_build_plan' ? {} : { disable_web_search: true };
+      await call(client, tool, { prompt: 'p', cwd: '/abs', resume: 'sess-1', fork_session: true, ...web });
+    }
+    expect(seen.grok_build_delegate).toMatchObject({ resumeSessionId: 'sess-1', forkSession: true, disableWebSearch: true });
+    expect(seen.grok_build_verify).toMatchObject({ resumeSessionId: 'sess-1', forkSession: true, disableWebSearch: true, check: true });
+    expect(seen.grok_build_plan).toMatchObject({ resumeSessionId: 'sess-1', forkSession: true, plan: true });
+    expect(seen.grok_build_plan.disableWebSearch).toBeUndefined();
   });
 
   it('still marks the run as a plan', async () => {

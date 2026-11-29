@@ -178,8 +178,19 @@ Windows에서는 grok이 **여는** 이름으로 찾는다 — grok의 파일 �
   best_of_n?: number;       // rejected: CLI 1.0 removed --best-of-n (no spawn)
   resume?: string;          // --resume <sessionId>; exclusive with continue
   continue?: boolean;       // --continue; exclusive with resume
+  // v0.2.60 (docs/specs/2026-11-29-delegate-options-design.md) — opt-in, measured on grok 1.0.13·1.0.30·1.0.92
+  fork_session?: boolean;   // --fork-session + 래퍼가 만든 --session-id: resume·continue와 함께만(홀로면 spawn 없이 거절)
+  disable_web_search?: boolean; // --disable-web-search: delegate·verify만(plan의 스키마는 거절한다)
 }
 ```
+- **`fork_session`.** 이어받은 세션의 대화를 **새 세션 id**로 잇고 원래 세션은 그대로 둔다(실세션에서 원래 세션 폴더의 파일 18개가 하나도
+  바뀌지 않았다). 래퍼가 `--session-id`로 새 id를 미리 정하므로(grok은 `--fork-session` 옆에서만 받는다 — 포크 없는 resume에 주면 exit 1)
+  봉투를 찍지 못한 실행에도 핸들이 남는다(B1, A53 규칙 그대로). 응답의 `sessionId`가 그 포크의 id다. 포크는 원래 세션의 폴더에서 돈다
+  (`--resume`이 `--cwd`를 덮어쓰는 것과 같다) — `resumedCwd`와 그 안내가 그대로 적용된다.
+- **`disable_web_search`.** grok의 내장 웹 검색 도구 `web_search`를 모델에 제시하지 않고, 모델이 그래도 부르면 grok이 "*Tool not found:
+  web_search*"로 거부한다(그 Responses API 요청은 나가지 않았다). 사용자가 grok에 설정한 MCP 도구는 `search_tool`·`use_tool`로 그대로
+  닿는다 — 실세션에서 `search_tool`이 사용자의 MCP 도구를 돌려줬다. 그 안에 웹 도구가 있으면 이 플래그는 막지 않는다.
+
 계획만 세우고 실행하지 않는 흐름은 `grok_build_delegate`의 `mode` 필드가 아니라 별도
 tool `grok_build_plan`으로 구현돼 있다(아래 §2b 참고 — Phase 3 완료).
 
@@ -511,7 +522,8 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
 `runDelegate(plan: true)`를 재사용한다.
 
 - **Input:** delegate·verify와 **동일한 필드 집합** — `{ prompt, cwd, timeout_ms?, worktree?, sandbox?,
-  max_turns?, model?, effort?, best_of_n?, resume?, continue? }` (v0.2.21~). 이전에는 앞의 셋만 받고 나머지를
+  max_turns?, model?, effort?, best_of_n?, resume?, continue?, fork_session? }` (v0.2.21~; `fork_session`은 v0.2.60). 하나만 다르다:
+  `disable_web_search`는 받지 않는다(v0.2.60 — 기능 보강 할 일 문서) — strict 스키마라 주면 버리지 않고 거절한다(A21). 이전에는 앞의 셋만 받고 나머지를
   **조용히 버렸다**(스키마는 `additionalProperties: false`를 광고하면서 거부는 하지 않았다 — docs/10 A14).
   `worktree`는 plan의 편집을 원본 작업 트리에서 떼어 놓는다(worktree 안을 가리킨 쓰기는 worktree에 떨어졌다) — 단 가두지는
   않는다: cwd 밖 쓰기를 막는 장치는 worktree에 없고(막히는 것을 본 것은 Linux의 `sandbox`뿐이다), 그런 쓰기와 push·`gh`·MCP 같은
@@ -558,7 +570,16 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   `max_turns?`, `model`/`effort`/`best_of_n`/`resume`/`continue`). `best_of_n`은 값이 있으면 spawn 없이 거절.
 - **동작:** 성공 판정·`filesChanged`는 delegate와 동일(편집함). `summary`에 grok의
   자기검증 체크리스트가 포함된다. 내부적으로 `runDelegate({ check: true })` 재사용. 이력엔
-  `check: true` 마커.
+  `check: true` 마커. `fork_session`·`disable_web_search`도 delegate처럼 받는다(v0.2.60).
+- **고정 출력 스키마 (v0.2.60 — `docs/specs/2026-11-29-delegate-options-design.md`).** 모든 verify 실행이 `--json-schema`로
+  `VERIFY_OUTPUT_SCHEMA`를 넘긴다: `{ summary: string, checklist: [{ item, result: "pass"|"fail"|"not_run", note }], remainingRisks: string[] }`
+  (strict — 모든 객체가 닫히고 모든 속성이 필수). grok은 그것을 `response_format`(json_schema, strict)으로 보내고, 답을 스스로 검사해
+  봉투에 `structuredOutput` 또는 `structuredOutputError`를 싣는다 — 맞지 않아도 다시 묻지 않는다(1.0.13·1.0.30·1.0.92, 쿼터 0).
+  - 완료된 실행에 그 모양의 `structuredOutput`이 있으면 `verification: { summary, checklist, remainingRisks }`를 싣고, `summary`는 그
+    마지막 답의 요약과 체크리스트를 글로 펼친 것이다. 실세션에서는 스키마 아래 모델의 **모든** 메시지가 JSON이었다 — 봉투의 `text`에 진행
+    메모 둘과 마지막 답, JSON 셋이 이어져 있었다(grok 1.0.92) — 그 글을 그대로 넘기면 `summary`가 JSON 더미가 된다.
+  - 읽지 못하면(grok의 `structuredOutputError`, 봉투에 둘 다 없음, 모양이 다른 값) `verification` 없이 `verificationError`와 `message`를
+    싣고, `summary`는 grok의 글 그대로다. 실패한 실행(`grok_error`·`timeout`·`auth_error`)에는 둘 다 없다.
 - ⚠️ 로드맵 초안의 "독립 `/verify`(샌드박스 빌드/테스트/스크린샷·영상)"와 구 `--check`
   플래그는 1.0 CLI에 **없다**.
 

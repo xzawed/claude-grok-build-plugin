@@ -12,7 +12,8 @@
 **나간 것:** `probe:contract`의 도움말 본문 비교(2026-11-05, 유지보수 도구라 릴리스 없음 — 아래 "2026-10-12 추가"). 아래 "문서 한 줄 —
 routing 스킬"(v0.2.57, 402 안내와 함께). P1 usage 읽기, P2 `du --json`·`worktree gc --dry-run`, P2 `sessions list`·`sessions search`
 (v0.2.58 — `docs/specs/2026-11-29-read-tools-design.md`; 2026-11-29 오너가 1.0.92 측정을 보고 넷 다 넣고, sessions는 새 도구
-`grok_build_sessions`로 두기로 정했다).
+`grok_build_sessions`로 두기로 정했다). P1 `--disable-web-search`, P1 verify 출력의 `--json-schema`, P2 `--fork-session`(v0.2.60 —
+`docs/specs/2026-11-29-delegate-options-design.md`, grok 쪽 사실은 계약 §19; 세 "잴 것"은 쿼터 0으로 먼저 재고 실모델 1턴씩으로 확인했다).
 
 ## 근거
 

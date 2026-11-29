@@ -71,6 +71,8 @@ export function parseGrokResult(stdout: string): GrokResult {
     usage?: unknown;
     num_turns?: unknown;
     modelUsage?: unknown;
+    structuredOutput?: unknown;
+    structuredOutputError?: unknown;
   };
 
   // Explicit error envelope (not signed in / other fatal CLI errors).
@@ -100,5 +102,12 @@ export function parseGrokResult(stdout: string): GrokResult {
   if (turns !== undefined) result.turns = turns;
   const model = readModel(obj.modelUsage);
   if (model) result.model = model;
+  // --json-schema (verify): MEASURED 2026-11-29 on 1.0.13, 1.0.30 and 1.0.92 (docs/specs/2026-11-29-delegate-options-design.md)
+  // — a conforming answer gives `structuredOutput: <object>`; a non-JSON or non-conforming one gives `structuredOutput: null`
+  // and `structuredOutputError: "<grok's sentence>"`, with no second model call. Kept as grok stated them; a null is absent.
+  if (obj.structuredOutput !== undefined && obj.structuredOutput !== null) result.structuredOutput = obj.structuredOutput;
+  if (typeof obj.structuredOutputError === 'string' && obj.structuredOutputError.length > 0) {
+    result.structuredOutputError = obj.structuredOutputError;
+  }
   return result;
 }

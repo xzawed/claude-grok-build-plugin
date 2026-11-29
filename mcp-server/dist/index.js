@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.59";
+  return "0.2.60";
 }
 
 // src/auth.ts
@@ -23148,6 +23148,10 @@ function parseGrokResult(stdout) {
   if (turns !== void 0) result.turns = turns;
   const model = readModel(obj.modelUsage);
   if (model) result.model = model;
+  if (obj.structuredOutput !== void 0 && obj.structuredOutput !== null) result.structuredOutput = obj.structuredOutput;
+  if (typeof obj.structuredOutputError === "string" && obj.structuredOutputError.length > 0) {
+    result.structuredOutputError = obj.structuredOutputError;
+  }
   return result;
 }
 
@@ -24256,9 +24260,64 @@ var VERIFY_PROMPT_SUFFIX = [
   "After you finish the task, verify your own work before ending the turn:",
   "1. Re-read every file you changed.",
   "2. Run the project's relevant tests or typecheck if they exist and are cheap; if none, say so.",
-  "3. In your final reply, include a short Verification checklist (item / pass|fail / note) and any remaining risks.",
+  "3. End with your Verification checklist as the final reply, in the required JSON: summary (what you changed), checklist (one entry per check: item, result pass|fail|not_run, note), and remainingRisks (an empty list when there are none).",
   "Do not commit. Do not start unrelated work."
 ].join("\n");
+var VERIFY_OUTPUT_SCHEMA = {
+  type: "object",
+  properties: {
+    summary: { type: "string" },
+    checklist: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          item: { type: "string" },
+          result: { type: "string", enum: ["pass", "fail", "not_run"] },
+          note: { type: "string" }
+        },
+        required: ["item", "result", "note"],
+        additionalProperties: false
+      }
+    },
+    remainingRisks: { type: "array", items: { type: "string" } }
+  },
+  required: ["summary", "checklist", "remainingRisks"],
+  additionalProperties: false
+};
+var CHECK_RESULTS = /* @__PURE__ */ new Set(["pass", "fail", "not_run"]);
+function readVerifyReport(v) {
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return void 0;
+  const o = v;
+  if (typeof o.summary !== "string" || !Array.isArray(o.checklist) || !Array.isArray(o.remainingRisks)) return void 0;
+  const checklist = [];
+  for (const c of o.checklist) {
+    if (typeof c !== "object" || c === null || Array.isArray(c)) return void 0;
+    const e = c;
+    if (typeof e.item !== "string" || typeof e.result !== "string" || !CHECK_RESULTS.has(e.result) || typeof e.note !== "string") {
+      return void 0;
+    }
+    checklist.push({ item: e.item, result: e.result, note: e.note });
+  }
+  if (!o.remainingRisks.every((r) => typeof r === "string")) return void 0;
+  return { summary: o.summary, checklist, remainingRisks: o.remainingRisks };
+}
+function renderVerifyReport(r) {
+  const lines = [r.summary, "", "Verification checklist:"];
+  for (const c of r.checklist) lines.push(`- [${c.result}] ${c.item}${c.note ? ` \u2014 ${c.note}` : ""}`);
+  if (r.checklist.length === 0) lines.push("- (none)");
+  if (r.remainingRisks.length === 0) lines.push("Remaining risks: none");
+  else lines.push("Remaining risks:", ...r.remainingRisks.map((x) => `- ${x}`));
+  return lines.join("\n");
+}
+function verificationOf(parsed) {
+  if (parsed.structuredOutputError !== void 0) return { verificationError: parsed.structuredOutputError };
+  if (parsed.structuredOutput === void 0) {
+    return { verificationError: "grok\uC774 \uAD6C\uC870\uD654\uB41C \uAC80\uC99D \uACB0\uACFC(structuredOutput)\uB97C \uB3CC\uB824\uC8FC\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 summary\uC5D0 grok\uC758 \uAE00\uC774 \uC788\uC2B5\uB2C8\uB2E4." };
+  }
+  const report = readVerifyReport(parsed.structuredOutput);
+  return report ? { verification: report } : { verificationError: "grok\uC758 structuredOutput\uC774 \uAC80\uC99D \uCCB4\uD06C\uB9AC\uC2A4\uD2B8\uC758 \uBAA8\uC591\uC774 \uC544\uB2C8\uC5C8\uC2B5\uB2C8\uB2E4 \u2014 summary\uC5D0 grok\uC758 \uAE00\uC774 \uC788\uC2B5\uB2C8\uB2E4." };
+}
 var RETIRED_MODEL_ALIASES = {
   "grok-build": null
 };
@@ -24313,6 +24372,21 @@ function validateDelegateOptions(input) {
   }
   if (input.continueSession) {
     extraArgs.push("--continue");
+  }
+  if (input.forkSession !== void 0 && typeof input.forkSession !== "boolean") {
+    return { ok: false, message: "fork_session \uC740 true \uB610\uB294 false \uC5EC\uC57C \uD569\uB2C8\uB2E4." };
+  }
+  if (input.forkSession === true) {
+    if (input.resumeSessionId === void 0 && !input.continueSession) {
+      return { ok: false, message: "fork_session \uC740 resume \uB610\uB294 continue \uC640 \uD568\uAED8\uB9CC \uC4F8 \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC774\uC5B4\uBC1B\uC744 \uC138\uC158\uC774 \uC788\uC5B4\uC57C \uD3EC\uD06C\uD569\uB2C8\uB2E4." };
+    }
+    extraArgs.push("--fork-session");
+  }
+  if (input.disableWebSearch !== void 0 && typeof input.disableWebSearch !== "boolean") {
+    return { ok: false, message: "disable_web_search \uB294 true \uB610\uB294 false \uC5EC\uC57C \uD569\uB2C8\uB2E4." };
+  }
+  if (input.disableWebSearch === true) {
+    extraArgs.push("--disable-web-search");
   }
   if (input.sandbox !== void 0) {
     if (typeof input.sandbox !== "string" || !SAFE_CLI_TOKEN.test(input.sandbox)) {
@@ -24593,18 +24667,23 @@ function classifySpawnResult(r, input, ctx) {
       worktreePath
     });
   }
+  const verify = input.check ? verificationOf(parsed) : {};
+  const summary = verify.verification ? renderVerifyReport(verify.verification) : parsed.text || "(no summary)";
+  const commitMessage = committed === true ? commitNotice(ctx.moved, worktreePath, false) : void 0;
+  const message = verify.verificationError !== void 0 ? joinMessage(commitMessage, `\uAC80\uC99D \uCCB4\uD06C\uB9AC\uC2A4\uD2B8\uB97C \uD544\uB4DC\uB85C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${verify.verificationError}`) : commitMessage;
   return finish({
     status: "completed",
     mode,
     billing,
-    summary: parsed.text || "(no summary)",
+    summary,
     filesChanged,
     worktreePath,
     // A32: `committed` is stated whenever it could be read, so a caller can gate on the machine
     // signal instead of parsing prose. The message fires only on true — a run that behaved needs
     // no warning, and undefined means unverifiable, which must not read as either answer.
     ...committed === void 0 ? {} : { committed },
-    ...committed === true ? { message: commitNotice(ctx.moved, worktreePath, false) } : {}
+    ...verify,
+    ...message === void 0 ? {} : { message }
   });
 }
 function noteMeasurements(result, m) {
@@ -25124,7 +25203,7 @@ async function runDelegate(mode, input, deps = {}) {
   const before = await readFolders(workFolders, input.plan === true, gitHead, gitDirtyFingerprint);
   const env = buildGrokEnv(mode, deps.env ?? process.env);
   const prompt = input.check ? `${input.prompt}${VERIFY_PROMPT_SUFFIX}` : `${input.prompt}${NO_COMMIT_PROMPT_SUFFIX}`;
-  const mintedSessionId = input.resumeSessionId === void 0 && !input.continueSession ? randomUUID() : void 0;
+  const mintedSessionId = input.resumeSessionId === void 0 && !input.continueSession || input.forkSession === true ? randomUUID() : void 0;
   const promptArgs = promptArgv(prompt);
   if (!promptArgs.ok) {
     return { status: "grok_error", mode, billing, message: promptArgs.message, worktreePath };
@@ -25138,6 +25217,8 @@ async function runDelegate(mode, input, deps = {}) {
     ...promptArgs.args,
     "--output-format",
     "json",
+    // Bundle 6: every verify run asks for its checklist in VERIFY_OUTPUT_SCHEMA (one argument — spawn passes it without a shell).
+    ...input.check ? ["--json-schema", JSON.stringify(VERIFY_OUTPUT_SCHEMA)] : [],
     ...mintedSessionId ? ["--session-id", mintedSessionId] : [],
     ...input.sandbox ? ["--sandbox", input.sandbox] : [],
     ...options.extraArgs
@@ -27065,7 +27146,11 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     effort: string2().optional().describe("Opt-in grok --effort <level> (safe token only)."),
     best_of_n: number2().optional().describe("Removed in Grok CLI 1.0 \u2014 if set, the tool fails without spawning. Do not pass."),
     resume: string2().optional().describe("Opt-in --resume <sessionId> from a prior result.sessionId. Mutually exclusive with continue."),
-    continue: boolean2().optional().describe("Opt-in --continue last session. Mutually exclusive with resume.")
+    continue: boolean2().optional().describe("Opt-in --continue last session. Mutually exclusive with resume."),
+    fork_session: boolean2().optional().describe("Opt-in --fork-session, with resume or continue only (refused without spawning otherwise): the run continues that session's conversation under a new session id, which the result's sessionId names, and leaves the original session as it was (measured, grok 1.0.13\u20131.0.92). It runs in the original session's folder, as a resume does.")
+  };
+  const webSearchField = {
+    disable_web_search: boolean2().optional().describe("Opt-in grok --disable-web-search: removes grok's built-in web_search tool, and grok refuses a call to it (measured, grok 1.0.13\u20131.0.92). MCP tools you configured for grok are not affected.")
   };
   const caveatFor = (m, base) => {
     try {
@@ -27100,10 +27185,25 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe("Default 180000 (3 min). At most 2147483647 (a longer timer fires at once \u2014 A46)."),
         worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
-        ...strengthFields
+        ...strengthFields,
+        ...webSearchField
       }).strict()
     },
-    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns }) => runAndRecord({
+    async ({
+      prompt,
+      cwd,
+      timeout_ms,
+      worktree,
+      sandbox,
+      model,
+      effort,
+      best_of_n,
+      resume,
+      continue: cont,
+      max_turns,
+      fork_session,
+      disable_web_search
+    }) => runAndRecord({
       prompt,
       cwd,
       timeoutMs: timeout_ms,
@@ -27114,7 +27214,9 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       bestOfN: best_of_n,
       resumeSessionId: resume,
       continueSession: cont,
-      maxTurns: max_turns
+      maxTurns: max_turns,
+      forkSession: fork_session,
+      disableWebSearch: disable_web_search
     })
   );
   server.registerTool(
@@ -27141,7 +27243,20 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         ...strengthFields
       }).strict()
     },
-    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns }) => runAndRecord({
+    async ({
+      prompt,
+      cwd,
+      timeout_ms,
+      worktree,
+      sandbox,
+      model,
+      effort,
+      best_of_n,
+      resume,
+      continue: cont,
+      max_turns,
+      fork_session
+    }) => runAndRecord({
       prompt,
       cwd,
       timeoutMs: timeout_ms,
@@ -27153,23 +27268,39 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       bestOfN: best_of_n,
       resumeSessionId: resume,
       continueSession: cont,
-      maxTurns: max_turns
+      maxTurns: max_turns,
+      forkSession: fork_session
     })
   );
   server.registerTool(
     "grok_build_verify",
     {
-      description: "Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. " + COMMIT_SIGNALS + " May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
+      description: "Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer's summary and checklist as text; otherwise verificationError with grok's reason (grok asks the model no second time) and summary is grok's own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects \u2014 measured). " + COMMIT_SIGNALS + " May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
       inputSchema: object({
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
         timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe("Default 180000 (3 min). At most 2147483647 (a longer timer fires at once \u2014 A46)."),
         worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
-        ...strengthFields
+        ...strengthFields,
+        ...webSearchField
       }).strict()
     },
-    async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns }) => runAndRecord({
+    async ({
+      prompt,
+      cwd,
+      timeout_ms,
+      worktree,
+      sandbox,
+      model,
+      effort,
+      best_of_n,
+      resume,
+      continue: cont,
+      max_turns,
+      fork_session,
+      disable_web_search
+    }) => runAndRecord({
       prompt,
       cwd,
       timeoutMs: timeout_ms,
@@ -27181,7 +27312,9 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       bestOfN: best_of_n,
       resumeSessionId: resume,
       continueSession: cont,
-      maxTurns: max_turns
+      maxTurns: max_turns,
+      forkSession: fork_session,
+      disableWebSearch: disable_web_search
     })
   );
   server.registerTool(

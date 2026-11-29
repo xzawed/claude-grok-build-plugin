@@ -34,6 +34,7 @@
 | §16 인자 해석 — 맨 단어·프롬프트 플래그·숨은 플래그 | 2026-10-09 · 2026-10-12 · 2026-10-28 · 2026-11-04 · 2026-11-28 · 2026-11-29 | 1.0.44 (win32, 버릴 홈·합성 세션·401 루프백; 숨은 플래그는 clap 탐침 둘) · 숨은 플래그의 분류만 2026-10-12에 1.0.50으로 다시 갈랐다(1.0.44와 같다) · 2026-10-28에 1.0.70으로 다시 갈랐다(win32 — 표에 없던 플래그 열 개, 머리 "1.0.70 표면") · 프롬프트 없는 대화형 실행과 `--memory-flush`는 2026-11-04에 1.0.70으로 (win32, 404 루프백) · 2026-11-28에 1.0.92로 다시 쟀다 — 문법이 바뀐 곳은 절 끝 "1.0.92 재측정"이 이긴다(win32, 404 루프백) · 값 플래그 뒤의 `--`는 2026-11-29에 1.0.92로(win32, 404 루프백) |
 | §17 HTTP 402 — 결제·사용량으로 거절된 턴 | 2026-11-04 · 2026-11-29 | 1.0.70 (실제 구독 위임 넷의 응답 — `docs/09` §4 J) · 1.0.92 (win32, 버릴 홈·합성 세션, 주 턴에만 402로 답하는 루프백 — 오류 봉투·stderr·본문 모양 넷과 404 대조) |
 | §18 읽기 명령 — `usage`·`du`·`worktree gc --dry-run`·`sessions` | 2026-11-29 | 1.0.92 (win32, 버릴 홈·합성 세션·실제 세션 둘을 시드로, 모든 요청을 기록하는 404 루프백; 실제 홈에서는 `du --json`과 `sessions list` 하나) |
+| §19 위임 옵션 — `--disable-web-search`·`--json-schema`·`--fork-session` | 2026-11-29 | 1.0.13·1.0.30·1.0.92 (win32, 쿼터 0 — 가짜 모델·합성 세션·404 루프백) · 1.0.92 실세션 3턴(배포 번들) |
 
 > **1.0.41 표면 (2026-09-24, Docker, 쿼터 0):** `probe:contract`를 컨테이너에서 돌린 결과 플래그·
 > 서브커맨드는 1.0.30 스냅샷과 **동일**하고 `--no-auto-update`도 수용된다 — `NON_HEADLESS`/
@@ -1687,3 +1688,37 @@ docker run --rm --network host --privileged \
     exit 0이었다. 모두-401의 gc는 GET 셋(설정 둘·번들 하나)에서 멈췄다.
   - sessions는 stderr에 "…: Your auth token is invalid or expired. Run `grok login` to re-authenticate."를 남기고 로컬 세션을 찍었다.
   - gc는 같은 보고를 찍었다.
+
+## 19. 위임 옵션 — `--disable-web-search`·`--json-schema`·`--fork-session` (2026-11-29)
+
+잔여 계획 2차 순서 6번의 "잴 것"이다(설계 `docs/specs/2026-11-29-delegate-options-design.md`, 래퍼 대응 v0.2.60).
+
+**방법 (쿼터 0).** grok을 직접 띄웠다. 버릴 `GROK_HOME`에 합성 세션과, 자체 가짜 키를 가진 가짜 모델(`[models] default = "mock"`,
+`[model.mock]`의 `api_backend = "chat_completions"`, 루프백 `/v1` — 요청 본문을 그대로 적고 대본대로 답하거나 도구 호출을 강제한다)을 두고, grok의
+API 주소 둘은 모두 404로 답하는 루프백으로 돌렸다(A68 함정). 1.0.92와, x.ai의 배포 경로(`https://x.ai/cli/grok-<버전>-windows-x86_64.exe`)에서
+버릴 폴더로 받은 1.0.13·1.0.30. 세 플래그는 세 버전의 도움말에 모두 있고, 아래는 세 버전에서 같았다(도구 수만 1.0.13 25개, 나머지 26개).
+
+- **`--disable-web-search`.** 모델에 제시되는 도구에서 `web_search` 하나가 빠진다. 이름이 `web_fetch`인 도구는 어느 버전의 목록에도 없다.
+  가짜 모델이 `web_search` 호출을 강제하면: 플래그 없이는 grok이 실행해 Responses API(`POST /v1/responses`)로 요청을 하나 더 보냈고(루프백이라
+  404 — "*Tool `web_search` failed: Responses API returned 404*"), 플래그가 있으면 "*Failed to parse arguments for tool `web_search`: Tool not found:
+  web_search*"로 거부하고 그 요청을 보내지 않았다. `search_tool`·`use_tool`(사용자가 설정한 MCP 서버의 도구)은 그대로다.
+- **`--json-schema <S>`.** 주 턴 요청에 `response_format: {type: "json_schema", json_schema: {name: "structured_output", schema: S, strict: true}}`가
+  실린다(도구는 그대로 제시). 봉투: 맞는 답이면 `structuredOutput: <객체>`; JSON이 아니면 `structuredOutput: null`·`structuredOutputError: "model output
+  was not valid JSON: …"`; 스키마에 어긋나면 `"output does not match the required schema: …"`(1.0.92). 어느 쪽이든 다시 묻지 않는다 — 모델 호출 1,
+  exit 0, `end_turn`. `text`는 모델의 글 그대로다.
+- **`--fork-session`.** `--resume <id> --fork-session`은 새 id로 돌고 원래 세션 폴더의 파일은 sha256까지 그대로다(1.0.92에서 파일 16개). 포크의 주 턴은
+  원래 대화(메시지 일곱)를 이어 보냈다. `--session-id <uuid>`를 곁에 주면 grok이 그 id를 포크의 id로 쓰고 그 이름의 폴더를 만든다. 다른 `--cwd`를
+  주어도 포크는 원래 세션의 폴더에서 돈다(봉투의 `cwd`). 포크 없는 `--resume` + `--session-id`는 exit 1 — "*--session-id can only be used with
+  --continue or --resume if --fork-session is also specified.*"
+
+**실세션 3턴 (1.0.92, 배포 번들 — 빌드한 v0.2.60 후보, 버릴 git 저장소).**
+1. `grok_build_verify`("hello.txt에 ok"): `completed`·`filesChanged: ["hello.txt"]`·`committed: false`, `structuredOutput`이 스키마 모양(체크리스트 둘 —
+   `pass`·`not_run`, 위험 없음). ⚠️ 스키마 아래 모델의 **모든** 메시지가 JSON이었다 — 봉투의 `text`에 진행 메모 둘(도구 호출 앞)과 마지막 답, JSON
+   셋이 빈 줄로 이어져 있었고 `structuredOutput`은 마지막 것이었다(102,977 토큰, 4턴). 래퍼가 `summary`를 그 글 대신 마지막 답을 펼친 글로 두는 이유다.
+2. `grok_build_delegate` + `disable_web_search`("웹을 한 번 검색하라, 못 하면 NO_WEB"): `completed`, 답은 NO_WEB. 세션의 `tool_definitions.json`은 도구 25개,
+   `web_search` 없음; 대화 기록에 `web_search`는 0번. 모델은 `search_tool`("web search")을 불렀고, 그것은 이 머신의 사용자 MCP 도구(웹 검색이 아닌 것)를
+   돌려줬다 — MCP 경로가 그대로라는 실세션의 확인이다(48,452 토큰).
+3. 1의 세션을 `fork_session: true`로 이어 한 턴: 새 `sessionId`(래퍼가 만든 v4 id 그대로), 앞선 대화를 기억했고("hello.txt"), 원래 세션 폴더의 파일 18개는
+   sha256까지 그대로였다. 포크 폴더는 원래 세션과 같은 작업 폴더 키 아래에 생겼다(27,691 토큰).
+
+재지 않은 것: 원래 세션에 잘린 프롬프트 파일(A59)이 있을 때 포크가 그것을 복사하는지; 1.0.13·1.0.30의 스키마 위반 문구; 사용자 MCP 서버의 웹 도구.

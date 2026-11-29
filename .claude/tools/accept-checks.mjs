@@ -239,14 +239,16 @@ export async function gradeEra({ era, server, hook, iso, expected, open, include
         r.isError && r.text.includes('worktreee'), r.isError ? 'refused by name' : 'ACCEPTED — would run without isolation');
     }
 
-    // A14 — plan takes the same fields as verify (schema advertised == schema meant)
+    // A14 — plan takes the same fields as verify (schema advertised == schema meant), all but disable_web_search: since
+    // v0.2.60 (docs/specs/2026-11-29-delegate-options-design.md) that field is delegate's and verify's only, and plan's strict
+    // schema refuses it (A21) rather than dropping it. A bundle older than that has no such field, so the rule is the same there.
     {
       const tools = await session.listTools();
       // Code-unit order, the same on every machine: the two lists are compared, not shown.
       const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
       const props = (n) => Object.keys(tools.find((t) => t.name === n)?.inputSchema?.properties ?? {}).sort(byCodeUnit);
       const plan = props('grok_build_plan');
-      const verify = props('grok_build_verify');
+      const verify = props('grok_build_verify').filter((p) => p !== 'disable_web_search');
       // Non-empty too: this reads the SDK's JSON Schema output, and two empty lists are equal — a schema
       // that lost `properties` would pass as "plan=0 verify=0" (review of v0.2.41's SDK bump).
       check('A14', 'plan advertises the same fields as verify',

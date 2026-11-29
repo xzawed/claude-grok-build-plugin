@@ -1709,7 +1709,9 @@ API 주소 둘은 모두 404로 답하는 루프백으로 돌렸다(A68 함정).
 - **`--fork-session`.** `--resume <id> --fork-session`은 새 id로 돌고 원래 세션 폴더의 파일은 sha256까지 그대로다(1.0.92에서 파일 16개). 포크의 주 턴은
   원래 대화(메시지 일곱)를 이어 보냈다. `--session-id <uuid>`를 곁에 주면 grok이 그 id를 포크의 id로 쓰고 그 이름의 폴더를 만든다. 다른 `--cwd`를
   주어도 포크는 원래 세션의 폴더에서 돈다(봉투의 `cwd`). 포크 없는 `--resume` + `--session-id`는 exit 1 — "*--session-id can only be used with
-  --continue or --resume if --fork-session is also specified.*"
+  --continue or --resume if --fork-session is also specified.*" `--continue --fork-session --session-id <uuid>`(1.0.92)도 그 id로 돌았고, 이어받은 대화를
+  보냈으며, 포크 폴더는 이어받은 세션과 같은 작업 폴더 키 아래에 생겼고, 이어받은 세션의 파일은 그대로였다 — 래퍼가 continue 뒤 새 id로 세션의 폴더를
+  찾아도(`resolveSessionCwd`) 같은 폴더가 나온다(v0.2.60 머지 전 Grok 반증이 남긴 질문).
 
 **실세션 3턴 (1.0.92, 배포 번들 — 빌드한 v0.2.60 후보, 버릴 git 저장소).**
 1. `grok_build_verify`("hello.txt에 ok"): `completed`·`filesChanged: ["hello.txt"]`·`committed: false`, `structuredOutput`이 스키마 모양(체크리스트 둘 —
@@ -1721,8 +1723,11 @@ API 주소 둘은 모두 404로 답하는 루프백으로 돌렸다(A68 함정).
 3. 1의 세션을 `fork_session: true`로 이어 한 턴: 새 `sessionId`(래퍼가 만든 v4 id 그대로), 앞선 대화를 기억했고("hello.txt"), 원래 세션 폴더의 파일 18개는
    sha256까지 그대로였다. 포크 폴더는 원래 세션과 같은 작업 폴더 키 아래에 생겼다(27,691 토큰).
 
-**포크와 떼어 둔 프롬프트(A59, 1.0.92, 쿼터 0).** 120 KB 프롬프트(`--prompt-file`)로 만든 원래 세션에는 `prompts/prompt_0.txt`가 생겼다. 그 세션을
-`--fork-session --session-id <uuid>`로 포크하자 포크 폴더에는 `prompts/`가 없었다 — 복사하지 않는다. 원래 세션의 파일은 그대로였다. 래퍼의 A59는 포크 폴더를
-(래퍼가 만든 id라) 새 세션으로 본다 — 이 측정이 그 전제다.
+**포크의 기록과 떼어 둔 프롬프트(A59, 1.0.92 — 실세션 포크의 파일, 그리고 쿼터 0).** 포크의 `chat_history.jsonl`은 원래 세션의 기록 **전체**로 시작한다 —
+실세션 포크에서 앞의 63,433바이트가 원래 파일 전체와 바이트까지 같았다(그 `prompt_index: 0` 턴 포함). 그 뒤에 "*This session was forked from another
+session.*" 안내와 이 실행의 턴이 **다음** `prompt_index`(1)로 온다(`rewind_points.jsonl`도 1). 120 KB 프롬프트(`--prompt-file`)로 만든 원래 세션에는
+`prompts/prompt_0.txt`가 생겼지만 포크 폴더에는 `prompts/`가 복사되지 않았다. 포크 자신의 120 KB 프롬프트는 원래가 짧든 길든 `prompts/prompt_1.txt`로
+쓰였다. 원래 세션의 파일은 그대로였다. 그래서 래퍼(v0.2.60)는 포크 폴더를 resume처럼 읽는다 — 프롬프트 파일 목록은 비어 있고, 기록은 원래 기록의 크기부터
+읽는다. 첫 구현은 래퍼가 만든 id라 새 세션으로 보아 복사된 턴 0을 이 실행의 것으로 읽었다(v0.2.60 머지 전 리뷰의 MAJOR).
 
 재지 않은 것: 1.0.13·1.0.30의 스키마 위반 문구; 1.0.13·1.0.30에서 포크와 떼어 둔 프롬프트; 사용자 MCP 서버의 웹 도구.

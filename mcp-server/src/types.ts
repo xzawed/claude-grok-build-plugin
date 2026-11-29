@@ -160,7 +160,8 @@ export interface DelegateResult {
   paymentRequired?: boolean;
   /**
    * A completed verify run whose envelope carried grok's `structuredOutput` in the fixed schema's shape: the checklist as
-   * fields. `summary` stays grok's own final text.
+   * fields. `summary` is then that answer rendered as text (renderVerifyReport), not grok's own text — which, under the
+   * strict schema, held every message the model wrote as JSON (measured).
    */
   verification?: VerifyReport;
   /**

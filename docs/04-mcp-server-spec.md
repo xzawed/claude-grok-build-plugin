@@ -186,10 +186,12 @@ Windows에서는 grok이 **여는** 이름으로 찾는다 — grok의 파일 �
 - **`fork_session`.** 이어받은 세션의 대화를 **새 세션 id**로 잇고 원래 세션은 그대로 둔다(실세션에서 원래 세션 폴더의 파일 18개가 하나도
   바뀌지 않았다). 래퍼가 `--session-id`로 새 id를 미리 정하므로(grok은 `--fork-session` 옆에서만 받는다 — 포크 없는 resume에 주면 exit 1)
   봉투를 찍지 못한 실행에도 핸들이 남는다(B1, A53 규칙 그대로). 응답의 `sessionId`가 그 포크의 id다. 포크는 원래 세션의 폴더에서 돈다
-  (`--resume`이 `--cwd`를 덮어쓰는 것과 같다) — `resumedCwd`와 그 안내가 그대로 적용된다.
+  (`--resume`이 `--cwd`를 덮어쓰는 것과 같다) — `resumedCwd`와 그 안내가 그대로 적용된다. 잰 범위: resume 포크는 1.0.13·1.0.30·1.0.92,
+  continue 포크는 1.0.92. 포크의 기록은 원래 기록 전체로 시작하므로, 잘린 프롬프트 안내(A59)는 포크 폴더를 resume처럼 원래 기록의 크기부터 읽는다(계약 §19).
 - **`disable_web_search`.** grok의 내장 웹 검색 도구 `web_search`를 모델에 제시하지 않고, 모델이 그래도 부르면 grok이 "*Tool not found:
   web_search*"로 거부한다(그 Responses API 요청은 나가지 않았다). 사용자가 grok에 설정한 MCP 도구는 `search_tool`·`use_tool`로 그대로
-  닿는다 — 실세션에서 `search_tool`이 사용자의 MCP 도구를 돌려줬다. 그 안에 웹 도구가 있으면 이 플래그는 막지 않는다.
+  닿는다 — 실세션에서 `search_tool`이 사용자의 MCP 도구를 돌려줬다. 그 안에 웹 도구가 있으면 이 플래그는 막지 않는다. grok의 셸 도구
+  (`run_terminal_command`)도 남는다(플래그를 준 도구 목록에 있었다) — 네트워크 격리가 아니다; 그것은 `sandbox`다.
 
 계획만 세우고 실행하지 않는 흐름은 `grok_build_delegate`의 `mode` 필드가 아니라 별도
 tool `grok_build_plan`으로 구현돼 있다(아래 §2b 참고 — Phase 3 완료).

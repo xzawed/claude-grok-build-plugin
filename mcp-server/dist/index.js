@@ -24310,8 +24310,17 @@ function renderVerifyReport(r) {
   else lines.push("Remaining risks:", ...r.remainingRisks.map((x) => `- ${x}`));
   return lines.join("\n");
 }
+var VERIFY_ERROR_MAX_CHARS = 1e3;
+var VERIFY_ERROR_MESSAGE_CHARS = 300;
+function capText(s, max) {
+  if (s.length <= max) return s;
+  let cut = s.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 55296 && last <= 56319) cut = cut.slice(0, -1);
+  return `${cut}\u2026`;
+}
 function verificationOf(parsed) {
-  if (parsed.structuredOutputError !== void 0) return { verificationError: parsed.structuredOutputError };
+  if (parsed.structuredOutputError !== void 0) return { verificationError: capText(parsed.structuredOutputError, VERIFY_ERROR_MAX_CHARS) };
   if (parsed.structuredOutput === void 0) {
     return { verificationError: "grok\uC774 \uAD6C\uC870\uD654\uB41C \uAC80\uC99D \uACB0\uACFC(structuredOutput)\uB97C \uB3CC\uB824\uC8FC\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 summary\uC5D0 grok\uC758 \uAE00\uC774 \uC788\uC2B5\uB2C8\uB2E4." };
   }
@@ -24670,7 +24679,7 @@ function classifySpawnResult(r, input, ctx) {
   const verify = input.check ? verificationOf(parsed) : {};
   const summary = verify.verification ? renderVerifyReport(verify.verification) : parsed.text || "(no summary)";
   const commitMessage = committed === true ? commitNotice(ctx.moved, worktreePath, false) : void 0;
-  const message = verify.verificationError !== void 0 ? joinMessage(commitMessage, `\uAC80\uC99D \uCCB4\uD06C\uB9AC\uC2A4\uD2B8\uB97C \uD544\uB4DC\uB85C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${verify.verificationError}`) : commitMessage;
+  const message = verify.verificationError !== void 0 ? joinMessage(commitMessage, `\uAC80\uC99D \uCCB4\uD06C\uB9AC\uC2A4\uD2B8\uB97C \uD544\uB4DC\uB85C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${capText(verify.verificationError, VERIFY_ERROR_MESSAGE_CHARS)}`) : commitMessage;
   return finish({
     status: "completed",
     mode,
@@ -24899,7 +24908,12 @@ function historySize(folder) {
     return 0;
   }
 }
-function offloadSnapshot(mintedSessionId, resumeSessionId, index) {
+function offloadSnapshot(mintedSessionId, resumeSessionId, index, fork = false) {
+  if (fork) {
+    const original = sessionFolderOf(resumeSessionId, index);
+    if (mintedSessionId === void 0 || original === void 0) return void 0;
+    return { sessionId: mintedSessionId, minted: false, files: /* @__PURE__ */ new Map(), historyBytes: historySize(original) };
+  }
   if (mintedSessionId !== void 0) return { sessionId: mintedSessionId, minted: true, files: /* @__PURE__ */ new Map(), historyBytes: 0 };
   const folder = sessionFolderOf(resumeSessionId, index);
   if (folder === void 0 || resumeSessionId === void 0) return void 0;
@@ -25208,7 +25222,7 @@ async function runDelegate(mode, input, deps = {}) {
   if (!promptArgs.ok) {
     return { status: "grok_error", mode, billing, message: promptArgs.message, worktreePath };
   }
-  const offloadsBefore = mayBeCut(prompt) ? offloadSnapshot(mintedSessionId, input.resumeSessionId, sessionsIndex) : void 0;
+  const offloadsBefore = mayBeCut(prompt) ? offloadSnapshot(mintedSessionId, input.resumeSessionId, sessionsIndex, input.forkSession === true) : void 0;
   const args = [
     "--no-auto-update",
     ...input.plan ? ["--permission-mode", "plan", ...PLAN_DENY_ARGS, ...PLAN_DISALLOWED_TOOLS_ARGS] : ["--always-approve"],
@@ -25273,7 +25287,7 @@ async function runDelegate(mode, input, deps = {}) {
     annotated,
     prompt,
     sessionsIndex,
-    [mintedSessionId, annotated.sessionId, input.resumeSessionId],
+    [mintedSessionId, annotated.sessionId, input.forkSession === true ? void 0 : input.resumeSessionId],
     offloadsBefore,
     spawnedAt
   );
@@ -27147,10 +27161,10 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     best_of_n: number2().optional().describe("Removed in Grok CLI 1.0 \u2014 if set, the tool fails without spawning. Do not pass."),
     resume: string2().optional().describe("Opt-in --resume <sessionId> from a prior result.sessionId. Mutually exclusive with continue."),
     continue: boolean2().optional().describe("Opt-in --continue last session. Mutually exclusive with resume."),
-    fork_session: boolean2().optional().describe("Opt-in --fork-session, with resume or continue only (refused without spawning otherwise): the run continues that session's conversation under a new session id, which the result's sessionId names, and leaves the original session as it was (measured, grok 1.0.13\u20131.0.92). It runs in the original session's folder, as a resume does.")
+    fork_session: boolean2().optional().describe("Opt-in --fork-session, with resume or continue only (refused without spawning otherwise): the run continues that session's conversation under a new session id, which the result's sessionId names, and leaves the original session as it was (measured: with resume on grok 1.0.13\u20131.0.92, with continue on 1.0.92). It runs in the original session's folder, as a resume does.")
   };
   const webSearchField = {
-    disable_web_search: boolean2().optional().describe("Opt-in grok --disable-web-search: removes grok's built-in web_search tool, and grok refuses a call to it (measured, grok 1.0.13\u20131.0.92). MCP tools you configured for grok are not affected.")
+    disable_web_search: boolean2().optional().describe("Opt-in grok --disable-web-search: removes grok's built-in web_search tool, and grok refuses a call to it (measured, grok 1.0.13\u20131.0.92). MCP tools you configured for grok are not affected, and grok's shell tool stays \u2014 this is not network isolation (see sandbox).")
   };
   const caveatFor = (m, base) => {
     try {

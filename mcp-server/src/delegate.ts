@@ -1208,8 +1208,22 @@ export function renderVerifyReport(r: VerifyReport): string {
 }
 
 /** What a completed verify run adds from the envelope: the checklist as fields, or why it could not be read. */
+/**
+ * grok's structuredOutputError can quote the model's answer, and its length was never measured (the pre-merge review): the
+ * field keeps at most VERIFY_ERROR_MAX_CHARS of it and the message, which a caller shows to the user, a shorter part.
+ */
+export const VERIFY_ERROR_MAX_CHARS = 1000;
+export const VERIFY_ERROR_MESSAGE_CHARS = 300;
+export function capText(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let cut = s.slice(0, max);
+  const last = cut.charCodeAt(cut.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut = cut.slice(0, -1); // never leave half of a surrogate pair
+  return `${cut}…`;
+}
+
 function verificationOf(parsed: GrokResult): Pick<DelegateResult, 'verification' | 'verificationError'> {
-  if (parsed.structuredOutputError !== undefined) return { verificationError: parsed.structuredOutputError };
+  if (parsed.structuredOutputError !== undefined) return { verificationError: capText(parsed.structuredOutputError, VERIFY_ERROR_MAX_CHARS) };
   if (parsed.structuredOutput === undefined) {
     return { verificationError: 'grok이 구조화된 검증 결과(structuredOutput)를 돌려주지 않았습니다 — summary에 grok의 글이 있습니다.' };
   }
@@ -1689,7 +1703,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
   const summary = verify.verification ? renderVerifyReport(verify.verification) : (parsed.text || '(no summary)');
   const commitMessage = committed === true ? commitNotice(ctx.moved, worktreePath, false) : undefined;
   const message = verify.verificationError !== undefined
-    ? joinMessage(commitMessage, `검증 체크리스트를 필드로 읽지 못했습니다: ${verify.verificationError}`)
+    ? joinMessage(commitMessage, `검증 체크리스트를 필드로 읽지 못했습니다: ${capText(verify.verificationError, VERIFY_ERROR_MESSAGE_CHARS)}`)
     : commitMessage;
   return finish({
     status: 'completed', mode, billing,
@@ -2248,10 +2262,23 @@ interface OffloadSnapshot { sessionId: string; minted: boolean; files: ReadonlyM
 /**
  * The listing taken before the spawn, wherever the folder can be named then — undefined otherwise. A minted id can hold
  * nothing yet; a resume's folder is listed. It speaks for its own session id only.
+ *
+ * A fork (v0.2.60) is a resume in a new folder. MEASURED 2026-11-29 on grok 1.0.92 (quota 0, and a real fork's files): the
+ * fork's chat_history.jsonl starts with the original's whole history, byte for byte (its prompt_index 0 turn included),
+ * then "This session was forked" and this run's turn as the NEXT prompt_index; the fork writes its own offloaded prompt as
+ * prompts/prompt_1.txt after a one-turn original, and copies none of the original's prompts/. So a resume's listing is the
+ * right one, taken for the fork's id: no prompt files yet, and the history read from the original's size — never "turn 0
+ * of a minted folder", which read the copied turn as this run's (the pre-merge review's MAJOR). A continue's fork names its
+ * original only after the run, so it gets no listing, as a plain continue does.
  */
 function offloadSnapshot(
-  mintedSessionId: string | undefined, resumeSessionId: string | undefined, index: SessionsIndex,
+  mintedSessionId: string | undefined, resumeSessionId: string | undefined, index: SessionsIndex, fork = false,
 ): OffloadSnapshot | undefined {
+  if (fork) {
+    const original = sessionFolderOf(resumeSessionId, index);
+    if (mintedSessionId === undefined || original === undefined) return undefined;
+    return { sessionId: mintedSessionId, minted: false, files: new Map(), historyBytes: historySize(original) };
+  }
   if (mintedSessionId !== undefined) return { sessionId: mintedSessionId, minted: true, files: new Map(), historyBytes: 0 };
   const folder = sessionFolderOf(resumeSessionId, index);
   if (folder === undefined || resumeSessionId === undefined) return undefined;
@@ -2769,7 +2796,9 @@ export async function runDelegate(
   // A59: a prompt grok may cut. The prompt files its session folder already holds, wherever that folder can be named now —
   // none under a freshly minted id, the listing of a resume the index finds — so a file an earlier turn left is never
   // taken for this run's. A continue's session is named only after the run.
-  const offloadsBefore = mayBeCut(prompt) ? offloadSnapshot(mintedSessionId, input.resumeSessionId, sessionsIndex) : undefined;
+  const offloadsBefore = mayBeCut(prompt)
+    ? offloadSnapshot(mintedSessionId, input.resumeSessionId, sessionsIndex, input.forkSession === true)
+    : undefined;
 
   const args = [
     '--no-auto-update',
@@ -2840,7 +2869,10 @@ export async function runDelegate(
   const started = result.status === 'completed' || !refusedBeforeStart(r);
   const annotated = annotateResumedCwd(result, input, effectiveCwd,
     { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true }, sessionsIndex);
-  return noteOffload(annotated, prompt, sessionsIndex, [mintedSessionId, annotated.sessionId, input.resumeSessionId],
+  // A fork leaves the original session's folder untouched (measured — contract §19), so that folder is not searched for
+  // this run's prompt file: its turns and files are an earlier run's, and the fork's folder holds this run's.
+  return noteOffload(annotated, prompt, sessionsIndex,
+    [mintedSessionId, annotated.sessionId, input.forkSession === true ? undefined : input.resumeSessionId],
     offloadsBefore, spawnedAt);
 }
 

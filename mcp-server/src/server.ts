@@ -232,11 +232,11 @@ export function buildServer(
     best_of_n: z.number().optional().describe('Removed in Grok CLI 1.0 — if set, the tool fails without spawning. Do not pass.'),
     resume: z.string().optional().describe('Opt-in --resume <sessionId> from a prior result.sessionId. Mutually exclusive with continue.'),
     continue: z.boolean().optional().describe('Opt-in --continue last session. Mutually exclusive with resume.'),
-    fork_session: z.boolean().optional().describe('Opt-in --fork-session, with resume or continue only (refused without spawning otherwise): the run continues that session\'s conversation under a new session id, which the result\'s sessionId names, and leaves the original session as it was (measured, grok 1.0.13–1.0.92). It runs in the original session\'s folder, as a resume does.'),
+    fork_session: z.boolean().optional().describe('Opt-in --fork-session, with resume or continue only (refused without spawning otherwise): the run continues that session\'s conversation under a new session id, which the result\'s sessionId names, and leaves the original session as it was (measured: with resume on grok 1.0.13–1.0.92, with continue on 1.0.92). It runs in the original session\'s folder, as a resume does.'),
   };
   // Bundle 6: delegate and verify only — the enhancement backlog leaves it off plan, whose schema therefore refuses it (A21).
   const webSearchField = {
-    disable_web_search: z.boolean().optional().describe('Opt-in grok --disable-web-search: removes grok\'s built-in web_search tool, and grok refuses a call to it (measured, grok 1.0.13–1.0.92). MCP tools you configured for grok are not affected.'),
+    disable_web_search: z.boolean().optional().describe('Opt-in grok --disable-web-search: removes grok\'s built-in web_search tool, and grok refuses a call to it (measured, grok 1.0.13–1.0.92). MCP tools you configured for grok are not affected, and grok\'s shell tool stays — this is not network isolation (see sandbox).'),
   };
 
   /** delegate/plan/verify share one shape: auth pre-check → run → record → isError by status. */

@@ -10,7 +10,8 @@ Otherwise call `grok_build_verify` with the user's task as `prompt` and an **abs
 pass/fail/not_run, `note`) and `remainingRisks` are that checklist as fields — call out every `fail` and every `not_run`, and
 never report a `not_run` check as passed. When it carries `verificationError` instead, the checklist could not be read as
 fields: say so, and read the checklist from `summary`. Pass `disable_web_search: true` only when the user asks that grok not
-search the web — it removes grok's own web search tool, not MCP tools they configured for grok. Show the `message` of `billingCaveat` when the result
+search the web — it removes grok's own web search tool, not MCP tools they configured for grok,
+and grok's shell stays, so it is not network isolation. Show the `message` of `billingCaveat` when the result
 carries one (a warning about grok's `config.toml`; do not stop on it). A completed result can also
 carry a `message` — show it whenever there is one: besides a commit notice, it can say that the
 prompt, with any files it @-mentions or skill it invokes, was too long for grok (its request to the model left out part

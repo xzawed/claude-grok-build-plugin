@@ -26693,6 +26693,8 @@ var fail = (message, output) => ({ ok: false, message, ...output ? { outputTail:
 var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var num2 = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
 var str = (v) => typeof v === "string" ? v : void 0;
+var optNum = (v) => v === void 0 || v === null ? void 0 : num2(v) ?? "unreadable";
+var optStr = (v) => v === void 0 || v === null ? void 0 : str(v) ?? "unreadable";
 function parseJson(text) {
   try {
     return JSON.parse(text);
@@ -26716,7 +26718,8 @@ function tokenCounts(o) {
   if (inputTokens === void 0 || outputTokens === void 0 || totalTokens === void 0 || modelCalls === void 0) return void 0;
   const optional2 = {};
   for (const k of ["cachedReadTokens", "cacheCreationTokens", "reasoningTokens"]) {
-    const v = num2(o[k]);
+    const v = optNum(o[k]);
+    if (v === "unreadable") return void 0;
     if (v !== void 0) optional2[k] = v;
   }
   return { inputTokens, outputTokens, totalTokens, modelCalls, ...optional2 };
@@ -26732,11 +26735,10 @@ function byModel(o) {
   }
   return out;
 }
+var USAGE_SHAPE = "grok usage\uC758 \uCD9C\uB825\uC774 1.0.92\uC5D0\uC11C \uC7B0 JSON \uBAA8\uC591\uC774 \uC544\uB2D9\uB2C8\uB2E4.";
 function parseSessionUsage(stdout, turn) {
   const j = parseJson(stdout);
-  if (!isObj(j) || typeof j.sessionId !== "string") {
-    return fail("grok usage\uC758 \uCD9C\uB825\uC774 1.0.92\uC5D0\uC11C \uC7B0 JSON \uBAA8\uC591\uC774 \uC544\uB2D9\uB2C8\uB2E4.", stdout);
-  }
+  if (!isObj(j) || typeof j.sessionId !== "string") return fail(USAGE_SHAPE, stdout);
   let scope = j.session;
   if (turn !== void 0) {
     scope = (Array.isArray(j.turns) ? j.turns : []).find((t) => isObj(t) && t.turnNumber === turn);
@@ -26746,8 +26748,9 @@ function parseSessionUsage(stdout, turn) {
   if (!counts) return fail("grok usage\uC758 \uCD9C\uB825\uC5D0 \uD1A0\uD070 \uC218\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uB4E4\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", stdout);
   const models = byModel(isObj(scope) ? scope.modelUsage : void 0);
   if (models === "unreadable") return fail("grok usage\uC758 \uCD9C\uB825\uC5D0 \uBAA8\uB378\uBCC4 \uD1A0\uD070 \uC218\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uB4E4\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", stdout);
-  const updatedAt = str(j.updatedAt);
-  const model = isObj(scope) ? str(scope.primaryModelId) : void 0;
+  const updatedAt = optStr(j.updatedAt);
+  const model = isObj(scope) ? optStr(scope.primaryModelId) : void 0;
+  if (updatedAt === "unreadable" || model === "unreadable") return fail(USAGE_SHAPE, stdout);
   return {
     ok: true,
     sessionId: j.sessionId,
@@ -26772,10 +26775,13 @@ function parseDu(stdout) {
   }
   if (j.worktrees !== void 0 && !Array.isArray(j.worktrees)) return fail(DU_SHAPE, stdout);
   const topLevelDirs = Array.isArray(dirs) ? dirs.map((d) => ({ name: d.name, bytes: d.bytes })) : void 0;
-  const schemaVersion = num2(j.schema_version);
-  const grokHome2 = str(j.grok_home);
-  const rootFilesBytes = num2(j.root_files_bytes);
-  const registry2 = str(j.registry);
+  const schemaVersion = optNum(j.schema_version);
+  const grokHome2 = optStr(j.grok_home);
+  const rootFilesBytes = optNum(j.root_files_bytes);
+  const registry2 = optStr(j.registry);
+  if (schemaVersion === "unreadable" || grokHome2 === "unreadable" || rootFilesBytes === "unreadable" || registry2 === "unreadable") {
+    return fail(DU_SHAPE, stdout);
+  }
   return {
     ok: true,
     ...schemaVersion === void 0 ? {} : { schemaVersion },
@@ -26793,22 +26799,24 @@ function gcPreviewArgs(maxAgeDays) {
   const hours = Math.max(1, Math.round(maxAgeDays * 24));
   return ["worktree", "gc", "--dry-run", "--max-age", `${hours}h`];
 }
-var GC_COUNTS = {
-  deadRecords: /^[ \t]*Dead records removed:[ \t]*(\d{1,12})[ \t]*\r?$/m,
-  expiredWorktrees: /^[ \t]*Expired worktrees removed:[ \t]*(\d{1,12})[ \t]*\r?$/m,
-  skippedGuarded: /^[ \t]*Skipped \(guarded\):[ \t]*(\d{1,12})[ \t]*\r?$/m
+var GC_DRY_RUN_LINE = "Dry run: no changes made.";
+var GC_LABELS = {
+  deadRecords: "Dead records removed:",
+  expiredWorktrees: "Expired worktrees removed:",
+  skippedGuarded: "Skipped (guarded):"
 };
-var GC_DRY_RUN_LINE = /^[ \t]*Dry run: no changes made\.[ \t]*\r?$/m;
+var GC_COUNT_RE = /^[ \t]*(\d{1,12})$/;
 function parseGcReport(stdout) {
-  const text = stripAnsi(stdout);
+  const lines = stripAnsi(stdout).split(/\r?\n/).map((l) => l.trim());
   const shape = "grok worktree gc --dry-run\uC758 \uBCF4\uACE0\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC774 \uC544\uB2D9\uB2C8\uB2E4.";
-  if (!GC_DRY_RUN_LINE.test(text)) return fail(shape, stdout);
+  if (!lines.includes(GC_DRY_RUN_LINE)) return fail(shape, stdout);
   const counts = {};
-  for (const [k, re] of Object.entries(GC_COUNTS)) {
-    const m = re.exec(text);
-    if (m) counts[k] = Number(m[1]);
+  for (const [k, label] of Object.entries(GC_LABELS)) {
+    const found = lines.filter((l) => l.startsWith(label));
+    const m = found.length === 1 ? GC_COUNT_RE.exec(found[0].slice(label.length)) : null;
+    if (!m) return fail(shape, stdout);
+    counts[k] = Number(m[1]);
   }
-  if (Object.keys(counts).length === 0) return fail(shape, stdout);
   return { ok: true, dryRun: true, ...counts, report: stdout };
 }
 var SESSIONS_LIMIT_DEFAULT = 20;
@@ -26834,15 +26842,17 @@ function sessionsArgs(action, o) {
 var SESSION_LINE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-z-])/i;
 var CONTINUATION_RE = /^[ \t]+\S/;
 var EMPTY_LINE = "No sessions found.";
-var TOTAL_RE = /^Total:[ \t]*(\d{1,9})$/;
-var isTableLine = (t) => /^SESSION ID\b/.test(t) || /^\([^()]{0,200}\)$/.test(t);
-var UNPARSED_MAX = 20;
-function parseSessions(stdout, stderr) {
+var NO_LABEL = "(no label)";
+var LIST_HEADER = "SESSION ID CREATED UPDATED SOURCE SUMMARY";
+var isListHeader = (t) => t.split(/[ \t]+/).join(" ") === LIST_HEADER;
+var TOTAL_RE = /^Total: (0|[1-9]\d{0,8})$/;
+var SHOWN_MAX = 20;
+function parseSessions(stdout, stderr, action) {
   const sessions = [];
   const unparsed = [];
   let total;
   let tableLines = 0;
-  let sawEmptyLine = false;
+  let emptyLines = 0;
   let current;
   for (const line of stripAnsi(stdout).split(/\r?\n/)) {
     const m = SESSION_LINE_RE.exec(line);
@@ -26858,32 +26868,39 @@ function parseSessions(stdout, stderr) {
     current = void 0;
     const t = line.trim();
     if (t === "") continue;
-    if (t === EMPTY_LINE) {
-      sawEmptyLine = true;
-      continue;
-    }
-    if (isTableLine(t)) {
+    if (action === "list" && (t === NO_LABEL || isListHeader(t))) {
       tableLines += 1;
       continue;
     }
-    const tm = total === void 0 ? TOTAL_RE.exec(t) : null;
+    if (action === "list" && t === EMPTY_LINE) emptyLines += 1;
+    const tm = action === "search" && total === void 0 ? TOTAL_RE.exec(t) : null;
     if (tm) {
       total = Number(tm[1]);
       continue;
     }
     unparsed.push(t);
   }
-  const shape = "grok sessions\uC758 \uCD9C\uB825\uC744 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.";
-  const measuredEmpty = unparsed.length === 0 && tableLines === 0 && (total === void 0 ? sawEmptyLine : total === 0);
-  if (sessions.length === 0 && !measuredEmpty) return fail(shape, stdout);
-  const warnings = stripAnsi(stderr).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^warning:/i.test(l));
+  const errLines = stripAnsi(stderr).split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== "");
+  const warnings = errLines.filter((l) => /^warning:/i.test(l));
+  const otherStderr = errLines.filter((l) => !/^warning:/i.test(l));
+  if (sessions.length === 0) {
+    const measuredEmpty = tableLines === 0 && (action === "list" ? emptyLines > 0 && unparsed.length === emptyLines : total === 0 && unparsed.length === 0);
+    if (!measuredEmpty) return fail("grok sessions\uC758 \uCD9C\uB825\uC744 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4.", stdout);
+    if (otherStderr.length > 0) {
+      return fail("grok sessions\uAC00 \uBE48 \uBAA9\uB85D\uACFC \uD568\uAED8 stderr\uC5D0 1.0.92\uC5D0\uC11C \uC7B0 \uC801 \uC5C6\uB294 \uC904\uC744 \uB0A8\uACA8, \uBE48 \uBAA9\uB85D\uC73C\uB85C \uBCF4\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", stdout);
+    }
+    return { ok: true, count: 0, sessions, warnings, ...total === void 0 ? {} : { total } };
+  }
   return {
     ok: true,
     count: sessions.length,
     sessions,
     warnings,
+    ...otherStderr.length === 0 ? {} : { otherStderr: otherStderr.slice(0, SHOWN_MAX) },
+    ...otherStderr.length > SHOWN_MAX ? { otherStderrCount: otherStderr.length } : {},
     ...total === void 0 ? {} : { total },
-    ...unparsed.length === 0 ? {} : { unparsedLines: unparsed.slice(0, UNPARSED_MAX) }
+    ...unparsed.length === 0 ? {} : { unparsedLines: unparsed.slice(0, SHOWN_MAX) },
+    ...unparsed.length > SHOWN_MAX ? { unparsedLineCount: unparsed.length } : {}
   };
 }
 function grokErrorMessage(stderr) {
@@ -26915,8 +26932,11 @@ async function runRead(run, mode, args, opts, what, parse2) {
   if (out.cutShort) {
     return { ok: false, message: `${what}\uC758 \uCD9C\uB825\uC774 \uB05D\uAE4C\uC9C0 \uC624\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 \uC0C1\uD55C\uC5D0 \uAC78\uB838\uAC70\uB098, grok\uC774 \uB05D\uB09C \uB4A4\uC5D0\uB3C4 \uBB34\uC5C7\uC778\uAC00\uAC00 \uCD9C\uB825\uC744 \uC950\uACE0 \uC788\uC5C8\uC2B5\uB2C8\uB2E4.` };
   }
-  return parse2(out.stdout, out.stderr, result);
+  const parsed = parse2(out.stdout, out.stderr, result);
+  if (isFailure(parsed) && parsed.stderrTail === void 0 && result.stderrTail) return { ...parsed, stderrTail: result.stderrTail };
+  return parsed;
 }
+var isFailure = (r) => r.ok === false;
 function readSessionUsage(run, mode, input) {
   if (!isSessionId(input.sessionId)) return Promise.resolve(fail("session_id\uB294 \uC138\uC158 UUID\uC5EC\uC57C \uD569\uB2C8\uB2E4(\uC704\uC784 \uACB0\uACFC\uC758 sessionId)."));
   if (input.turn !== void 0 && !(Number.isSafeInteger(input.turn) && input.turn >= 1)) {
@@ -26948,7 +26968,7 @@ async function readGrokSessions(run, mode, input) {
   const args = sessionsArgs(input.action, { limit: input.limit ?? SESSIONS_LIMIT_DEFAULT, all: input.all, query: input.query });
   const scope = input.action === "list" && input.all === true ? "all" : "folder";
   return runRead(run, mode, args, input, `grok sessions ${input.action}`, (stdout, stderr, result) => {
-    const r = parseSessions(stdout, stderr);
+    const r = parseSessions(stdout, stderr, input.action);
     return r.ok ? { ...r, action: input.action, scope, cwd: result.cwd } : r;
   });
 }
@@ -27188,7 +27208,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_worktree",
     {
-      description: "Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report \u2014 or with apply, remove \u2014 worktrees older than max_age_days; dry run by default). Never auto-commits. Two read-only actions look at GROK'S OWN home (~/.grok) and grok's own worktrees instead, not the wrapper's: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` \u2014 what grok's own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI's API for its settings and bundles (measured on grok 1.0.92 \u2014 no model call). A report grok did not call a dry run is a failure, never a preview.",
+      description: "Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report \u2014 or with apply, remove \u2014 worktrees older than max_age_days; dry run by default). Never auto-commits. Two read-only actions look at GROK'S OWN home (~/.grok) and grok's own worktrees instead, not the wrapper's: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` \u2014 what grok's own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI's API for its settings and bundles (measured on grok 1.0.92 \u2014 no model call). A report grok did not call a dry run, or one without its three counts each on one line, is a failure, never a preview.",
       inputSchema: object({
         action: _enum(["list", "diff", "apply", "remove", "prune", "grok_du", "grok_gc_preview"]).describe("Lifecycle action, or one of the two reads of grok's own home (grok_du, grok_gc_preview)."),
         cwd: string2().describe("Absolute path of the main repository. For grok_du and grok_gc_preview: the folder grok runs in (a relative GROK_HOME resolves there)."),
@@ -27232,7 +27252,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_sessions",
     {
-      description: "Read grok's own session records and return each session's id with the lines grok printed for it: list (the recent sessions of cwd's folder, or of every folder with all:true) or search (by keyword in summaries and first prompts \u2014 cwd's folder only, as grok searches). Read-only: never deletes. Each call sends one GET to xAI's API for cloud sessions, authenticated when grok holds a session (measured on grok 1.0.92 \u2014 no model call); search sends the query in it. When that fails, warnings says so and the local sessions still come back. The result names the folder grok ran in (cwd), search carries grok's total, and lines of a kind not seen from grok ride along in unparsedLines; output this tool cannot read at all is a failure, never an empty list. Writes no history row. An id fits grok_build_delegate's resume and grok_build_usage's session_id.",
+      description: `Read grok's own session records and return each session's id with the lines grok printed for it: list (the recent sessions of cwd's folder, or of every folder with all:true) or search (by keyword in summaries and first prompts \u2014 cwd's folder only, as grok searches). Read-only: never deletes. Each call sends one GET to xAI's API for cloud sessions, authenticated when grok holds a session (measured on grok 1.0.92 \u2014 no model call); search sends the query in it. When that fails, warnings says so and the local sessions still come back. The result names the folder grok ran in (cwd), search carries grok's total, and lines of a kind not seen from grok ride along \u2014 stdout's in unparsedLines, stderr's in otherStderr (20 each at most, with a count when cut). With no session read, only the action's measured empty output (list: "No sessions found."; search: "Total: 0") is an empty list; anything else is a failure, never an empty list. Writes no history row. An id fits grok_build_delegate's resume and grok_build_usage's session_id.`,
       inputSchema: object({
         action: _enum(["list", "search"]).describe("list: recent sessions; search: sessions matching query."),
         query: string2().optional().describe(`search only: one line, 1\u2013${SESSIONS_QUERY_MAX} characters. Passed after --, so a leading - is part of the query.`),

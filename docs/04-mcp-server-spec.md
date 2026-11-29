@@ -569,7 +569,8 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
     절대 폴더 — 상대 `GROK_HOME`이 그 폴더를 따른다). `limit`과 함께 쓰면 거절한다.
   - **Output:** `{ ok: true, sessionId, updatedAt?, turn?, model?, inputTokens, cachedReadTokens?, cacheCreationTokens?,
     outputTokens, reasoningTokens?, totalTokens, modelCalls, byModel? }`. `byModel`은 grok의 출력에 `modelUsage`가 없으면 빠지고,
-    읽을 수 없는 `modelUsage`(객체가 아니거나 항목의 수가 빠진 것)는 빈 값이 아니라 실패다. 토큰 함정(계약 §2):
+    읽을 수 없는 `modelUsage`(객체가 아니거나 항목의 수가 빠진 것)는 빈 값이 아니라 실패다. `?` 필드는 grok이 찍지 않았거나
+    `null`로 찍었으면 빠지고, 다른 형(수 자리의 글자 등)으로 찍었으면 실패다. 토큰 함정(계약 §2):
     - `inputTokens`는 `cachedReadTokens`를 포함한다;
     - `reasoningTokens`는 `outputTokens`의 일부다;
     - `totalTokens`에 다시 더하지 않는다.
@@ -627,13 +628,14 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
     worktrees?, registry? }`.
     - `worktrees`는 grok이 준 그대로다. `worktrees`와 `topLevelDirs`는 grok의 출력에 그 키가 없으면 빠진다.
     - 읽을 수 없는 모양은 빈 목록이 아니라 실패다 — 배열이 아니거나 `null`인 `worktrees`·`top_level_dirs`, 키가 바뀐 `top_level_dirs`
-      항목.
+      항목. 나머지 `?` 필드는 grok이 찍지 않았거나 `null`로 찍었으면 빠지고, 다른 형으로 찍었으면 실패다.
     - `--clean`·`--clean-orphaned`·`--yes`는 넘기지 않는다. 1.0.92에서 요청 0.
   - **grok_gc_preview** — `grok worktree gc --dry-run --max-age <시간>h`.
     - `max_age_days`(기본 7, 36500일까지)를 시간으로 바꿔 넘긴다(최소 1h — 1.0.92는 단위 없는 수를 거부한다). 상한은 큰 수의 시간이
       지수 표기(`2.4e+301h`)로 가지 않게 한다.
-    - `{ ok: true, dryRun: true, deadRecords?, expiredWorktrees?, skippedGuarded?, report }`. 보고에 "Dry run: no changes made." 줄이
-      없으면 미리보기로 보이지 않고 실패다.
+    - `{ ok: true, dryRun: true, deadRecords, expiredWorktrees, skippedGuarded, report }`. 보고에 "Dry run: no changes made." 줄이
+      없으면 미리보기로 보이지 않고 실패다. 세 개수도 1.0.92처럼 저마다 한 줄에 하나의 수로 있어야 한다 — 빠지거나, 이름이 바뀌거나,
+      읽을 수 없는 수(`2 (1 in use)`, `1,234`)거나, 두 번 나오면 실패다.
     - `-f`/`--force`는 넘기지 않는다.
     - grok이 시작하며 xAI API에 GET을 보낸다 — 설정 둘과 번들 둘. 세션이 있으면 인증되고, 401이면 셋에서 멈춘다. 로그아웃이면 하나도
       보내지 않았다(1.0.92 실측 — 모델 호출은 아니다).
@@ -662,21 +664,26 @@ grok 자신의 세션 기록을 읽는다 — 목록과 검색. **읽기 전용,
   - `all`은 list에만 쓴다(모든 폴더). search는 grok이 그 폴더의 세션만 찾는다.
   - `cwd`는 grok이 실행되고 목록·검색이 좁혀지는 절대 폴더다. 없으면 서버의 작업 폴더다.
 - **실행:** list는 `grok sessions list -n <limit> [--all]`, search는 `grok sessions search -n <limit> -- <query>`.
-- **Output:** `{ ok: true, action, scope: "folder"|"all", cwd, count, sessions: [{ id, lines }], warnings, total?, unparsedLines? }`.
+- **Output:** `{ ok: true, action, scope: "folder"|"all", cwd, count, sessions: [{ id, lines }], warnings, otherStderr?,
+  otherStderrCount?, total?, unparsedLines?, unparsedLineCount? }`.
   - `cwd`는 grok이 실제로 돈 폴더다 — 목록이 그 폴더의 것이다.
   - `lines`는 id로 시작하는 줄과 바로 이어지는 들여 쓴 줄이고, grok이 찍은 그대로다(색 코드는 뗀다). 열·날짜는 풀지 않는다 — 표
     모양은 grok이 바꿀 수 있고, 안정적인 것은 id 줄이다.
   - `warnings`는 stderr의 `warning:` 줄이다(클라우드 조회 실패, 거절된 세션의 "token is invalid or expired" 등). 그래도 로컬 세션은
-    돌아온다.
-  - `total`은 search의 "Total: N"이다. 보여 준 수인지 모든 일치인지는 재지 않았다.
-  - `unparsedLines`는 잰 적 없는 종류의 줄이다. 버리지 않고 싣는다(20줄까지).
-  - 읽은 항목이 없을 때는 잰 빈 출력("No sessions found.", "Total: 0")만 빈 목록이다. 그 밖은 실패다 — 읽지 못한 표를 "세션 없음"으로
-    말하지 않는다. 빈 stdout과 행 없는 머리글·그룹 라벨도 실패다(1.0.92는 그 둘을 행 위에만 찍었다). 두 번째 "Total:" 줄은
-    `unparsedLines`로 간다.
+    돌아온다. stderr의 다른 줄은 `otherStderr`로 싣는다 — 말이 바뀐 경고도 사라지지 않는다.
+  - `total`은 search의 "Total: N"이다(1.0.92가 찍은 철자 그대로 — 콜론 뒤 빈칸 하나, 0으로 시작하지 않는 수). 보여 준 수인지 모든
+    일치인지는 재지 않았다. list는 `total`을 싣지 않는다.
+  - `unparsedLines`는 잰 적 없는 종류의 줄이다. 버리지 않고 싣는다. 표의 줄로 보는 것은 잰 머리글(열 이름이 같은 줄)과 "(no label)"
+    뿐이다 — 다른 괄호 줄이나 행 옆의 "No sessions found."도 여기로 간다.
+  - `unparsedLines`·`otherStderr`는 20줄까지 싣고, 잘랐으면 `unparsedLineCount`·`otherStderrCount`가 원래 줄 수를 말한다.
+  - 읽은 항목이 없을 때 빈 목록으로 받는 것은 그 action의 잰 빈 출력뿐이다 — list는 "No sessions found.", search는 "Total: 0". 그 밖은
+    실패다 — 읽지 못한 표를 "세션 없음"으로 말하지 않는다. 빈 stdout, 행 없는 머리글·그룹 라벨, 다른 action의 빈 출력도 실패다.
+    빈 목록 옆에 잰 적 없는 stderr 줄(오류 등)이 있어도 실패다.
 - **네트워크:** 부를 때마다 클라우드 세션을 묻는 GET 하나(`/v1/sessions/search?limit=100`)를 xAI API에 보낸다. search는 그 요청에
   검색어를 싣는다(`&query=…`). 세션이 있으면 인증 헤더가 붙고, 로그아웃이면 붙지 않는다. 401이든 로그아웃이든 브라우저 로그인은
   시작하지 않았다(1.0.92 실측 — 모델 호출은 아니다). 위임 이력에는 행을 남기지 않는다.
-- **실패:** `{ ok: false, message }`(`isError: true`). 입력이 action에 맞지 않으면 spawn 없이 거절한다.
+- **실패:** `{ ok: false, message, outputTail?, stderrTail? }`(`isError: true`). 입력이 action에 맞지 않으면 spawn 없이 거절한다.
+  grok의 출력을 읽지 못한 실패도 grok의 stderr 끝을 싣는다 — 그곳의 경고가 까닭일 수 있다.
 - id는 `grok_build_delegate`의 `resume`과 `grok_build_usage`의 `session_id`에 쓴다. 슬래시: `/grok:sessions`.
 
 ### 5. `grok_cli`

@@ -42,5 +42,7 @@ To look at **grok's own** home and worktrees instead (not the wrapper's), there 
   - It is always a dry run, and the tool refuses `apply` or `force` beside it.
   - If the user wants grok's gc to really run, tell them to run `grok worktree gc` in their
     terminal; never with `-f` unless they ask.
-  - It starts grok, which sends authenticated requests to xAI's API for its settings. That is
-    not a model call.
+  - It starts grok, which sends authenticated requests to xAI's API for its settings and bundles.
+    That is not a model call.
+  - A report without grok's dry-run line or its three counts is a failure; show its `outputTail`
+    instead of numbers.

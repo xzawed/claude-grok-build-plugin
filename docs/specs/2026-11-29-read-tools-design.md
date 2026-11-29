@@ -87,6 +87,7 @@
   - `modelCalls`;
   - 모델별 같은 수(`byModel`). grok의 출력에 `modelUsage`가 없으면 빼고, 읽을 수 없는 `modelUsage`는 실패다 — 빈 `byModel`은 "돈 모델이
     없다"는 말이 된다(머지 전 리뷰의 원칙을 이 읽기에도 맞췄다).
+  - 그 밖의 선택 필드도 같다. grok이 찍지 않았거나 `null`로 찍은 것은 빼고, 다른 형으로 찍은 것은 실패다(머지 전 재검토).
 - **싣지 않는 것.** 달러(`costUsdTicks`)는 청구가 아니고, `turnCount`는 턴이 모델 호출이 아니라서다(기능 보강 문서).
 - **토큰 함정**은 도구 설명과 `docs/04`에 둔다(계약 §2):
   - `inputTokens`는 캐시 읽기를 포함한다;
@@ -104,6 +105,7 @@
   - 고른 필드만 돌려준다: `schemaVersion`·`grokHome`·`totalBytes`·`topLevelDirs`·`rootFilesBytes`·`worktrees`(grok이 준 그대로)·`registry`.
   - 읽을 수 없는 모양은 빈 목록이 아니라 실패다(머지 전 리뷰): 배열이 아니거나 `null`인 `worktrees`·`top_level_dirs`, 항목의 키가 바뀐
     `top_level_dirs`. 두 키가 없으면 필드를 빼서, "워크트리가 없다"거나 "폴더가 없다"고 말하지 않는다.
+  - 나머지 필드는 usage와 같다: 찍지 않았거나 `null`이면 빼고, 다른 형이면 실패다.
   - `--clean`·`--clean-orphaned`·`--yes`는 넘기지 않는다.
 - **`grok_gc_preview`.** `grok worktree gc --dry-run --max-age <시간>h`를 돌린다.
   - `max_age_days`(기본 7)를 시간으로 바꿔 넘기고, 최소는 1h다. 1.0.92는 단위 없는 수를 거부한다.
@@ -111,6 +113,8 @@
     표기(`2.4e+301h`)로 grok에 간다 — Grok 반증이 `turn`의 같은 모양을 짚은 뒤 찾았다.
   - 돌려주는 것: `dryRun: true`·`deadRecords`·`expiredWorktrees`·`skippedGuarded`, 그리고 `report`(원문).
   - 보고에 "Dry run: no changes made." 줄이 없으면 실패다. 그 줄 없는 개수를 미리보기로 보이지 않는다(머지 전 리뷰).
+  - 세 개수는 1.0.92처럼 저마다 한 줄에 하나의 수로 있어야 한다. 빠지거나, 이름이 바뀌거나, 읽을 수 없는 수거나, 두 번 나오면
+    실패다 — 하나를 빼고 보이거나 틀린 수를 보이지 않는다(머지 전 재검토).
   - `-f`/`--force`는 넘기지 않는다.
   - 시작 때 xAI API에 GET(설정·번들)을 낸다는 것을 설명에 둔다.
 
@@ -126,18 +130,25 @@
 - **돌려주는 것.**
   - `sessions`: UUID로 시작하는 줄마다 `{ id, lines }`. `lines`는 그 줄과 바로 이어지는 들여 쓴 줄이고, 원문 그대로다(색 코드는 뗀다).
   - `count`;
-  - `warnings`: stderr의 `warning:` 줄(클라우드 조회 실패 등);
+  - `warnings`: stderr의 `warning:` 줄(클라우드 조회 실패 등). stderr의 다른 줄은 `otherStderr`로 싣는다;
   - `scope`(`folder` | `all`)와 `cwd`(runGrokCli가 정한, grok이 실제로 돈 폴더);
-  - search의 `total`("Total: N");
+  - search의 `total`("Total: N" — 1.0.92의 철자 그대로, 콜론 뒤 빈칸 하나와 0으로 시작하지 않는 수);
   - `unparsedLines`: 잰 적 없는 종류의 줄. 버리지 않고 싣는다.
-- **읽지 못하면 실패(머지 전 리뷰의 MAJOR).** 읽은 항목이 없을 때 빈 목록으로 받는 것은 잰 빈 출력뿐이다("No sessions found.",
-  "Total: 0"). 그 밖의 줄이 있거나, "Total: N"이 0보다 큰데 하나도 읽지 못하면 실패다. 들여 쓴 행이나 색 코드처럼 1.0.92에서 보지 못한
-  모양을 "세션 없음"으로 말하지 않기 위해서다.
+  - `unparsedLines`·`otherStderr`는 20줄까지다. 잘랐으면 `unparsedLineCount`·`otherStderrCount`가 원래 줄 수를 말한다.
+- **잰 줄만 잰 줄로 본다.** list에서 표의 줄로 보는 것은 잰 머리글(열 이름이 같은 줄, 칸 넓이는 따지지 않는다)과 "(no label)"뿐이다.
+  다른 괄호 줄은 행 옆에서도 `unparsedLines`로 간다 — 아니면 "(18 more sessions not shown)" 같은 말이 사라진다(머지 전 재검토).
+- **읽지 못하면 실패(머지 전 리뷰의 MAJOR).** 읽은 항목이 없을 때 빈 목록으로 받는 것은 그 action의 잰 빈 출력뿐이다 — list는
+  "No sessions found.", search는 "Total: 0". 그 밖의 줄이 있거나, "Total: N"이 0보다 큰데 하나도 읽지 못하면 실패다. 들여 쓴 행이나
+  색 코드처럼 1.0.92에서 보지 못한 모양을 "세션 없음"으로 말하지 않기 위해서다.
   - 표 머리글과 그룹 라벨("(no label)")도 "그 밖의 줄"이다. 1.0.92는 그 둘을 행 위에만 찍었고, 세션이 없는 폴더에는 "No sessions
     found."를 찍었다(실측). 그래서 행 없이 그 둘만 있으면 실패다.
+  - 다른 action의 빈 출력도 그 action에서는 잰 적이 없다. list는 "Total:"을 찍지 않았고, search는 "No sessions found."를 찍지 않았다.
   - 1.0.92는 "Total:" 줄을 한 번 찍었다. 두 번째 "Total:" 줄은 잰 적 없는 종류의 줄로 본다. 새 합계로 읽으면 "Total: 3" 뒤의
-    "Total: 0"이 빈 목록이 된다.
+    "Total: 0"이 빈 목록이 된다. "Total:0"·"Total: 00" 같은 다른 철자도 잰 적 없는 줄이다(Grok 반증 3회차).
   - 아무 줄도 없는(비었거나 빈 줄뿐인) stdout도 실패다. 잰 빈 출력은 둘 다 그 사실을 말하는 줄을 찍었다.
+  - 빈 목록 옆에 잰 적 없는 stderr 줄(오류 등)이 있으면 실패다. 행 옆의 "No sessions found."는 행과 어긋나는 줄이라
+    `unparsedLines`로 간다.
+  - grok의 출력을 읽지 못한 실패는 grok의 stderr 끝(`stderrTail`)을 싣는다. 그곳의 경고가 까닭일 수 있다.
 - **풀어 쓰지 않는 것.** 열 이름이나 날짜는 풀지 않는다. 표 모양은 grok이 바꿀 수 있고, 안정적인 것은 id 줄이다(기능 보강 문서의 "잴 것").
 - **설명에 둘 것.** 클라우드 세션을 묻는 GET 하나를 xAI API에 보낸다(세션이 있으면 인증된다). search는 그 요청에 검색어를 싣는다. 모델
   호출은 아니다.
@@ -160,7 +171,8 @@
 
 1. 네 읽기가 위 설계대로 돈다. 버릴 홈·시드·루프백으로 배포 번들을 몰아 재면(쿼터 0) 모델 경로 요청 0, 남은 프로세스 0, 이력 행 0이다.
 2. 잘못된 `session_id`, `session_id` 없는 `turn`, 빈 `query`, 범위 밖 `limit`은 spawn 없이 거부한다. 위험 플래그(`--clean*`·`--yes`·
-   `-f`·`delete`)는 어떤 입력으로도 argv에 오지 않는다 — 테스트가 argv를 리터럴로 비교한다.
+   `-f`·`delete`)는 어떤 입력으로도 `--` 앞의 argv에 오지 않는다 — 테스트가 argv를 리터럴로 비교한다. `--` 뒤의 검색어는 grok이
+   검색어로 읽는다(`delete`라는 검색어도 그렇다).
 3. 실패는 `ok: false`·`isError: true`와 grok의 말이다. 없는 세션이나 턴을 래퍼가 꾸며 말하지 않는다.
 4. 거절된 세션(401 루프백)에서 sessions·gc 읽기가 로그인을 시작하는지 잰다. 시작하면 `grok_cli`와 같은 안내로 끝난다(로그인 감시).
 5. 문서를 맞춘다:

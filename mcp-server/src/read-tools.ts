@@ -30,6 +30,10 @@ const fail = (message: string, output?: string): ReadFailure =>
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
+// A scalar grok may print: undefined when absent or null (no value given), 'unreadable' when present as another type. A
+// key grok printed in a shape this cannot read fails the read; one it did not print is left out (pre-merge re-check).
+const optNum = (v: unknown): number | 'unreadable' | undefined => (v === undefined || v === null ? undefined : num(v) ?? 'unreadable');
+const optStr = (v: unknown): string | 'unreadable' | undefined => (v === undefined || v === null ? undefined : str(v) ?? 'unreadable');
 function parseJson(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }
 }
@@ -86,7 +90,8 @@ function tokenCounts(o: unknown): TokenCounts | undefined {
   if (inputTokens === undefined || outputTokens === undefined || totalTokens === undefined || modelCalls === undefined) return undefined;
   const optional: Partial<TokenCounts> = {};
   for (const k of ['cachedReadTokens', 'cacheCreationTokens', 'reasoningTokens'] as const) {
-    const v = num(o[k]);
+    const v = optNum(o[k]);
+    if (v === 'unreadable') return undefined;
     if (v !== undefined) optional[k] = v;
   }
   return { inputTokens, outputTokens, totalTokens, modelCalls, ...optional };
@@ -106,11 +111,11 @@ function byModel(o: unknown): Record<string, TokenCounts> | undefined | 'unreada
   return out;
 }
 
+const USAGE_SHAPE = 'grok usage의 출력이 1.0.92에서 잰 JSON 모양이 아닙니다.';
+
 export function parseSessionUsage(stdout: string, turn?: number): SessionUsage | ReadFailure {
   const j = parseJson(stdout);
-  if (!isObj(j) || typeof j.sessionId !== 'string') {
-    return fail('grok usage의 출력이 1.0.92에서 잰 JSON 모양이 아닙니다.', stdout);
-  }
+  if (!isObj(j) || typeof j.sessionId !== 'string') return fail(USAGE_SHAPE, stdout);
   let scope: unknown = j.session;
   if (turn !== undefined) {
     scope = (Array.isArray(j.turns) ? j.turns : []).find((t) => isObj(t) && t.turnNumber === turn);
@@ -120,8 +125,9 @@ export function parseSessionUsage(stdout: string, turn?: number): SessionUsage |
   if (!counts) return fail('grok usage의 출력에 토큰 수가 1.0.92에서 잰 모양으로 들어 있지 않습니다.', stdout);
   const models = byModel(isObj(scope) ? scope.modelUsage : undefined);
   if (models === 'unreadable') return fail('grok usage의 출력에 모델별 토큰 수가 1.0.92에서 잰 모양으로 들어 있지 않습니다.', stdout);
-  const updatedAt = str(j.updatedAt);
-  const model = isObj(scope) ? str(scope.primaryModelId) : undefined;
+  const updatedAt = optStr(j.updatedAt);
+  const model = isObj(scope) ? optStr(scope.primaryModelId) : undefined;
+  if (updatedAt === 'unreadable' || model === 'unreadable') return fail(USAGE_SHAPE, stdout);
   return {
     ok: true,
     sessionId: j.sessionId,
@@ -167,10 +173,13 @@ export function parseDu(stdout: string): DuResult | ReadFailure {
   }
   if (j.worktrees !== undefined && !Array.isArray(j.worktrees)) return fail(DU_SHAPE, stdout);
   const topLevelDirs = Array.isArray(dirs) ? dirs.map((d: Record<string, unknown>) => ({ name: d.name as string, bytes: d.bytes as number })) : undefined;
-  const schemaVersion = num(j.schema_version);
-  const grokHome = str(j.grok_home);
-  const rootFilesBytes = num(j.root_files_bytes);
-  const registry = str(j.registry);
+  const schemaVersion = optNum(j.schema_version);
+  const grokHome = optStr(j.grok_home);
+  const rootFilesBytes = optNum(j.root_files_bytes);
+  const registry = optStr(j.registry);
+  if (schemaVersion === 'unreadable' || grokHome === 'unreadable' || rootFilesBytes === 'unreadable' || registry === 'unreadable') {
+    return fail(DU_SHAPE, stdout);
+  }
   return {
     ok: true,
     ...(schemaVersion === undefined ? {} : { schemaVersion }),
@@ -201,33 +210,38 @@ export interface GcPreview {
   ok: true;
   /** grok's report said "Dry run: no changes made." — a report without that line is a failure, never a preview. */
   dryRun: true;
-  deadRecords?: number;
-  expiredWorktrees?: number;
-  skippedGuarded?: number;
+  deadRecords: number;
+  expiredWorktrees: number;
+  skippedGuarded: number;
   /** The report as grok printed it. */
   report: string;
 }
 
-// Line by line, each part bounded by its line: `[ \t]` never crosses a newline, so a match cannot rescan the input.
-const GC_COUNTS = {
-  deadRecords: /^[ \t]*Dead records removed:[ \t]*(\d{1,12})[ \t]*\r?$/m,
-  expiredWorktrees: /^[ \t]*Expired worktrees removed:[ \t]*(\d{1,12})[ \t]*\r?$/m,
-  skippedGuarded: /^[ \t]*Skipped \(guarded\):[ \t]*(\d{1,12})[ \t]*\r?$/m,
+// The lines of grok 1.0.92's report (contract §18), compared trimmed: the dry-run line, and three counts under
+// "GC report:", each after its label.
+const GC_DRY_RUN_LINE = 'Dry run: no changes made.';
+const GC_LABELS = {
+  deadRecords: 'Dead records removed:',
+  expiredWorktrees: 'Expired worktrees removed:',
+  skippedGuarded: 'Skipped (guarded):',
 } as const;
-const GC_DRY_RUN_LINE = /^[ \t]*Dry run: no changes made\.[ \t]*\r?$/m;
+const GC_COUNT_RE = /^[ \t]*(\d{1,12})$/;
 
 export function parseGcReport(stdout: string): GcPreview | ReadFailure {
-  const text = stripAnsi(stdout);
+  const lines = stripAnsi(stdout).split(/\r?\n/).map((l) => l.trim());
   const shape = 'grok worktree gc --dry-run의 보고가 1.0.92에서 잰 모양이 아닙니다.';
   // The counts are shown only as a preview grok itself called a dry run (pre-merge review): without that line, they are
   // not presented at all.
-  if (!GC_DRY_RUN_LINE.test(text)) return fail(shape, stdout);
-  const counts: Partial<Record<keyof typeof GC_COUNTS, number>> = {};
-  for (const [k, re] of Object.entries(GC_COUNTS) as [keyof typeof GC_COUNTS, RegExp][]) {
-    const m = re.exec(text);
-    if (m) counts[k] = Number(m[1]);
+  if (!lines.includes(GC_DRY_RUN_LINE)) return fail(shape, stdout);
+  // All three, each on exactly one line and a plain number, as 1.0.92 printed them. A count it cannot read, a missing or
+  // renamed one, or a second report would otherwise drop a number or show the wrong one (pre-merge re-check).
+  const counts = {} as Record<keyof typeof GC_LABELS, number>;
+  for (const [k, label] of Object.entries(GC_LABELS) as [keyof typeof GC_LABELS, string][]) {
+    const found = lines.filter((l) => l.startsWith(label));
+    const m = found.length === 1 ? GC_COUNT_RE.exec(found[0].slice(label.length)) : null;
+    if (!m) return fail(shape, stdout);
+    counts[k] = Number(m[1]);
   }
-  if (Object.keys(counts).length === 0) return fail(shape, stdout);
   return { ok: true, dryRun: true, ...counts, report: stdout };
 }
 
@@ -271,34 +285,44 @@ export interface SessionsRead {
   sessions: SessionEntry[];
   /** grok's `warning:` lines on stderr — a cloud query that failed, say. The local sessions still came back. */
   warnings: string[];
+  /** grok's other stderr lines — shown, not dropped (at most 20). Beside an empty list they fail the read instead. */
+  otherStderr?: string[];
+  /** Set when otherStderr was cut: how many such lines there were. */
+  otherStderrCount?: number;
   /** search: grok's own "Total: N". Whether it counts the shown entries or every match was not measured. */
   total?: number;
   /** Lines grok printed that are none of the measured kinds — shown, not dropped (at most 20). */
   unparsedLines?: string[];
+  /** Set when unparsedLines was cut: how many such lines there were. */
+  unparsedLineCount?: number;
 }
 
 // A line that starts with a session id, the id not being the head of a longer token.
 const SESSION_LINE_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?![0-9a-z-])/i;
 const CONTINUATION_RE = /^[ \t]+\S/;
-// The other lines grok 1.0.92 printed (contract §18): the empty list, search's total (once), and — only above rows — the
-// table header and a group label "(no label)".
+// What grok 1.0.92 printed besides the session lines (contract §18), by action, each matched as printed (trimmed):
+// - list: "No sessions found." alone when there was nothing, and above rows a group label "(no label)" and the header
+//   (its columns compared with the padding collapsed — the widths follow the content);
+// - search: one "Total: N" after the entries — "Total: 0" alone when nothing matched.
 const EMPTY_LINE = 'No sessions found.';
-const TOTAL_RE = /^Total:[ \t]*(\d{1,9})$/;
-const isTableLine = (t: string) => /^SESSION ID\b/.test(t) || /^\([^()]{0,200}\)$/.test(t);
-const UNPARSED_MAX = 20;
+const NO_LABEL = '(no label)';
+const LIST_HEADER = 'SESSION ID CREATED UPDATED SOURCE SUMMARY';
+const isListHeader = (t: string) => t.split(/[ \t]+/).join(' ') === LIST_HEADER;
+const TOTAL_RE = /^Total: (0|[1-9]\d{0,8})$/;
+const SHOWN_MAX = 20;
 
 /**
  * Each session line by its id. A table it cannot read is a failure, never an empty list (pre-merge review, MAJOR): with
- * no entry read, only the measured empty outputs pass — "No sessions found.", one "Total: 0", or both. So an empty
- * stdout, a "Total: N" above 0, a header or a group label with nothing read fails, and a second "Total:" line is a line
- * of no measured kind. Lines of no measured kind beside entries ride along in unparsedLines instead of vanishing.
+ * no entry read, only the action's measured empty output passes — list "No sessions found.", search "Total: 0" — and a
+ * stderr line of no measured kind beside it fails too. Beside entries, every line of no measured kind rides along
+ * (unparsedLines, otherStderr) instead of vanishing.
  */
-export function parseSessions(stdout: string, stderr: string): SessionsRead | ReadFailure {
+export function parseSessions(stdout: string, stderr: string, action: SessionsAction): SessionsRead | ReadFailure {
   const sessions: SessionEntry[] = [];
   const unparsed: string[] = [];
   let total: number | undefined;
   let tableLines = 0;
-  let sawEmptyLine = false;
+  let emptyLines = 0;
   let current: SessionEntry | undefined;
   for (const line of stripAnsi(stdout).split(/\r?\n/)) {
     const m = SESSION_LINE_RE.exec(line);
@@ -314,24 +338,37 @@ export function parseSessions(stdout: string, stderr: string): SessionsRead | Re
     current = undefined;
     const t = line.trim();
     if (t === '') continue;
-    if (t === EMPTY_LINE) { sawEmptyLine = true; continue; }
-    if (isTableLine(t)) { tableLines += 1; continue; }
-    const tm = total === undefined ? TOTAL_RE.exec(t) : null;
+    if (action === 'list' && (t === NO_LABEL || isListHeader(t))) { tableLines += 1; continue; }
+    // The empty-list line is the answer when nothing else came; beside rows it contradicts them, so it rides along.
+    if (action === 'list' && t === EMPTY_LINE) emptyLines += 1;
+    const tm = action === 'search' && total === undefined ? TOTAL_RE.exec(t) : null;
     if (tm) { total = Number(tm[1]); continue; }
     unparsed.push(t);
   }
-  const shape = 'grok sessions의 출력을 1.0.92에서 잰 모양으로 읽지 못했습니다.';
-  // With no entry read, only a measured empty output passes: "No sessions found." with no total, or a "Total: 0".
-  const measuredEmpty = unparsed.length === 0 && tableLines === 0 && (total === undefined ? sawEmptyLine : total === 0);
-  if (sessions.length === 0 && !measuredEmpty) return fail(shape, stdout);
-  const warnings = stripAnsi(stderr).split(/\r?\n/).map((l) => l.trim()).filter((l) => /^warning:/i.test(l));
+  const errLines = stripAnsi(stderr).split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '');
+  const warnings = errLines.filter((l) => /^warning:/i.test(l));
+  const otherStderr = errLines.filter((l) => !/^warning:/i.test(l));
+  if (sessions.length === 0) {
+    const measuredEmpty = tableLines === 0 && (action === 'list'
+      ? emptyLines > 0 && unparsed.length === emptyLines
+      : total === 0 && unparsed.length === 0);
+    if (!measuredEmpty) return fail('grok sessions의 출력을 1.0.92에서 잰 모양으로 읽지 못했습니다.', stdout);
+    // A stderr line of no measured kind makes "no sessions" a guess (pre-merge re-check): an error beside the empty list.
+    if (otherStderr.length > 0) {
+      return fail('grok sessions가 빈 목록과 함께 stderr에 1.0.92에서 잰 적 없는 줄을 남겨, 빈 목록으로 보지 않습니다.', stdout);
+    }
+    return { ok: true, count: 0, sessions, warnings, ...(total === undefined ? {} : { total }) };
+  }
   return {
     ok: true,
     count: sessions.length,
     sessions,
     warnings,
+    ...(otherStderr.length === 0 ? {} : { otherStderr: otherStderr.slice(0, SHOWN_MAX) }),
+    ...(otherStderr.length > SHOWN_MAX ? { otherStderrCount: otherStderr.length } : {}),
     ...(total === undefined ? {} : { total }),
-    ...(unparsed.length === 0 ? {} : { unparsedLines: unparsed.slice(0, UNPARSED_MAX) }),
+    ...(unparsed.length === 0 ? {} : { unparsedLines: unparsed.slice(0, SHOWN_MAX) }),
+    ...(unparsed.length > SHOWN_MAX ? { unparsedLineCount: unparsed.length } : {}),
   };
 }
 
@@ -346,7 +383,7 @@ export function grokErrorMessage(stderr: string): string | undefined {
   return undefined;
 }
 
-async function runRead<T>(
+async function runRead<T extends { ok: true }>(
   run: RunGrokCli,
   mode: AuthMode,
   args: string[],
@@ -374,8 +411,13 @@ async function runRead<T>(
   if (out.cutShort) {
     return { ok: false, message: `${what}의 출력이 끝까지 오지 않았습니다 — 상한에 걸렸거나, grok이 끝난 뒤에도 무엇인가가 출력을 쥐고 있었습니다.` };
   }
-  return parse(out.stdout, out.stderr, result);
+  const parsed = parse(out.stdout, out.stderr, result);
+  // A read that fails on grok's output keeps grok's stderr: a warning there may be why (pre-merge re-check).
+  if (isFailure(parsed) && parsed.stderrTail === undefined && result.stderrTail) return { ...parsed, stderrTail: result.stderrTail };
+  return parsed;
 }
+
+const isFailure = (r: { ok: boolean }): r is ReadFailure => r.ok === false;
 
 export function readSessionUsage(
   run: RunGrokCli,
@@ -427,7 +469,7 @@ export async function readGrokSessions(
   // `cwd` is the folder runGrokCli resolved and grok ran in — the folder the list covers (pre-merge review: with cwd
   // omitted the caller could not tell which folder it was).
   return runRead(run, mode, args, input, `grok sessions ${input.action}`, (stdout, stderr, result) => {
-    const r = parseSessions(stdout, stderr);
+    const r = parseSessions(stdout, stderr, input.action);
     return r.ok ? { ...r, action: input.action, scope, cwd: result.cwd } : r;
   });
 }

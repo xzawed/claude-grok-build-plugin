@@ -313,7 +313,7 @@ describe('A59 on a fork: the fork folder is read as a resume of the original, fr
   };
   const ENC = 'C%3A%5Cproj';
   const ORIGINAL = '11111111-1111-4111-8111-111111111111';
-  type Turn = { file: boolean; note: 'file' | 'not_saved' | 'whole' | 'none' };
+  type Turn = { file: boolean; note: 'file' | 'not_saved' | 'whole' | 'none'; otherLayout?: boolean };
   // A turn grok kept whole: the prompt as it was, no omission and no offload note.
   const wholeLine = (index: number, p: string) => `${JSON.stringify({
     type: 'user', content: [{ type: 'text', text: `<user_query>\n${kept(p)}\n</user_query>` }], prompt_index: index,
@@ -343,7 +343,11 @@ describe('A59 on a fork: the fork folder is read as a resume of the original, fr
         mkdirSync(forkFolder, { recursive: true });
         copyFileSync(join(o, 'chat_history.jsonl'), join(forkFolder, 'chat_history.jsonl'));
         appendFileSync(join(forkFolder, 'chat_history.jsonl'), forkReminder);
-        if (opts.turn.file) saveFile(forkFolder, 1, opts.prompt);
+        if (opts.turn.file && opts.turn.otherLayout) {
+          // A layout this wrapper does not read (a later grok's frame): holdsPrompt answers null for it.
+          mkdirSync(join(forkFolder, 'prompts'), { recursive: true });
+          writeFileSync(join(forkFolder, 'prompts', 'prompt_1.txt'), `<request version="2">\n${kept(opts.prompt)}\n</request>`);
+        } else if (opts.turn.file) saveFile(forkFolder, 1, opts.prompt);
         // 'none': the run was stopped (the cap) before grok recorded this run's turn — the fork folder holds the copy only.
         if (opts.turn.note === 'none') return { code: null, stdout: '', stderr: '', timedOut: true };
         appendFileSync(join(forkFolder, 'chat_history.jsonl'), opts.turn.note === 'whole' ? wholeLine(1, opts.prompt) : userLine(1, opts.prompt,
@@ -384,6 +388,15 @@ describe('A59 on a fork: the fork folder is read as a resume of the original, fr
       original: { prompt: Q, turn: { file: false, note: 'not_saved' }, padBytes: 8.5 * 1024 * 1024 }, prompt: P, turn: { file: false, note: 'not_saved' },
     });
     expect(result.message).toMatch(/잘랐/);
+  });
+
+  it('a fork\'s own prompt file in a layout this wrapper does not read is still named, as a resume names it', async () => {
+    // The re-check of the release notes: read as a minted folder, this file (holds === null) was dropped and the message said
+    // no file of this run was found; read as a resume listing, a fresh file whose layout is unknown is named, hedged.
+    const { result, forkFolder } = await forkRun({
+      original: { prompt: Q, turn: { file: false, note: 'not_saved' } }, prompt: P, turn: { file: true, note: 'file', otherLayout: true },
+    });
+    expect(result.message).toContain(join(forkFolder, 'prompts', 'prompt_1.txt'));
   });
 
   it('a fork whose turn was kept whole reports no cut', async () => {

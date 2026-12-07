@@ -230,6 +230,8 @@ Two things worth knowing about this group:
   the second reports `blocked`. The same guard covers grok's non-headless and account-level modes
   (`dashboard`, `agent`, `leader`, `completions`, `wrap`, `worker`/`cursor-worker`, `workspace`),
   which the wrapper refuses rather than let them hang a headless call or act on your account.
+  `/grok:mcp login <name>` is refused the same way: it opens a browser sign-in for that MCP
+  server and waits for you, so run `grok mcp login <name>` in your terminal.
 </details>
 
 **Skills and agent (auto-discovered):**

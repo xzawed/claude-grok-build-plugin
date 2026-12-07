@@ -7,7 +7,8 @@
   (둘 다 이 머신 갱신 + 스냅샷 갱신) → 2026-10-12 against **1.0.50 (c58f321264ba) [stable]** (이 머신은 2026-10-11에
   갱신, 스냅샷은 2026-10-12에 갱신) → 2026-10-28 against **1.0.70 (f50904eaee6c) [stable]** (이 머신은 2026-10-25에 갱신,
   스냅샷은 2026-10-28에 갱신 — 머리 "1.0.70 표면") → 2026-11-28 against **1.0.92 (b06756fd6256) [stable]** (이 머신 갱신과
-  스냅샷 갱신이 같은 날 — §16 끝 "1.0.92 재측정").
+  스냅샷 갱신이 같은 날 — §16 끝 "1.0.92 재측정") → 2026-12-07 against **1.0.104 (c886b8920efa) [stable]** (이 머신 갱신과
+  스냅샷 갱신이 같은 날 — §16 끝 "1.0.104 재측정", §21).
   아래 본문의 "1.0.3에서 제거됨" 류 서술은 **유래**를 적은 것이라 그대로 유효하다 — 바꾸지 말 것.
 
 > **유효 버전은 절마다 다르다.** 헤더의 버전 하나로 문서 전체를 대표시키면, 일부만 재실측했을 때
@@ -31,11 +32,12 @@
 | §13 sandbox on **Linux** | 2026-09-30 · 2026-11-03 | 1.0.44 (**Linux에서 잰 절**, 합성 세션 — 인증된 쓰기 표는 1.0.41) · 1.0.70 (Linux, 합성 세션 — 출처·사유별 거부) |
 | §14 워커가 **이 플러그인을** 로드 | 2026-09-30 · 2026-10-12 · 2026-10-17 · 2026-10-27 | 1.0.13·1.0.30 (win32, 세션 기록) · 1.0.30 (win32 실측) · 1.0.41 (Linux 실측) · 1.0.44 (`workerMarker` win32·Linux) · 1.0.50 (`workerMarker` win32 — 머리 "1.0.50 표면") · 1.0.62 (`workerMarker` win32: `reached` true, 그 실행은 STOP — 원인은 §7 E) · 1.0.62·1.0.70 (`workerMarker` win32, API 루프백: `reached` true) |
 | §15 `grok worktree create` | 2026-09-30 · 2026-10-09 · 2026-10-12 · 2026-11-04 · 2026-11-05 | 1.0.44 (win32; Grove 게이트는 Linux 가짜 데몬 1회) · `-w`와 맨 단어 항목은 2026-10-09에 배포 번들로 다시 쟀다 · `worktree rm`이 grok worktree가 아닌 폴더를 지우는지는 2026-10-12에 1.0.44·1.0.50으로 쟀다(A65) · Linux 공식 설치에 grove가 없어 게이트가 copy로 물러나는 것은 2026-11-04에 1.0.70으로 쟀다(B8) · probe가 읽는 쪽과 그보다 깊은 쪽의 수, 쪽에 찍히는 환경변수 값은 2026-11-05에 1.0.44·1.0.50·1.0.70으로 쟀다 |
-| §16 인자 해석 — 맨 단어·프롬프트 플래그·숨은 플래그 | 2026-10-09 · 2026-10-12 · 2026-10-28 · 2026-11-04 · 2026-11-28 · 2026-11-29 | 1.0.44 (win32, 버릴 홈·합성 세션·401 루프백; 숨은 플래그는 clap 탐침 둘) · 숨은 플래그의 분류만 2026-10-12에 1.0.50으로 다시 갈랐다(1.0.44와 같다) · 2026-10-28에 1.0.70으로 다시 갈랐다(win32 — 표에 없던 플래그 열 개, 머리 "1.0.70 표면") · 프롬프트 없는 대화형 실행과 `--memory-flush`는 2026-11-04에 1.0.70으로 (win32, 404 루프백) · 2026-11-28에 1.0.92로 다시 쟀다 — 문법이 바뀐 곳은 절 끝 "1.0.92 재측정"이 이긴다(win32, 404 루프백) · 값 플래그 뒤의 `--`는 2026-11-29에 1.0.92로(win32, 404 루프백) |
+| §16 인자 해석 — 맨 단어·프롬프트 플래그·숨은 플래그 | 2026-10-09 · 2026-10-12 · 2026-10-28 · 2026-11-04 · 2026-11-28 · 2026-11-29 | 1.0.44 (win32, 버릴 홈·합성 세션·401 루프백; 숨은 플래그는 clap 탐침 둘) · 숨은 플래그의 분류만 2026-10-12에 1.0.50으로 다시 갈랐다(1.0.44와 같다) · 2026-10-28에 1.0.70으로 다시 갈랐다(win32 — 표에 없던 플래그 열 개, 머리 "1.0.70 표면") · 프롬프트 없는 대화형 실행과 `--memory-flush`는 2026-11-04에 1.0.70으로 (win32, 404 루프백) · 2026-11-28에 1.0.92로 다시 쟀다 — 문법이 바뀐 곳은 절 끝 "1.0.92 재측정"이 이긴다(win32, 404 루프백) · 값 플래그 뒤의 `--`는 2026-11-29에 1.0.92로(win32, 404 루프백) · 1.0.104의 도움말 변화와 시스템 프롬프트 플래그 셋의 값 여부는 2026-12-07에(win32, 1.0.92와 글자 비교·clap 탐침 — 절 끝 "1.0.104 재측정") |
 | §17 HTTP 402 — 결제·사용량으로 거절된 턴 | 2026-11-04 · 2026-11-29 | 1.0.70 (실제 구독 위임 넷의 응답 — `docs/09` §4 J) · 1.0.92 (win32, 버릴 홈·합성 세션, 주 턴에만 402로 답하는 루프백 — 오류 봉투·stderr·본문 모양 넷과 404 대조) |
 | §18 읽기 명령 — `usage`·`du`·`worktree gc --dry-run`·`sessions` | 2026-11-29 | 1.0.92 (win32, 버릴 홈·합성 세션·실제 세션 둘을 시드로, 모든 요청을 기록하는 404 루프백; 실제 홈에서는 `du --json`과 `sessions list` 하나) |
 | §19 위임 옵션 — `--disable-web-search`·`--json-schema`·`--fork-session` | 2026-11-29 | 1.0.13·1.0.30·1.0.92 (win32, 쿼터 0 — 가짜 모델·합성 세션·404 루프백) · 1.0.92 실세션 3턴(배포 번들) |
 | §20 스트리밍 출력 형식 — `streaming-json`·`streaming-messages-json` | 2026-11-29 | 1.0.92 (win32, 쿼터 0 — §19와 같은 방법; 래퍼는 쓰지 않는다) |
+| §21 `grok mcp login` | 2026-12-07 | 1.0.104 (win32, 버릴 홈·가짜 MCP + OAuth 루프백, 쿼터 0 — 배포 번들 v0.2.60과 고친 번들) |
 
 > **1.0.41 표면 (2026-09-24, Docker, 쿼터 0):** `probe:contract`를 컨테이너에서 돌린 결과 플래그·
 > 서브커맨드는 1.0.30 스냅샷과 **동일**하고 `--no-auto-update`도 수용된다 — `NON_HEADLESS`/
@@ -1613,6 +1615,22 @@ docker run --rm --network host --privileged \
 - `worker`·`cursor-worker`의 새 옵션(`--run-mcp-servers`·`--mcp-tool-timeout`·`--data-dir`·`--wait`)은 비헤드리스 거부 대상이라
   영향이 없다. 도움말 본문 해시가 59쪽에서 바뀐 것은 대부분 모든 쪽에 나오는 전역 옵션 하나(leader 소켓)의 설명이 바뀐 탓이다(54쪽).
 
+### 1.0.104 재측정 (2026-12-07)
+
+> win32, grok 1.0.104(c886b8920efa). `probe:contract`가 짚은 쪽(최상위·`mcp`·`wrap`)을 1.0.92와 글자로 비교했다. 1.0.92 바이너리는
+> grok의 `downloads` 폴더에 남아 있던 것을 버릴 폴더에 복사해 버릴 홈에서만 돌렸다. 플래그의 값 여부는 위와 같은 clap 탐침으로 쟀다(쿼터 0).
+
+- **`--system-prompt <PROMPT_OR_PATH>`가 제 줄을 얻었다** — "*Override the agent's system prompt with a file's text, or with the value
+  itself*". 1.0.92에서는 `--system-prompt-override`의 "*compat alias*"였다. `--system-prompt`·`--system-prompt-override`·`--system-prompt-file`
+  셋 모두 값을 받는다(맨 이름 + `--version` → "*a value is required*", `=x` → 버전). 셋 다 이미 `VALUE_FLAGS`에 있어 바꿀 것이 없다. 프롬프트
+  플래그(`-p`의 별칭)도 아니다.
+- **`--tools`·`--disallowed-tools`가 "*repeatable; the lists join*"이 됐다**(도움말). plan은 `--disallowed-tools`를 상수 하나
+  (`PLAN_DISALLOWED_TOOLS_ARGS`)로 한 번만 넘기므로 영향이 없다. 반복했을 때의 동작은 재지 않았다.
+- **`--output-format`에 `stream-json`, `--sandbox`에 `enabled`·`disabled`가 더해졌다**(도움말; clap은 둘 다 받는다). 래퍼의 위임은
+  `--output-format json`이다. `sandbox` 입력은 이름 형식 검사만 거쳐 그대로 넘어가며, 두 값의 의미는 재지 않았다.
+- `wrap`은 tmux 붙여 넣기 문구만, `--add-dir`은 설명 문구만 바뀌었다. `wrap`은 거부 대상이다.
+- **새 중첩 서브커맨드 `mcp list-tools`·`mcp login`** — §21.
+
 ## 17. HTTP 402 — xAI가 결제·사용량으로 거절한 턴 (2026-11-04 · 2026-11-29)
 
 2026-11-04에 실제 구독의 위임 넷이 xAI의 402로 끝났다(1.0.70, v0.2.51 번들 — `docs/09` §4 J). 2026-11-29에 같은 모양을 쿼터 0으로
@@ -1749,3 +1767,33 @@ session.*" 안내와 이 실행의 턴이 **다음** `prompt_index`(1)로 온다
   `streaming-messages-json`의 마지막 `result` 줄은 `subtype`·`is_error`·`num_turns`·`result`(답의 글)·`stop_reason`·`usage`를 싣는다.
 - 재지 않은 것: 실모델에서의 줄의 수와 간격, `--json-schema`와의 조합, 1.0.92보다 옛 grok, 줄이 아주 긴 도구 결과. 진행을 사용자가 볼 경로(Claude Code 쪽)는
   기능 보강 할 일 문서의 "실시간 진행"이 원천이다.
+
+## 21. `grok mcp login` — 1.0.104에 생긴 MCP 서버 브라우저 로그인 (2026-12-07)
+
+> win32, grok 1.0.104(c886b8920efa), 기본 브라우저 Chrome. 버릴 `HOME`·`USERPROFILE`·`GROK_HOME`·`APPDATA`·`LOCALAPPDATA`
+> (`throwawayHomeEnv`), xAI 세션 없음(쿼터 0). 루프백에 가짜 MCP + OAuth 서버를 띄워 모든 요청을 적었다. `/mcp`는 401과
+> `WWW-Authenticate: Bearer resource_metadata=…`로 답했고, 보호 자원·인가 서버 메타데이터를 내고 동적 등록을 받았다.
+> `grok mcp add <이름> http://127.0.0.1:<포트>/mcp`로 버릴 홈에 등록한 뒤 배포 번들(`.claude/tools/mcpcall.mjs`)의 `grok_cli`로 불렀다.
+> 정리는 이 실행의 표식(서버 이름·client_id에 넣은 nonce)을 제 명령줄에 가진 `grok.exe`·`chrome.exe`의 트리만 멈췄다.
+
+`grok mcp login [OPTIONS] <NAME>` — *"Sign in to an MCP server in the browser"*. 같은 판에 `mcp list-tools <NAME>`
+(*"List the tools of an MCP server and their argument names"*)도 생겼다.
+
+- **사람을 기다린다.** v0.2.60 번들의 `grok_cli {args:["mcp","login",<이름>], timeout_ms:20000}`은 grok을 spawn했다. grok은 1.2초에
+  보호 자원·인가 서버 메타데이터를 읽고 `/register`로 등록했다(`client_name: "Grok"`, `redirect_uri`는 루프백의 `/callback`). stderr에
+  "*Open this URL to sign in to MCP '<이름>':*"과 인가 URL을 찍고 **Chrome을 제 자식으로** 그 URL로 열었다. 1~2초 간격으로 훑은 프로세스에서
+  2.7초에 보였고, 7.8초에 그 Chrome이 `/authorize`를 요청했다(시간은 하네스 시작부터). 그 뒤로는 콜백을 기다리며 아무것도 보내지 않았다. 호출은 20초 상한에서 `status: "timeout"`,
+  `exitCode: null`로 끝났고, `stderrTail`에는 grok이 죽어 콜백을 받을 수 없게 된 URL만 남았다.
+- **브라우저가 호출보다 오래 산다.** 호출이 끝났을 때 grok이 연 Chrome(주 프로세스와 crashpad)이 살아 있었다. win32의 시간 제한은 grok만
+  죽이기 때문이다(CLAUDE.md Gotchas의 `killTree`). 버릴 홈이 아니면 그 창은 사용자의 브라우저에 열린다 — 재지 않았다.
+- **같은 서버에 대한 다른 `mcp` 명령은 브라우저를 열지 않았다.** `mcp list-tools <이름>`은 메타데이터를 읽은 뒤 "*MCP '<이름>' requires
+  authentication. Please run: grok mcp login <이름>. …*"로 exit 1(4.5초)이었다. `mcp doctor`는 "*handshake failed (… Auth required …)*"를
+  보고하고 끝났고(`/authorize` 요청 없음), `mcp list`는 요청 없이 exit 0이었다.
+- **`mcp` 뒤에 오는 플래그.** `completions bash`에 따르면 `mcp`와 `mcp login`은 `--debug`·`--debug-file`·`--leader-socket` 외에 숨은 전역
+  플래그 `--api-key`·`--auth-token`·`--min-version`·`--statsig-overrides`·`--disable-indexing`·`--show-thinking`을 받는다. `mcp`의 하위 명령
+  이름에는 별칭이 없다.
+- **플러그인에서의 분류.** 최상위 분류로는 `mcp`(`KNOWN_SUBCOMMANDS`)를 물려받아 통과했다. 사람을 기다리고, 호출보다 오래 사는 것을 남기고,
+  계정에 로그인하므로 A29의 기준으로는 거부할 쪽이다. 래퍼는 `mcp` 뒤의 위치 인자 어디에 있는 `login`이든 spawn 없이 거부한다(A87, `docs/04` §5).
+  같은 페이로드를 고친 번들로 다시 보내니 0.7초(하네스 시작부터)에 `blocked`였고, 가짜 서버가 받은 요청과 표식을 가진 프로세스가 둘 다 0이었다.
+- 재지 않은 것: 버릴 홈이 아닌 실제 브라우저 프로필에서의 동작, 사람이 로그인을 끝까지 마친 경우, 인증이 필요한 MCP 서버를 둔 채의 헤드리스
+  위임(`-p`)이 브라우저를 여는지.

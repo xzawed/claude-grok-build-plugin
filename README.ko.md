@@ -230,6 +230,8 @@ MCP 서버 프로세스를 그대로 물고 있습니다.
   안내하고, 뒤는 `blocked`을 돌려줍니다. 같은 가드가 grok의 비-헤드리스 모드
   (`dashboard`·`agent`·`leader`·`completions`·`wrap`·`worker`/`cursor-worker`·`workspace`)도
   막습니다 — 헤드리스 호출을 멈춘 채 기다리게 하거나(TUI·서버) 계정에 작용(`worker`·`workspace`)하기 때문입니다.
+  `/grok:mcp login <이름>`도 같은 이유로 막습니다 — 그 MCP 서버의 브라우저 로그인을 열고 사람을 기다리므로
+  터미널에서 `grok mcp login <이름>`을 직접 실행하세요.
 </details>
 
 **스킬·에이전트 (자동 발견):**

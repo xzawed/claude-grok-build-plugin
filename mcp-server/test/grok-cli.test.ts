@@ -208,6 +208,66 @@ describe('isBlockedGrokCommand', () => {
     expect(isBlockedGrokCommand(['-r', 'dashboard'])).toBe(true);
     expect(isBlockedGrokCommand(['--worktree', 'dashboard'])).toBe(true);
   });
+
+  // A87, MEASURED 2026-12-07 through the SHIPPED v0.2.60 bundle on grok 1.0.104 (win32, throwaway home, a fake MCP +
+  // OAuth server on loopback, quota 0): `grok mcp login <NAME>` ("Sign in to an MCP server in the browser", new in
+  // 1.0.104) spawned. grok ran discovery and client registration, opened Chrome as its own child on the sign-in page
+  // and waited for a person. The call came back `status: timeout` at its 20 s cap with a dead sign-in URL. The Chrome
+  // it had opened was still running after the call. Classification is by the top-level subcommand, and `mcp` is known, so
+  // only slot 0 was scanned.
+  it('blocks mcp login — wherever it sits after mcp (A87)', () => {
+    expect(isBlockedGrokCommand(['mcp', 'login', 'a87-3cc74f23'])).toBe(true);
+    expect(isBlockedGrokCommand(['mcp', 'login', '--help'])).toBe(true);
+    expect(isBlockedGrokCommand(['--cwd', '/tmp', 'mcp', 'login', 'x'])).toBe(true);
+    expect(isBlockedGrokCommand(['-p', 'hi', 'mcp', 'login', 'x'])).toBe(true);
+    // mcp's own options before its subcommand (`grok mcp --help` on 1.0.104)
+    expect(isBlockedGrokCommand(['mcp', '--debug', 'login', 'x'])).toBe(true);
+    expect(isBlockedGrokCommand(['mcp', '--debug-file', 'f.log', 'login', 'x'])).toBe(true);
+    expect(isBlockedGrokCommand(['mcp', '--leader-socket', 'p.sock', 'login', 'x'])).toBe(true);
+    // hidden global value flags grok accepts after `mcp` (`completions bash`, 1.0.104): no table says they take a
+    // value, so their value lands among the positionals ahead of `login` — why every word after mcp is scanned
+    expect(isBlockedGrokCommand(['mcp', '--api-key', 'k', 'login', 'x'])).toBe(true);
+    expect(isBlockedGrokCommand(['mcp', '--statsig-overrides', 'o', 'login', 'x'])).toBe(true);
+    // an unrecognised flag before mcp makes the parse uncertain: every positional is scanned for `login` already
+    expect(isBlockedGrokCommand(['--debug', 'mcp', 'login', 'x'])).toBe(true);
+  });
+  it('still runs the other mcp commands, and login as another command’s argument (A87)', () => {
+    for (const args of [
+      ['mcp', 'list'], ['mcp', 'list-tools', 'srv'], ['mcp', 'doctor'], ['mcp', 'add', 'srv', 'http://127.0.0.1:1/mcp'],
+      ['mcp', 'add', 'loginhelper', 'http://127.0.0.1:1/mcp'], ['sessions', 'search', 'mcp', 'login'], ['-p', 'mcp login'],
+    ]) {
+      expect(isBlockedGrokCommand(args), JSON.stringify(args)).toBe(false);
+    }
+    // accepted over-block (fail closed): a server literally named `login`, and `mcp help login`
+    expect(isBlockedGrokCommand(['mcp', 'remove', 'login'])).toBe(true);
+    expect(isBlockedGrokCommand(['mcp', 'help', 'login'])).toBe(true);
+  });
+  it('refuses the measured mcp login request before spawning, and sends it to a terminal (A87)', async () => {
+    let spawned = false;
+    const spawn = async () => { spawned = true; return { code: 0, stdout: '', stderr: '', timedOut: false }; };
+    const r = await runGrokCli('subscription', ['mcp', 'login', 'a87-3cc74f23'], { spawn, env: {} }, { cwd: tmpdir() });
+    expect(spawned).toBe(false);
+    expect(r.status).toBe('blocked');
+    expect(r.message).toContain('`grok mcp login`');
+    expect(r.message).toContain('터미널');
+    // its own message, not the generic "interactive/server mode" one, which would also name the command and a terminal
+    expect(r.message).toContain('브라우저 로그인');
+    expect(r.message).not.toContain('대화형/서버 모드');
+  });
+  // Self-verification of A87 through the built bundle (a stub grok on GROK_BIN_DIR, 2026-12-07): when a flag no table
+  // knows comes before `mcp`, the parse is uncertain and every positional is scanned — and top-level `login` matched
+  // first, so the refusal told the user to run `grok login` (the xAI sign-in) instead of `grok mcp login`.
+  it('names mcp login, not top-level login, when an unrecognised flag precedes mcp (A87)', async () => {
+    for (const args of [['--no-auto-update', 'mcp', 'login', 'srv1'], ['--harness', 'x', 'mcp', 'login', 'srv1'], ['--', 'mcp', 'login', 'srv1']]) {
+      const r = await runGrokCli('subscription', args, { spawn: async () => { throw new Error('spawned'); }, env: {} }, { cwd: tmpdir() });
+      expect(r.status, JSON.stringify(args)).toBe('blocked');
+      expect(r.message, JSON.stringify(args)).toContain('`grok mcp login`');
+      expect(r.message, JSON.stringify(args)).not.toContain('`grok login`');
+    }
+    // a blocked word the scan meets first is still the one named
+    const r = await runGrokCli('subscription', ['--debug', 'dashboard', 'mcp', 'login', 'x'], { spawn: async () => { throw new Error('spawned'); }, env: {} }, { cwd: tmpdir() });
+    expect(r.message).toContain('`grok dashboard`');
+  });
 });
 
 describe('runGrokCli', () => {

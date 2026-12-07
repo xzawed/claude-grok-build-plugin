@@ -254,6 +254,20 @@ describe('isBlockedGrokCommand', () => {
     expect(r.message).toContain('브라우저 로그인');
     expect(r.message).not.toContain('대화형/서버 모드');
   });
+  // Self-verification of A87 through the built bundle (a stub grok on GROK_BIN_DIR, 2026-12-07): when a flag no table
+  // knows comes before `mcp`, the parse is uncertain and every positional is scanned — and top-level `login` matched
+  // first, so the refusal told the user to run `grok login` (the xAI sign-in) instead of `grok mcp login`.
+  it('names mcp login, not top-level login, when an unrecognised flag precedes mcp (A87)', async () => {
+    for (const args of [['--no-auto-update', 'mcp', 'login', 'srv1'], ['--harness', 'x', 'mcp', 'login', 'srv1'], ['--', 'mcp', 'login', 'srv1']]) {
+      const r = await runGrokCli('subscription', args, { spawn: async () => { throw new Error('spawned'); }, env: {} }, { cwd: tmpdir() });
+      expect(r.status, JSON.stringify(args)).toBe('blocked');
+      expect(r.message, JSON.stringify(args)).toContain('`grok mcp login`');
+      expect(r.message, JSON.stringify(args)).not.toContain('`grok login`');
+    }
+    // a blocked word the scan meets first is still the one named
+    const r = await runGrokCli('subscription', ['--debug', 'dashboard', 'mcp', 'login', 'x'], { spawn: async () => { throw new Error('spawned'); }, env: {} }, { cwd: tmpdir() });
+    expect(r.message).toContain('`grok dashboard`');
+  });
 });
 
 describe('runGrokCli', () => {

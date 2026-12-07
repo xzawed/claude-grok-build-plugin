@@ -155,14 +155,21 @@ export function blockedGrokWord(args: string[]): string | undefined {
   const scanned = !subcommandCertain
     ? positionals
     : KNOWN_SUBCOMMANDS.has(positionals[0]) ? positionals.slice(0, 1) : positionals.slice(0, 2);
-  const word = scanned.find((tok) => BLOCKED_WORDS.has(tok));
-  if (word !== undefined) return word;
-  // A87 (NESTED_BLOCKED above). `scanned` is a prefix of `positionals`, so an index in one is the same word in the other.
-  const at = scanned.findIndex((tok) => NESTED_BLOCKED.has(tok));
-  if (at === -1) return undefined;
-  const nested = NESTED_BLOCKED.get(scanned[at]);
-  const hit = positionals.slice(at + 1).find((tok) => nested?.has(tok));
-  return hit === undefined ? undefined : `${scanned[at]} ${hit}`;
+  // In order, so the refusal names the first command the scan meets: a blocked word, or a NESTED_BLOCKED parent with
+  // one of its words anywhere after it (A87). Checking the blocked words first named top-level `login` for
+  // `--no-auto-update mcp login x` (an uncertain parse scans every positional), which sent the user to the xAI sign-in.
+  // An uncertain parse cannot know which reading grok takes — `--harness mcp login x` gives `mcp` to `--harness` and
+  // runs top-level `login` — so both are refused, and the message names the left-to-right one.
+  // `scanned` is a prefix of `positionals`, so index i is the same word in both.
+  for (let i = 0; i < scanned.length; i++) {
+    const tok = scanned[i];
+    if (BLOCKED_WORDS.has(tok)) return tok;
+    const nested = NESTED_BLOCKED.get(tok);
+    if (nested === undefined) continue;
+    const hit = positionals.slice(i + 1).find((w) => nested.has(w));
+    if (hit !== undefined) return `${tok} ${hit}`;
+  }
+  return undefined;
 }
 
 // Every subcommand `grok --help` lists on 1.0.30 (measured 2026-09-22; was 1.0.13 2026-09-06),

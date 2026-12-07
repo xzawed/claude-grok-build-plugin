@@ -111,6 +111,19 @@ function grokPositionals(args: string[]): { positionals: string[]; subcommandCer
 // — route login to the user's terminal instead of running it here.
 const BLOCKED_WORDS = new Set([...NON_HEADLESS, ...MISSING_SUBCOMMANDS, 'login']);
 
+// A87: a nested subcommand of a KNOWN subcommand that must not run here. Classification is by the top-level
+// subcommand, so without this `mcp login` inherited `mcp`'s pass. MEASURED 2026-12-07 through the shipped v0.2.60
+// bundle on grok 1.0.104 (win32, throwaway home, fake MCP + OAuth server on loopback, quota 0): `grok mcp login <NAME>`
+// ("Sign in to an MCP server in the browser") opened Chrome as grok's child on the sign-in page and waited for a person
+// until grok_cli's 20 s cap. The call returned `timeout` with a sign-in URL that was already dead, and the Chrome stayed
+// running after it. It waits for a person, its browser outlives the call, and it signs in to an account — A29's three
+// marks, the same reason top-level `login` is refused. Every word after the parent is scanned, not just the next one:
+// grok accepts hidden global value flags there (`--api-key <K>`, `--statsig-overrides <O>` — `completions bash`,
+// 1.0.104) that no table here gives a value, so their value would sit in the slot ahead of `login`. The cost is refusing
+// a server that is literally named `login` (`mcp remove login`) and `mcp help login` — fail closed, with a message that
+// names the command.
+const NESTED_BLOCKED: ReadonlyMap<string, ReadonlySet<string>> = new Map([['mcp', new Set(['login'])]]);
+
 // Two regimes, because the snapshot above is not trustworthy forever.
 //
 // CERTAIN parse (nothing ambiguous precedes the first positional). grok's grammar is
@@ -142,7 +155,14 @@ export function blockedGrokWord(args: string[]): string | undefined {
   const scanned = !subcommandCertain
     ? positionals
     : KNOWN_SUBCOMMANDS.has(positionals[0]) ? positionals.slice(0, 1) : positionals.slice(0, 2);
-  return scanned.find((tok) => BLOCKED_WORDS.has(tok));
+  const word = scanned.find((tok) => BLOCKED_WORDS.has(tok));
+  if (word !== undefined) return word;
+  // A87 (NESTED_BLOCKED above). `scanned` is a prefix of `positionals`, so an index in one is the same word in the other.
+  const at = scanned.findIndex((tok) => NESTED_BLOCKED.has(tok));
+  if (at === -1) return undefined;
+  const nested = NESTED_BLOCKED.get(scanned[at]);
+  const hit = positionals.slice(at + 1).find((tok) => nested?.has(tok));
+  return hit === undefined ? undefined : `${scanned[at]} ${hit}`;
 }
 
 // Every subcommand `grok --help` lists on 1.0.30 (measured 2026-09-22; was 1.0.13 2026-09-06),
@@ -888,7 +908,11 @@ export async function runGrokCli(
     const sub = blocked;
     const message = sub === 'import'
       ? '`grok import`는 CLI 1.0에 서브커맨드가 없습니다 (첫 위치 인자면 grok이 프롬프트로 읽고 대화형 UI를 엽니다 — 그 UI는 실측에서 맨 단어를 모델에 보냈습니다). 세션은 `grok sessions list` 또는 `/grok:sessions` / `/grok:resume`을 쓰세요.'
-      : `\`grok ${sub}\`는 대화형/서버 모드라 헤드리스로 실행할 수 없습니다. 터미널에서 직접 실행하세요.`;
+      : sub === 'mcp login'
+        ? '`grok mcp login`은 MCP 서버의 브라우저 로그인을 열고 사람이 끝내기를 기다리므로 여기서 실행하지 않습니다'
+          + ' (실측: 시간 제한까지 기다렸고, 호출이 끝난 뒤에도 grok이 연 브라우저가 남았습니다). 터미널에서 `grok mcp login <서버 이름>`을 직접 실행하세요.'
+          + ' 이름이 `login`인 서버를 다루는 명령도 같은 이유로 여기서는 거부됩니다 — 터미널에서 실행하세요.'
+        : `\`grok ${sub}\`는 대화형/서버 모드라 헤드리스로 실행할 수 없습니다. 터미널에서 직접 실행하세요.`;
     return { status: 'blocked', exitCode: null, cwd, mode, billing, message };
   }
   // A11: after the denylist, so a word that is BOTH unknown and denylisted keeps the specific

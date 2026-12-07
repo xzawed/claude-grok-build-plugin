@@ -801,6 +801,13 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
   `--device-auth`를 포함해 **항상 차단**된다(버퍼드 spawn이 device-code URL을 제때 못 내보내고
   블록되므로 — `grok-cli.ts`의 `isBlockedGrokCommand`가 `sub === 'login'`이면 무조건 차단).
   `/grok:login`은 `grok_cli`를 호출하지 않고 터미널 로그인만 안내한다.
+- **`mcp login`(`status: "blocked"`, A87):** 분류는 최상위 서브커맨드로 하므로 `mcp`의 하위 명령은 `mcp`를 따라 통과하는데,
+  grok 1.0.104가 더한 `mcp login <이름>`("*Sign in to an MCP server in the browser*")은 예외로 거부한다. 배포 번들 v0.2.60으로
+  잰 결과는 이렇다. grok은 브라우저를 제 자식으로 열고 사람을 기다렸고, 호출은 시간 제한에 `timeout`과 이미 죽은 로그인 URL로 끝났으며,
+  그 브라우저는 호출 뒤에도 남았다(계약 §21). `mcp` 뒤의 위치 인자를 모두 본다. grok은 `mcp` 뒤에 숨은 전역 값 플래그
+  (`--api-key <K>` 등)를 받는데, 그 값이 `login` 앞 자리에 들어가기 때문이다. 그래서 이름이 `login`인 서버를 다루는 명령과
+  `mcp help login`도 거부된다(실패 시 닫는 쪽). 같은 서버에 대한 `mcp list-tools`·`mcp doctor`는 브라우저를 열지 않고
+  인증이 필요하다고만 알렸다. 그 둘과 `list`·`add`·`remove`·`enable`·`disable`은 그대로 돈다.
 - **프롬프트가 될 맨 단어(`status: "blocked"`, A11·A52):** grok은 서브커맨드가 아닌 첫 위치 인자를 프롬프트로 받는다. `-p` 없는
   프롬프트는 어느 쪽이든 거부한다 — 혼자면 대화형 UI가 열려 실측에서 그 단어를 모델에 보냈고(인증 hook도 위임 이력도 거치지 않는 턴),
   grok 1.0.92는 뒤의 단어를 서브커맨드 이름까지 그 프롬프트에 붙여 보낸다(`hello world`·`fix the bug sessions list` 실측 — 1.0.70까지는

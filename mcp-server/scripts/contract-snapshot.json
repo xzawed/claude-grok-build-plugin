@@ -1,6 +1,6 @@
 {
-  "measuredAgainst": "grok 1.0.92 (b06756fd6256) [stable]",
-  "version": "grok 1.0.92 (b06756fd6256) [stable]",
+  "measuredAgainst": "grok 1.0.104 (c886b8920efa) [stable]",
+  "version": "grok 1.0.104 (c886b8920efa) [stable]",
   "flags": [
     "--add-dir",
     "--agent",
@@ -40,6 +40,7 @@
     "--sandbox",
     "--session-id",
     "--single",
+    "--system-prompt",
     "--system-prompt-file",
     "--system-prompt-override",
     "--tools",
@@ -128,6 +129,8 @@
       "doctor",
       "enable",
       "list",
+      "list-tools",
+      "login",
       "remove"
     ],
     "memory": [
@@ -171,7 +174,7 @@
   },
   "nestedUnreadable": [],
   "helpHashes": {
-    "": "7de6eb7d8d8d41c2",
+    "": "11d1a870ffc73667",
     "agent": "456031282ddb017c",
     "agent headless": "521134048422e859",
     "agent leader": "7996ae7b66ae41fe",
@@ -192,12 +195,14 @@
     "leader worker": "83a76165373d425e",
     "login": "c18cbc2009b49f89",
     "logout": "f8b50455a8fe3b65",
-    "mcp": "2230ae4e0f6fe39a",
+    "mcp": "5748d4f8b640f2fb",
     "mcp add": "ac4b20c022ac7421",
     "mcp disable": "ac9faba037f2b71e",
     "mcp doctor": "eb80a9f5638435d6",
     "mcp enable": "bb6ffff85067f1d5",
     "mcp list": "7d0d8b9e4fd275ca",
+    "mcp list-tools": "a139239b15f52653",
+    "mcp login": "92a4894f0c03ad59",
     "mcp remove": "2fa99946b6343bcc",
     "memory": "3d78b9d0c5ba54e2",
     "memory clear": "65cbf262c8d6a0a9",
@@ -238,7 +243,7 @@
     "worktree rm": "09d4243309b8b69b",
     "worktree salvage": "8e1d71e2ad672b8d",
     "worktree show": "65d76f2b9f4431df",
-    "wrap": "8548d3c122333a9b"
+    "wrap": "b35f9e87bbb54e00"
   },
   "helpUnreadable": [],
   "models": [

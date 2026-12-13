@@ -9,10 +9,19 @@ on:
   pull_request:
     branches: [main]
 
+# A new commit on a pull request cancels that pull request's in-progress run.
+# A push to main is grouped by commit SHA, so each main run finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   mcp-server:
     name: mcp-server (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
+    # 15 successful runs through 2026-12-07: windows p90 167s, ubuntu p90 101s.
+    # 8 minutes is about 3x the windows p90.
+    timeout-minutes: 8
     strategy:
       fail-fast: false
       matrix:
@@ -55,6 +64,8 @@ jobs:
   mcp-server-floor:
     name: mcp-server (ubuntu-latest, node 20)
     runs-on: ubuntu-latest
+    # Same sample: node 20 p90 117s. 5 minutes is the floor and about 2.5x.
+    timeout-minutes: 5
     defaults:
       run:
         working-directory: mcp-server

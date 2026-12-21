@@ -22,7 +22,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { buildServer, defaultServerDeps, type BuildServerOptions, type ServerDeps } from '../src/server.js';
 import { buildHistoryEntry, recordDelegation } from '../src/history.js';
 import { runGrokCli, type GrokCliDeps } from '../src/grok-cli.js';
-import { PAYMENT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE, authNeededMessage, signInStartedMessage } from '../src/delegate.js';
+import { PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE, authNeededMessage, signInStartedMessage } from '../src/delegate.js';
 import type { AuthMode, AuthCheckResult } from '../src/types.js';
 
 // Round 19 of the v0.2.36 pre-merge review: a handler that cut the prompt only past some length, or at 1,000
@@ -1291,6 +1291,29 @@ describe('402 × billingCaveat — a refused run on a config that gives a model 
     expect(payload(await call(plain, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<402 guidance>');
     const other = await connect({ runDelegate: async () => failed, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
     expect(payload(await call(other, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<stub failure message>');
+  });
+});
+
+// docs/09 §4 J (owner, 2026-12-21): a 429 beside billingCaveat may be the refusal of a request sent with that key, as the
+// 402 may be that key's account — the same note shape, in its own words.
+describe('429 × billingCaveat — a rate-limited run on a config that gives a model its own key says the refusal may be that key’s', () => {
+  const caveat = { reason: 'config_model_keys', configPath: '/fake/.grok/config.toml', models: [{ model: 'grok-4.7', via: 'api_key' }], message: '<stub caveat message>' };
+  const limited = { status: 'grok_error', mode: 'subscription', billing: 'subscription', rateLimited: true, message: '<429 guidance>' };
+
+  for (const tool of ['grok_build_delegate', 'grok_build_plan', 'grok_build_verify']) {
+    it(`${tool}: the note follows the guidance, beside the caveat`, async () => {
+      const client = await connect({ runDelegate: async () => limited, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+      const res = await call(client, tool, { prompt: 'p', cwd: '/tmp/x' });
+      expect(res.isError).toBe(true);
+      expect(payload(res)).toMatchObject({ rateLimited: true, billingCaveat: caveat, message: `<429 guidance> ${RATE_LIMIT_CAVEAT_NOTE}` });
+    });
+  }
+
+  it('no caveat: the message goes out as it came, and the 402 note is not the one added', async () => {
+    const plain = await connect({ runDelegate: async () => limited, billingCaveat: () => undefined } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(plain, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<429 guidance>');
+    const noted = await connect({ runDelegate: async () => limited, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(noted, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).not.toContain(PAYMENT_CAVEAT_NOTE);
   });
 });
 

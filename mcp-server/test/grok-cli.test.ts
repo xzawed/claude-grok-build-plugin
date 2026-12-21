@@ -9,6 +9,7 @@ import { runGrokCli, isBlockedGrokCommand, extractPromptRun, promptGrokSends, un
 import { mayRunTurn } from '../src/prompt-flags.js';
 import type { SpawnFn, SpawnResult } from '../src/delegate.js';
 import { PAYMENT_LINE, STDERR_402, LINE_404 } from './payment-402-fixtures.js';
+import { CAPACITY_WORDS, STDERR_429_CAPACITY, REAL_STDERR_429, STDERR_429_PLAIN, STDERR_429_TOO_MANY } from './rate-limit-429-fixtures.js';
 
 const fakeSpawn = (r: Partial<SpawnResult>, cap?: (a: string[], e: NodeJS.ProcessEnv) => void): SpawnFn =>
   async (args, _cwd, env) => { cap?.(args, env); return { code: 0, stdout: '', stderr: '', timedOut: false, ...r }; };
@@ -2221,6 +2222,56 @@ describe('402 — a grok_cli run xAI refused for payment says so', () => {
     const r = await runGrokCli('subscription', ['sessions', 'list'], deps({ code: 0, stdout: PAYMENT_LINE, stderr: STDERR_402 }));
     expect(r.status).toBe('ok');
     expect(r.paymentRequired).toBeUndefined();
+    expect(r.message).toBeUndefined();
+  });
+});
+
+// docs/09 §4 J (owner, 2026-12-21) — the same 429 through the passthrough. Measured: `-p` printed nothing on stdout and
+// the words on stderr, exit 1 (rate-limit-429-fixtures.ts).
+describe('429 — a grok_cli run xAI refused as rate limited says so', () => {
+  const run = (mode: 'subscription' | 'api', stderr: string, code: number | null = 1) =>
+    runGrokCli(mode, ['-p', 'Say ok.'], { ...deps({ code, stdout: '', stderr }), gitChangedFiles: () => [] });
+
+  it('a prompt run ending on the measured capacity refusal carries the message and rateLimited, its output untouched', async () => {
+    const r = await run('subscription', REAL_STDERR_429);
+    expect(r.status).toBe('error');
+    expect(r.exitCode).toBe(1);
+    expect(r.promptRun).toBe(true);
+    expect(r.rateLimited).toBe(true);
+    expect(r.paymentRequired).toBeUndefined();
+    expect(r.message).toMatch(/용량을 넘/);
+    expect(r.message).toMatch(/몇 분 기다린 뒤에 다시 시도/);
+    expect(r.message).toMatch(/env의 종량제 키\(XAI_API_KEY·GROK_CODE_XAI_API_KEY\)로 넘어가지 않았/);
+    expect(r.message).toContain(`"${CAPACITY_WORDS}"`);
+    expect(r.stderrTail).toBe(REAL_STDERR_429);
+  });
+
+  it("grok's own words for a body that is not JSON, and a run with no exit code, are named too", async () => {
+    expect((await run('subscription', STDERR_429_PLAIN)).rateLimited).toBe(true);
+    const signalled = await run('subscription', STDERR_429_CAPACITY, null);
+    expect(signalled.status).toBe('error');
+    expect(signalled.rateLimited).toBe(true);
+  });
+
+  it('api mode makes no metered promise', async () => {
+    const r = await run('api', STDERR_429_CAPACITY);
+    expect(r.rateLimited).toBe(true);
+    expect(r.message).not.toMatch(/종량제 키/);
+  });
+
+  it("the server's words alone stay a bare error, and a 402 beside the words stays a 402", async () => {
+    const bare = await run('subscription', STDERR_429_TOO_MANY);
+    expect(bare.rateLimited).toBeUndefined();
+    expect(bare.message).toBeUndefined();
+    const payment = await run('subscription', `${STDERR_402}${STDERR_429_CAPACITY}`);
+    expect(payment.paymentRequired).toBe(true);
+    expect(payment.rateLimited).toBeUndefined();
+  });
+
+  it('a run that exited 0 is never relabelled, whatever it printed', async () => {
+    const r = await runGrokCli('subscription', ['sessions', 'list'], deps({ code: 0, stdout: CAPACITY_WORDS, stderr: STDERR_429_CAPACITY }));
+    expect(r.status).toBe('ok');
+    expect(r.rateLimited).toBeUndefined();
     expect(r.message).toBeUndefined();
   });
 });

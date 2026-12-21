@@ -159,6 +159,14 @@ export interface DelegateResult {
    */
   paymentRequired?: boolean;
   /**
+   * `true` when the model API refused the run's request as rate limited (HTTP 429 — xAI's `resource-exhausted`, "at
+   * capacity"). `status` stays `grok_error`. `message` then says what happened and to wait before retrying (minutes when
+   * at capacity). In subscription mode it also says the env's metered keys were not used; beside billingCaveat the server
+   * adds that the refusal may have been of a request sent with a config model key. Absent otherwise — also for a 429
+   * whose printed words say nothing of it (docs/09 §4 J; measured shapes in delegate.ts `rateLimitedReason`).
+   */
+  rateLimited?: boolean;
+  /**
    * A completed verify run whose envelope carried grok's `structuredOutput` in the fixed schema's shape: the checklist as
    * fields. `summary` is then that answer rendered as text (renderVerifyReport), not grok's own text — which, under the
    * strict schema, held every message the model wrote as JSON (measured).

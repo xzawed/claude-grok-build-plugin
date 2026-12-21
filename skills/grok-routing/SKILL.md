@@ -55,6 +55,18 @@ the folder before and after the run, so your own changes would read as grok's. O
 
 Always pass absolute `cwd`. Prefer English prompts for the `prompt` field.
 
+**Size each request** (measured 2026-12-21 on grok 1.0.116 — 101 of 650 recorded calls timed out at the caller's
+budget while grok was still working):
+
+- **One claim or task per call.** Send independent ones as separate calls **in parallel**: four claims in one verify
+  took 428 s, and one claim per call in parallel took at most 170 s. Claude Code moves a call that runs past 120 s to
+  the background and reports its result when it ends, so parallel calls do not block this session.
+- **Give paths, not file bodies.** Let grok read the files. A run with a file pasted into the prompt was slower and used
+  more tokens, and one such run reported writing a file it never wrote. A request over 20,000 characters still runs, but
+  its result's `message` ends with a note about this.
+- **Budget (`timeout_ms`, default 180 s).** Completed runs took a median of about 220 s for verify (60% ran over 180 s),
+  300 s for plan and 140 s for delegate. For a many-part request, split it rather than raise the budget.
+
 **Do not make coding edits through `grok_cli` / `/grok:cli`.** A passthrough that carries a
 prompt is a real grok turn: the pre-delegate auth hook gates it and delegation history records it
 (`via: 'grok_cli'`). But it has none of delegate's review aids — no worktree isolation, no parsed
@@ -90,7 +102,14 @@ External orchestrators: copy the loop in `examples/orchestrator-consumer.md` and
 ## After every Grok run
 
 1. If `status` is not `completed` (`auth_error`, `timeout`, or `grok_error`), show the returned
-   `message` and stop — do not report the run as done. When `status` is `completed`, show `summary`,
+   `message` and stop — do not report the run as done. A `timeout` stopped grok mid-work. When grok's session record
+   could be read, the result carries **`partial`**: the tool calls made, the last message, and the end of grok's
+   reasoning summary in `reasoningTail` (an unfinished snapshot, not a verdict — never report it as one). It also carries
+   **`filesWritten`**. Review those files before anything else, then follow the steps the message lists: resume the
+   session to have grok write up what it found, or split the request. Every result except `auth_error` can carry
+   `filesWritten` — the files grok's own write/edit tools wrote, even outside a git repository, where `filesChanged` stays
+   empty. Files written by shell commands, MCP tools or sub-agents are not in it, and an absent `filesWritten` means the
+   record could not be read, not that no files were written. When `status` is `completed`, show `summary`,
    `filesChanged`, and especially **`billing`** (`subscription` vs `metered_api`) — with the
    `message` of **`billingCaveat`** beside it when the result carries one. If **`committed`** is
    `true`, grok made a git commit although the server never commits: show the returned `message`

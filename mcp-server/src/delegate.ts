@@ -11,7 +11,10 @@ import { isSuccessfulStopReason, parseGrokResult } from './grok-result.js';
 import { createGrokWorktree } from './worktree.js';
 import { parsePorcelain, untrackedPaths } from './git-porcelain.js';
 import { startSignInWatch, signInLogForRun } from './sign-in-watch.js';
-import type { AuthMode, Billing, DelegateInput, DelegateResult, GrokResult, VerifyChecklistItem, VerifyReport } from './types.js';
+import { readSessionRecord, updatesSize, type SessionRecord } from './session-record.js';
+import type {
+  AuthMode, Billing, DelegateInput, DelegateResult, GrokResult, TimeoutPartial, VerifyChecklistItem, VerifyReport,
+} from './types.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -1113,6 +1116,8 @@ interface ClassifyCtx {
   mintedSession: () => string | undefined;
   /** A54: where a sandbox profile can have come from, for the refusal messages. */
   sandbox: SandboxSources;
+  /** What this run appended to its session record (session-record.ts) — undefined when it could not be read. */
+  record: SessionRecord | undefined;
 }
 
 // Safe tokens for opt-in CLI flags (model / effort / session id / sandbox profile).
@@ -1508,13 +1513,59 @@ const PLAN_WROTE_MESSAGE =
   + '`grok_build_delegate`를 `worktree: true`로 쓰세요.';
 
 /**
- * The session id comes back only when this wrapper minted it (a fresh run — B1); a timed-out resume/continue printed
- * none, and the sentence used to promise one anyway (v0.2.37 pre-merge review). A53: and only once grok made that session —
- * a cap before grok began left no folder, and the promise sent /grok:resume to a session that was never there.
+ * How a timed-out run can be picked up: by the session id it returns (the wrapper minted it and grok made that session —
+ * B1, A53), by the session the caller resumed, by `continue`, or not at all (a cap before grok began left no session).
  */
-function timeoutMessage(timeoutMs: number, mintedSessionId: string | undefined): string {
-  const base = `Grok Build 작업이 ${Math.round(timeoutMs / 1000)}초 내에 끝나지 않았습니다. 범위를 줄이거나 timeout_ms를 늘려 다시 시도하세요.`;
-  return mintedSessionId ? `${base} 이 실행의 세션 id가 sessionId로 함께 반환되므로, \`/grok:resume\`으로 이어갈 수 있습니다.` : base;
+export type TimeoutNext = 'session' | 'resume' | 'continue' | 'none';
+
+/** The most of a timed-out run's last message `partial` carries — measured, the longest was 1,302 characters. */
+export const PARTIAL_MESSAGE_MAX_CHARS = 2_000;
+/** The most of the END of a timed-out run's reasoning summaries `partial` carries (measured p50 79,183 characters whole). */
+export const PARTIAL_REASONING_MAX_CHARS = 4_000;
+/** What `partial.reasoningTail` is, stated in the value itself: a reader may see the text without the field's documentation. */
+export const REASONING_LABEL = '[Grok의 추론 요약 — 검증된 판정이 아님] ';
+
+/**
+ * The timeout sentence (design 2026-12-21 §6.2). MEASURED: every one of 101 recorded timeouts ended at the caller's
+ * timeout_ms with grok still working, and raising the budget did not rescue many-part requests (600 s and 900 s timed out
+ * again) — so it no longer says "raise timeout_ms"; it says what happened, where grok's work is, and the next moves in
+ * order: have the session write up what it has, split independent parts into parallel calls, pass paths not bodies.
+ * The session handle is offered only where one exists (v0.2.37 pre-merge review; A53).
+ */
+export function timeoutMessage(timeoutMs: number, next: TimeoutNext, recordRead: boolean): string {
+  const happened = `Grok Build 작업이 ${Math.round(timeoutMs / 1000)}초 예산(timeout_ms) 안에 끝나지 않아 래퍼가 멈췄습니다 — `
+    + '그때 grok은 아직 일하는 중이었습니다.';
+  const kept = recordRead
+    ? ' 그때까지 grok이 한 일은 partial(도구 호출 수, 마지막 메시지, 추론 요약의 끝)에, 쓴 파일은 filesWritten에 있습니다 — '
+      + '끝난 판정이 아니라 미완료 스냅샷입니다.'
+    : ' 그때까지 grok이 한 일은 grok의 세션 기록에서 읽지 못했습니다 — 한 일이 없었다는 뜻이 아닙니다.';
+  const resume = next === 'session' ? 'sessionId로 이어서(`/grok:resume`)'
+    : next === 'resume' ? 'resume한 세션을 다시 resume해'
+      : next === 'continue' ? 'continue로 이어서' : undefined;
+  const split = '서로 독립인 부분은 나눠 병렬 호출로 보내고';
+  const paths = '파일 본문을 붙이지 말고 경로를 주세요';
+  const steps = resume
+    ? ` 다음 수: ① ${resume} "조사를 멈추고 지금까지 알아낸 것을 정리하라"고 요청하세요. ② ${split}, ③ ${paths}.`
+    : ` 이어갈 세션이 없습니다(grok이 세션을 만들기 전에 멈췄거나 세션을 찾지 못했습니다). 다시 보낼 때는 ${split}, ${paths}.`;
+  return `${happened}${kept}${steps} 여러 갈래 요청은 예산을 늘리기보다 나누는 편이 실측에서 빨랐습니다`
+    + '(주장 넷을 한 호출로 428초, 하나씩 병렬로 170초).';
+}
+
+/** The last `max` characters, after "…" when cut — never starting on the second half of a surrogate pair. */
+function tailText(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let cut = s.slice(s.length - max);
+  const first = cut.charCodeAt(0);
+  if (first >= 0xdc00 && first <= 0xdfff) cut = cut.slice(1);
+  return `…${cut}`;
+}
+
+/** A timed-out run's snapshot from its session record — capped, and its reasoning labelled as unverified. */
+function partialOf(record: SessionRecord): TimeoutPartial {
+  const partial: TimeoutPartial = { incomplete: true, toolCalls: record.toolCalls };
+  if (record.lastMessage !== undefined) partial.lastMessage = capText(record.lastMessage, PARTIAL_MESSAGE_MAX_CHARS);
+  if (record.reasoning !== undefined) partial.reasoningTail = REASONING_LABEL + tailText(record.reasoning, PARTIAL_REASONING_MAX_CHARS);
+  return partial;
 }
 
 /** A folder whose HEAD moved across the run, and the commit it moved from. */
@@ -1616,10 +1667,15 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
         rawStderrTail: (r.stderr || '').slice(-500), filesChanged, worktreePath,
       });
     }
+    // Design 2026-12-21 §6.2: what grok had done when the budget ran out, from its own record — status stays timeout.
+    const next: TimeoutNext = mintedSession() !== undefined ? 'session'
+      : input.forkSession === true ? 'none'
+        : input.resumeSessionId !== undefined ? 'resume' : input.continueSession ? 'continue' : 'none';
     return handle({
       status: 'timeout', mode, billing,
-      message: timeoutMessage(timeoutMs, mintedSession()),
+      message: timeoutMessage(timeoutMs, next, ctx.record !== undefined),
       filesChanged, worktreePath,
+      ...(ctx.record ? { partial: partialOf(ctx.record) } : {}),
     });
   }
 
@@ -2323,6 +2379,46 @@ function sessionFolderOf(sessionId: string | undefined, index: SessionsIndex): s
   return dir === undefined || !index.sessionFolder ? undefined : index.sessionFolder(dir, sessionId);
 }
 
+/**
+ * Where this run's part of its session record starts, settled before the spawn (design 2026-12-21 §6.1) — undefined where
+ * it cannot be: a `continue` names its session only after the run. A fresh run reads its minted session from byte 0; a
+ * resume reads its session's folder from the record's size now. A fork runs under the minted id, and MEASURED on grok
+ * 1.0.116 (2026-12-21, quota 0) its record begins with the original's lines rewritten to the fork's id — same length, so
+ * it starts at the original's size (as A59 reads a fork's chat_history.jsonl); a start that is no line boundary there is
+ * unread (session-record.ts), never guessed.
+ */
+interface RecordStart { fromByte: number; folder?: string }
+function recordStartFor(
+  mintedSessionId: string | undefined, input: DelegateInput, index: SessionsIndex,
+): RecordStart | undefined {
+  if (input.forkSession === true) {
+    const original = sessionFolderOf(input.resumeSessionId, index);
+    return mintedSessionId === undefined || original === undefined ? undefined : { fromByte: updatesSize(original) };
+  }
+  if (mintedSessionId !== undefined) return { fromByte: 0 };
+  const folder = sessionFolderOf(input.resumeSessionId, index);
+  return folder === undefined ? undefined : { fromByte: updatesSize(folder), folder };
+}
+
+/**
+ * This run's part of its session record, after the spawn. The minted session's folder is the one grok made during the run,
+ * found through `mintedDir` (the lookup the minted handle shares — asked once, A53); an index that cannot name folders is
+ * not listed at all.
+ */
+async function readRunRecord(
+  start: RecordStart | undefined, mintedSessionId: string | undefined, index: SessionsIndex,
+  mintedDir: () => string | undefined,
+): Promise<SessionRecord | undefined> {
+  if (start === undefined) return undefined;
+  let folder = start.folder;
+  if (folder === undefined) {
+    if (mintedSessionId === undefined || !index.sessionFolder) return undefined;
+    const dir = mintedDir();
+    folder = dir === undefined ? undefined : index.sessionFolder(dir, mintedSessionId);
+  }
+  return folder === undefined ? undefined : readSessionRecord(folder, start.fromByte);
+}
+
 function promptFileNames(folder: string): string[] {
   try { return readdirSync(join(folder, 'prompts')).filter((name) => PROMPT_FILE.test(name)); } catch { return []; }
 }
@@ -2733,6 +2829,128 @@ async function noteOffload(
 }
 
 /**
+ * Design 2026-12-21 §6.3: where git could not read a folder grok may have worked in, `filesChanged` is [] whatever grok did
+ * (measured on the v0.2.63 bundle — notes.md written outside a repository, filesChanged []). Say where grok's own record
+ * puts its writes, and how far that record reaches. Only when the record was read: unread, `filesWritten` is absent, which
+ * docs/04 defines as "could not read" — a sentence then would point at nothing (and fired on every unread run outside git).
+ */
+function gitUnreadNote(record: SessionRecord): string {
+  const why = '(저장소가 아니거나, 커밋이 없거나, git이 실패했을 수 있습니다)';
+  const reach = '셸 명령·MCP 도구·하위 에이전트가 쓴 파일은 그 기록에 잡히지 않습니다';
+  return record.writes.length > 0
+    ? `이 폴더는 git으로 읽지 못해${why} filesChanged가 비어 있을 수 있습니다 — grok 자신의 기록에 따른 이 실행의 쓰기는 `
+      + `filesWritten에 있습니다(${reach}).`
+    : `이 폴더는 git으로 읽지 못해${why} filesChanged로는 확인되지 않습니다 — grok 자신의 기록에는 grok의 쓰기·편집 도구 `
+      + `호출이 없었습니다(${reach}).`;
+}
+
+/**
+ * Design 2026-12-21 §6.4: a request this long gets one line of what was measured about pasting — never a refusal. MEASURED
+ * (real verify runs, grok 1.0.116): one claim with its file pasted in (42,238 characters) took 374 s against 81–170 s for
+ * grok reading the file itself, and reported a verdict.md it never wrote; four files pasted (118,266) took 521 s and 2.1×
+ * the tokens of grok reading them. The longest of 650 recorded delegations was about 10,000 characters.
+ */
+export const LARGE_REQUEST_CHARS = 20_000;
+export function largeRequestNote(chars: number): string {
+  return `요청이 ${chars.toLocaleString('en-US')}자입니다 — 실측(2026-12-21)에서 파일 본문을 요청에 붙인 호출은 grok이 경로를 받아 `
+    + '직접 읽은 호출보다 느리고 토큰이 더 들었으며, 한 번은 쓰지 않은 파일을 썼다고 보고했습니다. 다음에는 본문 대신 경로를 주세요.';
+}
+
+/**
+ * Spelled like files, and never a file a self-check wrote: product names, and code a checklist quotes (`console.log` — a
+ * `.log` file's spelling). Compared lower-cased.
+ */
+const NOT_FILE_NAMES: ReadonlySet<string> = new Set([
+  'node.js', 'next.js', 'vue.js', 'nuxt.js', 'express.js', 'three.js', 'd3.js', 'chart.js', 'socket.io', 'asp.net',
+  'console.log', 'res.json', 'req.json', 'response.json', 'request.json',
+]);
+/**
+ * The extensions a claimed file may have — a warning names only what reads as a file. A dotted code name (`path.join`,
+ * `expect.toEqual`, `JSON.parse`) has none of them, so "wrote tests using expect.toEqual" names nothing; a file with an
+ * extension not listed is missed, which leaves the message as it was before this check.
+ */
+const FILE_EXTENSIONS: ReadonlySet<string> = new Set([
+  'md', 'markdown', 'mdx', 'txt', 'rst', 'adoc', 'tex', 'json', 'jsonl', 'json5', 'yaml', 'yml', 'toml', 'ini', 'cfg',
+  'conf', 'csv', 'tsv', 'xml', 'html', 'htm', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts',
+  'tsx', 'vue', 'svelte', 'py', 'pyi', 'ipynb', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'scala', 'swift', 'c', 'h', 'cc',
+  'cpp', 'cxx', 'hpp', 'hh', 'cs', 'fs', 'php', 'pl', 'lua', 'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'sql', 'graphql',
+  'gql', 'proto', 'dart', 'ex', 'exs', 'erl', 'hs', 'ml', 'r', 'jl', 'clj', 'tf', 'hcl', 'lock', 'log', 'patch', 'diff',
+  'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'gradle', 'mk', 'cmake', 'nix', 'zig', 'sol',
+]);
+const CLAIMS_WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|creat(?:e|ed|es|ing)|sav(?:e|ed|es|ing))\b/i;
+const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+/**
+ * A name with an extension (a letter, then up to seven more), optionally inside a path; the extension is checked after. A
+ * drive (`C:` before a separator) and a home `~` stay part of the name — cut there, `C:\…\verdict.md` was claimed as the
+ * rooted `\…\verdict.md` (PR review, Cursor Bugbot). A word before a colon is not a drive: `Note:b.md` names `b.md`.
+ */
+const NAMED_FILE = /(?:\b[A-Za-z]:(?=[\\/]))?[\w.\\/~-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
+
+/** The files a verify run's self-check says it wrote: `pass` items that name a write and a file. */
+export function claimedWrites(report: VerifyReport): string[] {
+  const names: string[] = [];
+  for (const c of report.checklist) {
+    const text = `${c.item} ${c.note}`;
+    if (c.result !== 'pass' || !CLAIMS_WRITE.test(text)) continue;
+    for (const m of text.replace(URL_TOKEN, ' ').matchAll(NAMED_FILE)) {
+      const name = m[0];
+      if (!FILE_EXTENSIONS.has(m[1].toLowerCase()) || NOT_FILE_NAMES.has(name.toLowerCase())) continue;
+      if (!names.includes(name)) names.push(name);
+    }
+  }
+  return names;
+}
+
+/**
+ * Whether a claimed name is one grok's record says it wrote (the path ends in it, at a segment boundary) or is on disk in a
+ * folder it worked in. A leading home segment (`~`, `~alice` — a home folder, whatever it is called), `./` or separator is
+ * dropped before the record comparison: whatever the pattern could not take in front of a name (`$HOME/`,
+ * `%USERPROFILE%\`) leaves a separator, and a rooted name no written path ends in after a `/` would warn about a write the
+ * record shows. That makes the comparison looser — a missed warning leaves the message as it was before this check, a
+ * false one tells the caller to doubt a write grok made.
+ */
+function shownWritten(name: string, written: readonly string[], dirs: readonly string[], platform: NodeJS.Platform): boolean {
+  const norm = (p: string) => { const s = p.split('\\').join('/'); return platform === 'win32' ? s.toLowerCase() : s; };
+  const n = norm(name).replace(/^~[^/]*(?=\/)/, '').replace(/^(?:\.?\/)+/, '');
+  if (written.some((w) => { const x = norm(w); return x === n || x.endsWith(`/${n}`); })) return true;
+  try {
+    return isAbsolute(name) ? existsSync(name) : dirs.some((d) => existsSync(join(d, name)));
+  } catch {
+    return true; // a name the file system refuses is no evidence either way
+  }
+}
+
+/**
+ * Design 2026-12-21 §6.2–6.3 on the result: where git could not read, the pointer to `filesWritten`; on a completed verify
+ * whose record was read, a warning for a `pass` that claims a file neither the record nor the disk shows — measured once
+ * (variant C, a real verify with the file pasted in): no write call, no file, and the self-check said it wrote and re-read
+ * it. `status` stays `completed`: grok finished, and the message is enough for the caller to notice.
+ */
+function noteSessionRecord(
+  result: DelegateResult, record: SessionRecord | undefined,
+  o: { gitUnread: boolean; dirs: string[]; platform: NodeJS.Platform },
+): DelegateResult {
+  if (result.status === 'auth_error') return result;
+  let out = result;
+  // A timeout's own sentence already says where grok's work is, or that it could not be read.
+  if (o.gitUnread && record !== undefined && result.status !== 'timeout') {
+    out = { ...out, message: joinMessage(out.message, gitUnreadNote(record)) };
+  }
+  if (record !== undefined && result.status === 'completed' && result.verification !== undefined) {
+    const missing = claimedWrites(result.verification).filter((name) => !shownWritten(name, record.writes, o.dirs, o.platform));
+    if (missing.length > 0) {
+      const names = missing.slice(0, NAMED_FILES_MAX).map((name) => `\`${name}\``).join(', ');
+      out = {
+        ...out,
+        message: joinMessage(out.message, `⚠️ grok의 자기점검은 파일을 썼다고(pass) 했지만, grok의 세션 기록에 그 쓰기 호출이 없고 `
+          + `작업 폴더에도 그 파일이 없습니다: ${names}. 그 항목은 확인되지 않았습니다 — 결과를 쓰기 전에 직접 확인하세요.`),
+      };
+    }
+  }
+  return out;
+}
+
+/**
  * Whether a plan run wrote. undefined (not false) when the cwd is not a git repo: nothing was verified,
  * and saying "nothing changed" there would be the same silent lie this field exists to end. A42: a plan
  * that COMMITTED wrote files too — its edits left the porcelain listing and `git diff HEAD` exactly as they
@@ -2903,6 +3121,10 @@ export async function runDelegate(
     ...options.extraArgs,
   ];
 
+  // Design 2026-12-21 §6.1: where this run's part of its session record will start — the sizes are read now, before grok
+  // appends.
+  const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
+
   const spawnedAt = Date.now();
   const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir);
 
@@ -2942,15 +3164,19 @@ export async function runDelegate(
   // was never there. A capped run that had started kept its folder (B1, 1.0.30 and 1.0.70), and so did one whose model id
   // grok rejected (1.0.70 — that session resumed). So the folder decides, looked for in every encoded directory with no
   // decoding (`findSessionDir` — A69's long names included), after the run (grok makes it during the run), once.
-  let mintedFound: { id: string | undefined } | undefined;
-  const mintedSession = (): string | undefined => {
-    mintedFound ??= { id: findSessionDir(mintedSessionId, sessionsIndex) !== undefined ? mintedSessionId : undefined };
-    return mintedFound.id;
-  };
+  let mintedFound: { dir: string | undefined } | undefined;
+  const mintedDir = (): string | undefined => (mintedFound ??= { dir: findSessionDir(mintedSessionId, sessionsIndex) }).dir;
+  const mintedSession = (): string | undefined => (mintedDir() !== undefined ? mintedSessionId : undefined);
+  // Design 2026-12-21 §6.1–6.3: what grok's own record says this run did. Not after a sign-in grok began (A68 — no session,
+  // no model request).
+  const record = r.signInStarted ? undefined : await readRunRecord(recordStart, mintedSessionId, sessionsIndex, mintedDir);
   const sandbox = sandboxSourcesFor(input, env, effectiveCwd);
-  const result = noteMeasurements(classifySpawnResult(r, input, {
-    mode, billing, timeoutMs, filesChanged, worktreePath, planWroteFiles, committed, moved, mintedSession, sandbox,
+  const classified = noteMeasurements(classifySpawnResult(r, input, {
+    mode, billing, timeoutMs, filesChanged, worktreePath, planWroteFiles, committed, moved, mintedSession, sandbox, record,
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
+  // §6.3: the files grok wrote, by its own record, on every ending but an auth_error — beside filesChanged, never merged:
+  // the two come from different sources and miss different files.
+  const result = record && classified.status !== 'auth_error' ? { ...classified, filesWritten: record.writes } : classified;
   // A68: grok worked nowhere and sent no model request (1.0.52's record in contract §1 ③; 1.0.70's log, 2026-10-27) — so no
   // "it worked in that folder" note for a resume, and no note about what a model request left out. The minted id is on
   // only when grok did create that session (A53, above).
@@ -2958,13 +3184,19 @@ export async function runDelegate(
   // A55: a resume grok refused before it began worked in no folder, so it gets no "it worked in that folder" note — the
   // moved session's folder stays named only by a run that may have started (a cap included, said as "may have").
   const started = result.status === 'completed' || !refusedBeforeStart(r);
-  const annotated = annotateResumedCwd(result, input, effectiveCwd,
-    { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true }, sessionsIndex);
+  const annotated = noteSessionRecord(annotateResumedCwd(result, input, effectiveCwd,
+    { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true }, sessionsIndex), record,
+  // `committed` as measured — undefined where a folder's HEAD could not be read (no repository, no commit, git failed).
+  { gitUnread: committed === undefined, dirs: workFolders, platform: deps.platform ?? process.platform });
   // A fork leaves the original session's folder untouched (measured — contract §19), so that folder is not searched for
   // this run's prompt file: its turns and files are an earlier run's, and the fork's folder holds this run's.
-  return noteOffload(annotated, prompt, sessionsIndex,
+  const offloaded = await noteOffload(annotated, prompt, sessionsIndex,
     [mintedSessionId, annotated.sessionId, input.forkSession === true ? undefined : input.resumeSessionId],
     offloadsBefore, spawnedAt);
+  // Last, after what happened to this run: advice for the next request, counted on the caller's own prompt.
+  return offloaded.status !== 'auth_error' && input.prompt.length > LARGE_REQUEST_CHARS
+    ? { ...offloaded, message: joinMessage(offloaded.message, largeRequestNote(input.prompt.length)) }
+    : offloaded;
 }
 
 /** The folders whose HEAD was read before and after and changed — what a commit notice names. */

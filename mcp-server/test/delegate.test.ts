@@ -18,8 +18,12 @@ import {
   refusedBeforeStart, resumeProfileMismatch, resumeProfileMessage, sandboxRefusalMessage, sandboxSourcesFor,
   win32RenamedCwdMessage, paymentRequiredReason, paymentRequiredMessage, PAYMENT_CAVEAT_NOTE,
   rateLimitedReason, rateLimitedMessage, RATE_LIMIT_CAVEAT_NOTE, modelRefusal,
+  timeoutMessage, REASONING_LABEL, PARTIAL_MESSAGE_MAX_CHARS, PARTIAL_REASONING_MAX_CHARS,
+  LARGE_REQUEST_CHARS, largeRequestNote, claimedWrites,
   type SpawnFn, type SpawnResult, type DelegateDeps,
 } from '../src/delegate.js';
+import type { DelegateResult } from '../src/types.js';
+import { SID, user, thought, message, toolCall, wrote } from './session-record-fixtures.js';
 import {
   CAPACITY_WORDS, ENVELOPE_429_CAPACITY, STDERR_429_CAPACITY, REAL_STDERR_429, REQUEST_FAILED_429, ENVELOPE_429_PLAIN,
   STDERR_429_PLAIN, TOO_MANY_WORDS, ENVELOPE_429_TOO_MANY, STDERR_429_TOO_MANY, RATE_LIMIT_LINE,
@@ -335,10 +339,11 @@ describe('runDelegate', () => {
   });
 
   // Failure-mode message text (roadmap Phase 2 done-definition)
-  it('timeout message includes the seconds and how to retry', async () => {
+  // Design 2026-12-21 §6.2: it names the budget that ended the run and the next moves — no longer "raise timeout_ms".
+  it('timeout message includes the seconds, the budget that ended it, and how to go on', async () => {
     const r = await runDelegate('subscription', input, deps({ timedOut: true, code: null }));
-    expect(r.message).toMatch(/초 내에 끝나지 않/);
-    expect(r.message).toContain('timeout_ms');
+    expect(r.message).toMatch(/180초 예산\(timeout_ms\) 안에 끝나지 않/);
+    expect(r.message).toMatch(/병렬/);
   });
   it('auth_error (subscription) message tells the user to run grok login', async () => {
     const r = await runDelegate('subscription', input, deps({ stdout: '', stderr: 'not authenticated' }));
@@ -1175,8 +1180,23 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
     const t = new Date(Math.floor(Date.now() / 2_000) * 2_000);
     utimesSync(path, t, t);
   };
+  /**
+   * These prompts run to 100,000 bytes, and a request over LARGE_REQUEST_CHARS ends its message with one sentence of
+   * advice (design 2026-12-21 §6.4, pinned in its own block). It is taken off here, exactly and only from the end, so each
+   * assertion below still sees what it did — what was said about grok cutting the prompt.
+   */
+  const withoutSizeNote = (r: DelegateResult, prompt: string): DelegateResult => {
+    const note = largeRequestNote(prompt.length);
+    if (prompt.length <= LARGE_REQUEST_CHARS || r.status === 'auth_error') return r;
+    expect(r.message?.endsWith(note), 'the size note ends the message').toBe(true);
+    const rest = r.message!.slice(0, -note.length).trimEnd();
+    return { ...r, message: rest === '' ? undefined : rest };
+  };
   /** A run whose grok calls `during` with its session id while it runs; a continue's session is grok's own. */
   const run = (prompt: string, h: string, during: (sid: string) => void, extra: Partial<DelegateInput> = {},
+    ending: Partial<SpawnResult> = {}, reportedId?: string) => runSized(prompt, h, during, extra, ending, reportedId)
+    .then((r) => withoutSizeNote(r, prompt));
+  const runSized = (prompt: string, h: string, during: (sid: string) => void, extra: Partial<DelegateInput> = {},
     ending: Partial<SpawnResult> = {}, reportedId?: string) => runDelegate('subscription', { prompt, cwd: '/tmp/proj', ...extra }, {
     ...deps({}),
     env: { GROK_HOME: h },
@@ -5861,5 +5881,386 @@ describe('rateLimitedReason', () => {
     // Neutral between a capacity refusal and an account limit: capacity is not an account limit (pre-merge review, NIT).
     expect(RATE_LIMIT_CAVEAT_NOTE).toMatch(/이 거절이 구독 세션이 아니라 그 키로 보낸 요청에 대한 것이었을 수 있습니다/);
     expect(RATE_LIMIT_CAVEAT_NOTE).not.toMatch(/계정 한도/);
+  });
+});
+
+// docs/specs/2026-12-21-oversized-request-and-media-design.md §6.2 — MEASURED on the v0.2.63 bundle with a loopback fake model
+// (quota 0): a verify that wrote notes.md, said two findings and then waited on the model past timeout_ms came back
+// `timeout` with `filesChanged: []` (no git there), no word of what grok had done, and "범위를 줄이거나 timeout_ms를 늘려".
+describe('a timed-out run returns what grok had done, read from its session record (design 2026-12-21 §6.2)', () => {
+  const homes: string[] = [];
+  afterAll(() => { for (const h of homes) rmSync(h, { recursive: true, force: true }); });
+  const ENC = encodeURIComponent('/tmp/proj');
+  const NOTES = '/tmp/proj/notes.md';
+  const OLD = '/tmp/proj/earlier.md';
+  const newHome = () => { const h = mkdtempSync(join(tmpdir(), 'rec-home-')); homes.push(h); return h; };
+  const folderIn = (h: string, id: string) => { const f = join(h, 'sessions', ENC, id); mkdirSync(f, { recursive: true }); return f; };
+  const updatesIn = (h: string, id: string) => join(folderIn(h, id), 'updates.jsonl');
+  const CUT: Partial<SpawnResult> = { code: null, stdout: '', stderr: '', timedOut: true };
+  const RUN_LINES = [
+    user('Check the claim.'),
+    thought('Thought 1: reading the first file.'),
+    message('FINDING 1: the first file supports the claim.'),
+    wrote('call_1', NOTES),
+    thought('Thought 2: reading the second file.'),
+    message('FINDING 2: still reading the second file.'),
+    toolCall('call_2', 'list_dir', 'list', true, { target_directory: '/tmp/proj' }),
+  ].join('\n');
+  /**
+   * A run whose grok — like the real one — makes the session it was handed (the minted id, or the resumed one) and appends
+   * `lines` to its record, then ends as `ending`. `h` is the grok home; `before` runs ahead of the spawn.
+   */
+  const run = async (
+    lines: string | null, ending: Partial<SpawnResult>, extra: Partial<DelegateInput> = {},
+    opts: { h?: string; before?: (h: string) => void; mkFolder?: boolean } = {},
+  ) => {
+    const h = opts.h ?? newHome();
+    opts.before?.(h);
+    let minted = '';
+    const r = await runDelegate('subscription', { ...input, ...extra }, {
+      ...deps({}),
+      env: { GROK_HOME: h },
+      gitHead: async () => 'a'.repeat(40),
+      spawn: async (args) => {
+        const at = args.indexOf('--session-id');
+        minted = at >= 0 ? args[at + 1] : '';
+        const id = minted || extra.resumeSessionId || '';
+        if (id && opts.mkFolder !== false) {
+          const folder = folderIn(h, id);
+          if (lines !== null) appendFileSync(join(folder, 'updates.jsonl'), `${lines}\n`);
+        }
+        return { code: 0, stdout: '', stderr: '', timedOut: false, ...ending };
+      },
+    });
+    return { r, minted, h };
+  };
+
+  it('carries partial — incomplete, the tool calls, the last message, the end of the reasoning — and filesWritten', async () => {
+    const { r, minted } = await run(RUN_LINES, CUT);
+    expect(r.status).toBe('timeout');
+    expect(r.sessionId).toBe(minted);
+    expect(r.partial).toEqual({
+      incomplete: true,
+      toolCalls: 2,
+      lastMessage: 'FINDING 2: still reading the second file.',
+      reasoningTail: `${REASONING_LABEL}Thought 1: reading the first file.\n\nThought 2: reading the second file.`,
+    });
+    expect(r.filesWritten).toEqual([NOTES]);
+    expect(r.filesChanged).toEqual([]);
+  });
+
+  it('says what happened, that partial is there, and the next moves in order — not "raise timeout_ms"', async () => {
+    const { r } = await run(RUN_LINES, CUT);
+    const m = r.message ?? '';
+    expect(m).toMatch(/180초/);
+    expect(m).toMatch(/아직 일하는 중/);
+    expect(m).toMatch(/partial/);
+    expect(m).toMatch(/미완료/);
+    const [one, two, three] = ['①', '②', '③'].map((s) => m.indexOf(s));
+    expect(one).toBeGreaterThan(0);
+    expect(two).toBeGreaterThan(one);
+    expect(three).toBeGreaterThan(two);
+    expect(m.slice(one, two)).toMatch(/sessionId/);
+    expect(m.slice(one, two)).toMatch(/정리/);
+    expect(m.slice(two, three)).toMatch(/병렬/);
+    expect(m.slice(three)).toMatch(/경로/);
+    expect(m).not.toMatch(/timeout_ms를 늘려/);
+  });
+
+  it('keeps the END of a long reasoning and the start of a long message, each under its cap', async () => {
+    const thoughts = Array.from({ length: 40 }, (_v, i) => thought(`T${String(i).padStart(2, '0')} ${'r'.repeat(300)}`)).join('\n');
+    const { r } = await run(`${thoughts}\n${message(`M${'m'.repeat(5000)}`)}`, CUT);
+    const tail = r.partial?.reasoningTail ?? '';
+    expect(tail.startsWith(REASONING_LABEL)).toBe(true);
+    expect(tail.length).toBeLessThanOrEqual(REASONING_LABEL.length + PARTIAL_REASONING_MAX_CHARS + 1);
+    expect(tail).toContain('T39');
+    expect(tail).not.toContain('T00');
+    const msg = r.partial?.lastMessage ?? '';
+    expect(msg.startsWith('Mmm')).toBe(true);
+    expect(msg.length).toBeLessThanOrEqual(PARTIAL_MESSAGE_MAX_CHARS + 1);
+    expect(PARTIAL_REASONING_MAX_CHARS).toBe(4_000);
+    expect(PARTIAL_MESSAGE_MAX_CHARS).toBe(2_000);
+  });
+
+  it.each([
+    ['no record file in the session folder', null, {}],
+    ['a record with no line it knows', '{"hello":"world"}\nnot json', {}],
+    ['no session folder at all (a cap before grok began)', RUN_LINES, { mkFolder: false }],
+  ] as const)('%s: no partial, no filesWritten, and the message says it could not read', async (_l, lines, opts) => {
+    const { r } = await run(lines, CUT, {}, opts);
+    expect(r.status).toBe('timeout');
+    expect(r.partial).toBeUndefined();
+    expect(r.filesWritten).toBeUndefined();
+    expect(r.message).toMatch(/읽지 못했습니다/);
+    expect(r.message).toMatch(/한 일이 없었다는 뜻이 아닙니다/);
+  });
+
+  it('a record over the cap is unread, not its end alone', async () => {
+    const big = message('m'.repeat(1024));
+    const { r } = await run(Array.from({ length: 33 * 1024 }, () => big).join('\n'), CUT);
+    expect(r.partial).toBeUndefined();
+    expect(r.message).toMatch(/읽지 못했습니다/);
+  }, 60_000);
+
+  it('a resume reads only what this run appended — the earlier turns of that session are not this run\'s', async () => {
+    const RESUMED = '22222222-3333-4444-8555-666666666666';
+    const { r } = await run(RUN_LINES, CUT, { resumeSessionId: RESUMED }, {
+      before: (h) => appendFileSync(updatesIn(h, RESUMED), `${wrote('old_1', OLD)}\n${message('an earlier answer')}\n`),
+    });
+    expect(r.partial).toMatchObject({ toolCalls: 2, lastMessage: 'FINDING 2: still reading the second file.' });
+    expect(r.filesWritten).toEqual([NOTES]);
+    expect(r.message).toMatch(/resume한 세션/);
+  });
+
+  it('a resume whose session is not found reads nothing', async () => {
+    const { r } = await run(RUN_LINES, CUT, { resumeSessionId: '33333333-3333-4444-8555-666666666666' }, { mkFolder: false });
+    expect(r.partial).toBeUndefined();
+    expect(r.message).toMatch(/읽지 못했습니다/);
+  });
+
+  it('a fork reads its own folder from the size of the original\'s record — the fork starts with a same-length copy (measured)', async () => {
+    const ORIGINAL = '44444444-3333-4444-8555-666666666666';
+    const copied = `${wrote('old_1', OLD)}\n${message('an earlier answer')}\n`;
+    const h = newHome();
+    appendFileSync(updatesIn(h, ORIGINAL), copied);
+    // grok 1.0.116 writes the original's lines into the fork's record with the fork's id (same length), then this run's.
+    const { r } = await run(`${copied.replaceAll(SID, SID.replace('1111', '9999')).trimEnd()}\n${RUN_LINES}`, CUT,
+      { resumeSessionId: ORIGINAL, forkSession: true }, { h });
+    expect(r.partial).toMatchObject({ toolCalls: 2 });
+    expect(r.filesWritten).toEqual([NOTES]);
+  });
+
+  // Mutation floor (v0.2.64): a fork runs under the minted id. Made, it is the session to continue; never made, there is none
+  // — the original was not this run's to wrap up, and resuming it would not continue what the fork did.
+  it('a fork that timed out offers its own session when grok made it, and no session when it did not', async () => {
+    const ORIGINAL = '55555555-3333-4444-8555-666666666666';
+    const fork = { resumeSessionId: ORIGINAL, forkSession: true };
+    const made = await run(RUN_LINES, CUT, fork, { before: (h) => appendFileSync(updatesIn(h, ORIGINAL), `${message('x')}\n`) });
+    expect(made.r.sessionId).toBe(made.minted);
+    expect(made.r.message).toMatch(/① sessionId로 이어서/);
+    const never = await run(null, CUT, fork, { mkFolder: false, before: (h) => appendFileSync(updatesIn(h, ORIGINAL), `${message('x')}\n`) });
+    expect(never.r.sessionId).toBeUndefined();
+    expect(never.r.message).toMatch(/이어갈 세션이 없습니다/);
+    expect(never.r.message).not.toMatch(/resume한 세션/);
+  });
+
+  it('a continue names its session only after the run, so its record is not read', async () => {
+    const { r } = await run(RUN_LINES, CUT, { continueSession: true }, { mkFolder: false });
+    expect(r.partial).toBeUndefined();
+    expect(r.message).toMatch(/읽지 못했습니다/);
+  });
+
+  it('a completed run carries filesWritten and no partial; an auth_error carries neither', async () => {
+    const done = await run(`${wrote('c1', NOTES)}\n${message('done')}`, { code: 0, stdout: okJson({ stopReason: 'end_turn' }) });
+    expect(done.r.status).toBe('completed');
+    expect(done.r.filesWritten).toEqual([NOTES]);
+    expect(done.r.partial).toBeUndefined();
+    const refused = await run(`${message('x')}`, { code: 1, stdout: '', stderr: 'not authenticated' });
+    expect(refused.r.status).toBe('auth_error');
+    expect(refused.r.filesWritten).toBeUndefined();
+  });
+
+  // §6.3: outside a git repository `filesChanged` is [] whatever grok did (measured on the v0.2.63 bundle: notes.md written,
+  // filesChanged []). The record names what grok's tools wrote; the message points at it, and says how far it reaches.
+  describe('outside git', () => {
+    const noGit = async (lines: string | null, ending: Partial<SpawnResult>, mkFolder = true) => {
+      const h = newHome();
+      let minted = '';
+      const r = await runDelegate('subscription', input, {
+        ...deps({}),
+        env: { GROK_HOME: h },
+        gitHead: async () => null,
+        spawn: async (args) => {
+          minted = args[args.indexOf('--session-id') + 1];
+          if (mkFolder) {
+            const folder = folderIn(h, minted);
+            if (lines !== null) appendFileSync(join(folder, 'updates.jsonl'), `${lines}\n`);
+          }
+          return { code: 0, stdout: '', stderr: '', timedOut: false, ...ending };
+        },
+      });
+      return r;
+    };
+    const DONE = { code: 0, stdout: okJson({ stopReason: 'end_turn' }) };
+
+    it('names the files grok wrote and points at filesWritten', async () => {
+      const r = await noGit(`${wrote('c1', NOTES)}\n${message('done')}`, DONE);
+      expect(r.status).toBe('completed');
+      expect([r.filesChanged, r.filesWritten]).toEqual([[], [NOTES]]);
+      expect(r.message).toMatch(/git으로 읽지 못해/);
+      expect(r.message).toMatch(/filesWritten/);
+      expect(r.message).toMatch(/셸 명령/);
+    });
+
+    it('with no write on record, says the record shows none — and what it cannot see', async () => {
+      const r = await noGit(message('done'), DONE);
+      expect(r.filesWritten).toEqual([]);
+      expect(r.message).toMatch(/쓰기·편집 도구 호출이 없었습니다/);
+      expect(r.message).toMatch(/셸 명령/);
+    });
+
+    // Unread, filesWritten is absent — "could not read" by docs/04 — and nothing claims the run wrote no file.
+    it('with the record unread too, claims nothing: no filesWritten, no "no writes"', async () => {
+      const r = await noGit(null, DONE);
+      expect(r.filesWritten).toBeUndefined();
+      expect(r.message ?? '').not.toMatch(/호출이 없었습니다|filesWritten/);
+    });
+
+    // Mutation floor (v0.2.64): a timeout's own sentence already says where grok's work is — the note is not added twice.
+    it('a timeout gets its own sentence, not the note', async () => {
+      const r = await noGit(`${wrote('c1', NOTES)}\n${message('still going')}`, { timedOut: true, code: null });
+      expect(r.status).toBe('timeout');
+      expect(r.filesWritten).toEqual([NOTES]);
+      expect(r.message).toMatch(/쓴 파일은 filesWritten에 있습니다/);
+      expect(r.message).not.toMatch(/git으로 읽지 못해/);
+    });
+
+    it('inside a repository the note is not added', async () => {
+      const { r } = await run(`${wrote('c1', NOTES)}\n${message('done')}`, DONE);
+      expect(r.filesWritten).toEqual([NOTES]);
+      expect(r.message ?? '').not.toMatch(/git으로 읽지 못해/);
+    });
+  });
+
+  // §6.3, measured as variant C (2026-12-21, a real verify run): the self-check said `pass` for writing verdict.md, and no
+  // write call and no file existed. The warning rides in the message; `status` stays `completed` (grok did finish).
+  describe('a self-check that claims a write the record and the disk do not show', () => {
+    const roots: string[] = [];
+    afterAll(() => { for (const d of roots) rmSync(d, { recursive: true, force: true }); });
+    const verify = async (items: Array<{ item: string; note?: string; result?: string }>, lines: string | null, onDisk: string[] = []) => {
+      const cwd = mkdtempSync(join(tmpdir(), 'selfcheck-'));
+      roots.push(cwd);
+      for (const f of onDisk) writeFileSync(join(cwd, f), 'x');
+      const report = {
+        summary: 'Checked the claim.',
+        checklist: items.map((i) => ({ item: i.item, result: i.result ?? 'pass', note: i.note ?? '' })),
+        remainingRisks: [],
+      };
+      const { r } = await run(lines, { code: 0, stdout: okJson({ stopReason: 'end_turn', structuredOutput: report }) },
+        { cwd, check: true });
+      return r;
+    };
+    const SELF = /자기점검/;
+
+    it('warns, names the file, and keeps status completed', async () => {
+      const r = await verify([{ item: 'Wrote verdict.md with the verdict' }], message('done'));
+      expect(r.status).toBe('completed');
+      expect(r.message).toMatch(SELF);
+      expect(r.message).toMatch(/verdict\.md/);
+    });
+
+    it('no warning when the record shows the write', async () => {
+      const r = await verify([{ item: 'Write verdict.md with the verdict' }], `${wrote('c1', '/tmp/proj/out/verdict.md')}`);
+      expect(r.message ?? '').not.toMatch(SELF);
+    });
+
+    // Mutation floor (v0.2.64): a written path matches a claimed name only at a segment boundary — verdict.md is not dict.md.
+    it('a written path that only ends in the same letters does not show the claimed file', async () => {
+      const r = await verify([{ item: 'Wrote dict.md with the notes' }], `${wrote('c1', '/tmp/proj/out/verdict.md')}`);
+      expect(r.message).toMatch(SELF);
+      expect(r.message).toMatch(/`dict\.md`/);
+    });
+
+    // PR review (Cursor Bugbot): the name pattern stopped at a drive's colon, so `C:\…\verdict.md` was claimed as
+    // `\…\verdict.md` — a rooted name no written path ends in after a `/` — and warned though grok's record showed the write.
+    // A name cut at a `~` had the same leading separator.
+    it('no warning for a drive-qualified or home-relative name the record shows', async () => {
+      const drive = 'C:\\work\\proj\\out\\verdict.md';
+      const r = await verify([{ item: `Wrote ${drive} with the verdict` }], `${wrote('c1', drive)}`);
+      expect(r.message ?? '').not.toMatch(SELF);
+      const home = await verify([{ item: 'Saved ~/out/report.json' }], `${wrote('c1', '/home/u/out/report.json')}`);
+      expect(home.message ?? '').not.toMatch(SELF);
+      // PR review, second round: `~alice/` is a home folder too, whatever that folder is called.
+      const user = await verify([{ item: 'Saved ~alice/out/report.json' }], `${wrote('c1', '/srv/homes/a1/out/report.json')}`);
+      expect(user.message ?? '').not.toMatch(SELF);
+      // The drive is part of the name: another drive's file is not this one.
+      const other = await verify([{ item: `Wrote ${drive}` }], `${wrote('c1', 'D:\\work\\proj\\out\\verdict.md')}`);
+      expect(other.message).toMatch(SELF);
+    });
+
+    it('no warning when the file is on disk (a shell command wrote it)', async () => {
+      const r = await verify([{ item: 'Created verdict.md via the shell' }], message('done'), ['verdict.md']);
+      expect(r.message ?? '').not.toMatch(SELF);
+    });
+
+    it('no warning for an item that is not a pass, names no file, or names no write', async () => {
+      const r = await verify([
+        { item: 'Wrote verdict.md', result: 'fail' },
+        { item: 'Saved the results, e.g. in memory' },
+        { item: 'Created the tests with Node.js' },
+        { item: 'Read verdict.md and checked it' },
+        { item: 'Wrote a summary', note: 'see https://x.ai/docs.html' },
+      ], message('done'));
+      expect(r.message ?? '').not.toMatch(SELF);
+    });
+
+    it('no warning when the record could not be read — it cannot tell', async () => {
+      const r = await verify([{ item: 'Wrote verdict.md' }], null);
+      expect(r.message ?? '').not.toMatch(SELF);
+    });
+  });
+
+  it('claimedWrites: a pass naming a write and a file, never an abbreviation, a product name or a URL', () => {
+    const report = (items: Array<[string, string, string]>) => ({
+      summary: '', remainingRisks: [],
+      checklist: items.map(([item, result, note]) => ({ item, result: result as 'pass' | 'fail' | 'not_run', note })),
+    });
+    expect(claimedWrites(report([
+      ['Wrote verdict.md', 'pass', ''],
+      ['Created out/report.json and saved it', 'pass', 'see docs/notes.txt'],
+      ['Writes nothing, e.g. i.e. Node.js', 'pass', 'https://x.ai/a.html'],
+      ['Wrote skipped.md', 'not_run', ''],
+      ['Checked verdict.md', 'pass', 'reads only'],
+      // Dotted code names: no listed extension, or a listed spelling of code.
+      ['Wrote tests using expect.toEqual, path.join, JSON.parse and console.log', 'pass', 'res.json too'],
+      ['Saved README.MD', 'pass', ''],
+      // A drive before a separator, and a home `~`, are part of the name the warning shows (PR review); a letter before a
+      // colon with no separator after it is not a drive.
+      ['Wrote C:\\work\\a.ts', 'pass', 'Note:b.md, item A:c.md, then ~/notes/d.md'],
+    ]))).toEqual([
+      'verdict.md', 'out/report.json', 'docs/notes.txt', 'README.MD', 'C:\\work\\a.ts', 'b.md', 'c.md', '~/notes/d.md',
+    ]);
+  });
+
+  // §6.4: a request over 20,000 characters gets one sentence of advice at the end of its message — never a refusal.
+  describe('a large request', () => {
+    const sized = async (chars: number, ending: Partial<SpawnResult> = { code: 0, stdout: okJson({ stopReason: 'end_turn' }) }) => {
+      const prompt = 'x'.repeat(chars);
+      const r = await runDelegate('subscription', { prompt, cwd: '/tmp/proj' }, {
+        ...deps({}), env: { GROK_HOME: newHome() }, gitHead: async () => 'a'.repeat(40),
+        spawn: async () => ({ code: 0, stdout: '', stderr: '', timedOut: false, ...ending }),
+      });
+      return r;
+    };
+
+    it('at 20,000 characters says nothing; at 20,001 it runs and ends its message with the note', async () => {
+      expect(LARGE_REQUEST_CHARS).toBe(20_000);
+      expect((await sized(20_000)).message ?? '').not.toMatch(/본문 대신 경로/);
+      const r = await sized(20_001);
+      expect(r.status).toBe('completed');
+      expect(r.message).toBe(largeRequestNote(20_001));
+      expect(r.message).toMatch(/20,001자/);
+      expect(r.message).toMatch(/본문 대신 경로/);
+    });
+
+    it('rides after a timeout\'s own sentence, and an auth_error carries no advice', async () => {
+      const timedOut = await sized(30_000, { timedOut: true, code: null });
+      expect(timedOut.status).toBe('timeout');
+      expect(timedOut.message!.endsWith(largeRequestNote(30_000))).toBe(true);
+      expect(timedOut.message).toMatch(/예산\(timeout_ms\)/);
+      const refused = await sized(30_000, { code: 1, stdout: JSON.stringify({ type: 'error', message: 'Invalid or expired credentials' }) });
+      expect(refused.status).toBe('auth_error');
+      expect(refused.message ?? '').not.toMatch(/본문 대신 경로/);
+    });
+  });
+
+  it('the timeout message for each handle: a minted session, a resumed one, and none', () => {
+    expect(timeoutMessage(30_000, 'session', true)).toMatch(/① sessionId/);
+    expect(timeoutMessage(30_000, 'resume', true)).toMatch(/① resume한 세션/);
+    expect(timeoutMessage(30_000, 'continue', true)).toMatch(/① continue/);
+    const none = timeoutMessage(30_000, 'none', false);
+    expect(none).not.toMatch(/①/);
+    expect(none).toMatch(/이어갈 세션이 없/);
+    expect(none).toMatch(/병렬/);
   });
 });

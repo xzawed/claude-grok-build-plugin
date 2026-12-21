@@ -6170,6 +6170,9 @@ describe('a timed-out run returns what grok had done, read from its session reco
       expect(r.message ?? '').not.toMatch(SELF);
       const home = await verify([{ item: 'Saved ~/out/report.json' }], `${wrote('c1', '/home/u/out/report.json')}`);
       expect(home.message ?? '').not.toMatch(SELF);
+      // PR review, second round: `~alice/` is a home folder too, whatever that folder is called.
+      const user = await verify([{ item: 'Saved ~alice/out/report.json' }], `${wrote('c1', '/srv/homes/a1/out/report.json')}`);
+      expect(user.message ?? '').not.toMatch(SELF);
       // The drive is part of the name: another drive's file is not this one.
       const other = await verify([{ item: `Wrote ${drive}` }], `${wrote('c1', 'D:\\work\\proj\\out\\verdict.md')}`);
       expect(other.message).toMatch(SELF);

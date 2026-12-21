@@ -25501,7 +25501,7 @@ function shownWritten(name, written, dirs, platform) {
     const s = p.split("\\").join("/");
     return platform === "win32" ? s.toLowerCase() : s;
   };
-  const n = norm(name).replace(/^~(?=\/)/, "").replace(/^(?:\.?\/)+/, "");
+  const n = norm(name).replace(/^~[^/]*(?=\/)/, "").replace(/^(?:\.?\/)+/, "");
   if (written.some((w) => {
     const x = norm(w);
     return x === n || x.endsWith(`/${n}`);

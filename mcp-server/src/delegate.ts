@@ -2903,14 +2903,15 @@ export function claimedWrites(report: VerifyReport): string[] {
 
 /**
  * Whether a claimed name is one grok's record says it wrote (the path ends in it, at a segment boundary) or is on disk in a
- * folder it worked in. A leading `~`, `./` or separator is dropped before the record comparison: whatever the pattern could
- * not take in front of a name (`$HOME/`, `%USERPROFILE%\`) leaves a separator, and a rooted name no written path ends in
- * after a `/` would warn about a write the record shows. That makes the comparison looser — a missed warning leaves the
- * message as it was before this check, a false one tells the caller to doubt a write grok made.
+ * folder it worked in. A leading home segment (`~`, `~alice` — a home folder, whatever it is called), `./` or separator is
+ * dropped before the record comparison: whatever the pattern could not take in front of a name (`$HOME/`,
+ * `%USERPROFILE%\`) leaves a separator, and a rooted name no written path ends in after a `/` would warn about a write the
+ * record shows. That makes the comparison looser — a missed warning leaves the message as it was before this check, a
+ * false one tells the caller to doubt a write grok made.
  */
 function shownWritten(name: string, written: readonly string[], dirs: readonly string[], platform: NodeJS.Platform): boolean {
   const norm = (p: string) => { const s = p.split('\\').join('/'); return platform === 'win32' ? s.toLowerCase() : s; };
-  const n = norm(name).replace(/^~(?=\/)/, '').replace(/^(?:\.?\/)+/, '');
+  const n = norm(name).replace(/^~[^/]*(?=\/)/, '').replace(/^(?:\.?\/)+/, '');
   if (written.some((w) => { const x = norm(w); return x === n || x.endsWith(`/${n}`); })) return true;
   try {
     return isAbsolute(name) ? existsSync(name) : dirs.some((d) => existsSync(join(d, name)));

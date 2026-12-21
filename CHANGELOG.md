@@ -28,6 +28,7 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 
 ## 2026-12-21
 
+- v0.2.62 수락 — 머지 트리 `063455ab` = 검토 머리, 태그·릴리스 Latest(CR 0), dist = 태그 = 캐시(blob `be49b9b`·`9b1ec8a`·`4f8df65`), `accept-release` 레포·캐시 29/29, 캐시 번들의 `--fork` 재현이 릴리스 노트와 같다, 새 세션의 `serverVersion` 0.2.62. Grok 반증 두 회차(2회차 HOLDS). 원천 `docs/09` §5.
 - v0.2.62 — 결함 하나: `grok_cli`가 grok 1.0.116의 새 플래그 `--fork`(값이 선택)를 몰라 `--fork <id> sessions list`를 거부하고 `-p hi --fork <id> there`의 이력에 "hi"만 적었다(A88). `OPTIONAL_VALUE_FLAGS`에 넣고 스냅샷과 계약 §15·§16을 1.0.116에 맞췄다. 원천 `docs/releases/v0.2.62.md`.
 - 테스트 9개에 60 s 한도를 줬다 — Windows PC의 전체 병렬 실행에서 기본 5 s가 A8의 실제 git 테스트 셋(`worktree.test.ts`)을 세 번 모두 2–3개씩 떨어뜨렸고(단독 2.1–2.3 s, 부하에서 최대 7.2 s), 부하에서 2.5 s를 넘긴 다른 여섯도 같이 올렸다. 고친 뒤 기본 설정 전체 실행 3번 모두 실패 0, Grok 반증 HOLDS. 근거는 각 테스트의 주석. 번들은 그대로라 릴리스는 없다.
 

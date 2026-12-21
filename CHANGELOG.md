@@ -28,6 +28,7 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 
 ## 2026-12-21
 
+- v0.2.63 수락 — 머지 트리 `dd921f06` = 검토 머리, 태그·릴리스 Latest(본문 = 태그 파일, CR 0), dist = 태그 = 캐시(blob `d6fbccc`·`0fb4403`·`4f8df65`), `accept-release` 레포·캐시 29/29, 캐시 번들의 429 재현 13번이 머지 전 빌드와 같다, 새 세션의 `serverVersion` 0.2.63. 원천 `docs/09` §5.
 - v0.2.63 — 새 안내 하나: xAI가 요청 한도·용량 초과(HTTP 429, `resource-exhausted`)로 거절한 턴을 위임·plan·verify·`grok_cli`가 알아보고 `rateLimited: true`와 기다렸다 다시 시도하라는 안내를 싣는다 — 그날의 실제 사례, 오너 결정 `docs/09` §4 J, 계약 §22. 원천 `docs/releases/v0.2.63.md`.
 - 후속 작업 점검(Grok과 각자 판정) — grok 1.0.116 최신·`probe:contract` 드리프트 없음, `docs/10` A 0건, 보류 항목의 재검토 조건(실시간 진행·mods·ACP)은 Claude Code 2.1.353까지의 changelog에서 발동하지 않았고 B8은 ProjFS가 없다. 둘 다 `AGENT_WORK_NOW: NONE`(grok 세션 `7bd9ec77`). 그 상담이 처음 두 번 429로 끝난 것이 위 줄의 사례다.
 - v0.2.62 수락 — 머지 트리 `063455ab` = 검토 머리, 태그·릴리스 Latest(CR 0), dist = 태그 = 캐시(blob `be49b9b`·`9b1ec8a`·`4f8df65`), `accept-release` 레포·캐시 29/29, 캐시 번들의 `--fork` 재현이 릴리스 노트와 같다, 새 세션의 `serverVersion` 0.2.62. Grok 반증 두 회차(2회차 HOLDS). 원천 `docs/09` §5.

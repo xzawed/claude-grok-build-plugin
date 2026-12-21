@@ -1246,7 +1246,8 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
   });
 
   // Grok's round-2 finding: query and note are one history line. A prompt can quote either note itself — only what
-  // follows the query, in the query's own part, is grok's.
+  // follows the query, in the query's own part, is grok's. A 60 s cap: up to 2.6 s in the full parallel suite on a
+  // Windows PC (2026-12-21), against the 5 s default.
   it('reads the note grok appended after the query, not a marker quoted inside it or in another part', async () => {
     const h = home();
     const quoting = fixture(100_500, { head: `quoting ${NOT_SAVED}\n` });
@@ -1283,7 +1284,7 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
     });
     expect(parts.message).toMatch(POINTED);
     expect(parts.message).not.toMatch(STRONG);
-  });
+  }, 60_000);
 
   // Review round 1 (MEASURED on grok 1.0.50 the same day: a second resume of one session ran to completion and recorded
   // its turn while the first was still waiting for the model): the session another run shares is no evidence about
@@ -1524,6 +1525,7 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
     expect(r.message).not.toMatch(CLAIMS);
   });
 
+  // A 60 s cap: up to 3.2 s in the full parallel suite on a Windows PC (2026-12-21), against the 5 s default.
   it('a resumed turn names its own file, never one an earlier turn left', async () => {
     const h = home();
     const sid = 'a59-resumed-session';
@@ -1562,7 +1564,7 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
     expect(rewoundAgain.message).toContain('prompt_3.txt');
     expect(rewoundAgain.message).toMatch(ATTRIBUTED);
     expect(rewoundAgain.message).not.toMatch(CLAIMS);
-  });
+  }, 60_000);
 
   it('a run that reports another session than the one minted for it is looked for there', async () => {
     const h = home();

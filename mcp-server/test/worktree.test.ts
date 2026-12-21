@@ -332,6 +332,10 @@ describe('listRepoWorktrees / diffGrokWorktree', () => {
 });
 
 describe('diffGrokWorktree diffStat (real git) — A8', () => {
+  // 60 s caps, as the real-git tests below carry: each test here spawns git 13 to 15 times. Alone they took 2.1–2.3 s; in
+  // the full parallel suite on a Windows PC they took up to 7.2 s, and the 5 s default failed two or three of them in each
+  // of three runs (2026-12-21). The Windows CI runner took under 1 s.
+  //
   // MEASURED 2026-09-06 against the shipped bundle, one response contradicting itself:
   //   filesChanged: ['tracked.txt', 'hello.txt', 'newdir/nested.txt']
   //   diffStat:     'tracked.txt | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)'
@@ -377,7 +381,7 @@ describe('diffGrokWorktree diffStat (real git) — A8', () => {
     expect(after).toBe(before);
 
     rmSync(base, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   it('still reports tracked-only changes, and reports nothing for a clean worktree', async () => {
     const base = mkdtempSync(join(tmpdir(), 'grok-diffstat-clean-'));
@@ -405,7 +409,7 @@ describe('diffGrokWorktree diffStat (real git) — A8', () => {
     expect(dirty.diffStat).toContain('1 file changed');
 
     rmSync(base, { recursive: true, force: true });
-  });
+  }, 60_000);
 
   // A staged-but-uncommitted change was the half `diff HEAD --stat` already covered; the temp
   // index must not lose it while gaining the untracked half.
@@ -437,7 +441,7 @@ describe('diffGrokWorktree diffStat (real git) — A8', () => {
     expect(git(['status', '--porcelain', '-uall'], wt)).toBe(beforeIdx);
 
     rmSync(base, { recursive: true, force: true });
-  });
+  }, 60_000);
 });
 
 describe('applyGrokWorktree filesChanged (real git)', () => {
@@ -1400,6 +1404,8 @@ describe('A38 — a live worktree in any git layout is never an orphan', () => {
     expect(removed).toEqual([]);
   });
 
+  // A 60 s cap: four git spawns, and vitest fails a synchronous test that ran past its limit too. Up to 3.1 s in the full
+  // parallel suite on a Windows PC (2026-12-21), against the 5 s default.
   it('real git: a worktree added from a bare clone names the bare repository', () => {
     const root = mkdtempSync(join(tmpdir(), 'grok-bare-'));
     const main = join(root, 'main');
@@ -1419,5 +1425,5 @@ describe('A38 — a live worktree in any git layout is never an orphan', () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
-  });
+  }, 60_000);
 });

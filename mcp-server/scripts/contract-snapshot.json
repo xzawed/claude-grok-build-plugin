@@ -1,6 +1,6 @@
 {
-  "measuredAgainst": "grok 1.0.104 (c886b8920efa) [stable]",
-  "version": "grok 1.0.104 (c886b8920efa) [stable]",
+  "measuredAgainst": "grok 1.0.116 (d45bc0d81417) [stable]",
+  "version": "grok 1.0.116 (d45bc0d81417) [stable]",
   "flags": [
     "--add-dir",
     "--agent",
@@ -14,6 +14,7 @@
     "--deny",
     "--disable-web-search",
     "--disallowed-tools",
+    "--fork",
     "--fork-session",
     "--fullscreen",
     "--help",
@@ -174,7 +175,7 @@
   },
   "nestedUnreadable": [],
   "helpHashes": {
-    "": "11d1a870ffc73667",
+    "": "a8055aac30a038e7",
     "agent": "456031282ddb017c",
     "agent headless": "521134048422e859",
     "agent leader": "7996ae7b66ae41fe",
@@ -240,7 +241,7 @@
     "worktree gc": "cd3c651c3c1cfa1b",
     "worktree list": "e567a6cb655e0c71",
     "worktree redirect": "dafa223748da2fe7",
-    "worktree rm": "09d4243309b8b69b",
+    "worktree rm": "ca604e34874127c1",
     "worktree salvage": "8e1d71e2ad672b8d",
     "worktree show": "65d76f2b9f4431df",
     "wrap": "b35f9e87bbb54e00"

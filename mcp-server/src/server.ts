@@ -17,7 +17,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { checkAuth, defaultAuthDeps } from './auth.js';
-import { runDelegate, defaultSpawn, MAX_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE } from './delegate.js';
+import { runDelegate, defaultSpawn, MAX_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE } from './delegate.js';
 import { runGrokCli, promptGrokSends } from './grok-cli.js';
 import { recordDelegation } from './history.js';
 import { readHistory, summarizeHistory } from './usage.js';
@@ -288,9 +288,12 @@ export function buildServer(
     // while the session is fine, so "grok login" alone is not the answer — the same shape as the 402 note. Only where grok's
     // evidence was "invalid or expired credentials" (credentialRefused): the other auth signals say the session is missing,
     // or grok asked for a login itself, and there the note would point the wrong way (the pre-merge review).
+    // docs/09 §4 J (2026-12-21): a 429 beside such a caveat may be the refusal of a request sent with that key —
+    // RATE_LIMIT_CAVEAT_NOTE.
     const note = !caveat ? undefined
       : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE
-        : result.status === 'auth_error' && credentialRefused === true ? AUTH_CAVEAT_NOTE : undefined;
+        : result.rateLimited === true ? RATE_LIMIT_CAVEAT_NOTE
+          : result.status === 'auth_error' && credentialRefused === true ? AUTH_CAVEAT_NOTE : undefined;
     const shown = note ? { ...annotated, message: result.message ? `${result.message} ${note}` : note } : annotated;
     return json(shown, result.status !== 'completed');
   };

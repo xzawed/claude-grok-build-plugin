@@ -310,6 +310,11 @@ resume한 두 실행에서 grok이 앞 실행의 턴 줄까지 기록에서 잃�
                             // (XAI_API_KEY·GROK_CODE_XAI_API_KEY)로 넘어가지 않았다는 것도 말한다. 같은 응답에 billingCaveat가
                             // 있으면 그 402가 설정의 모델 자체 키 계정에서 왔을 수 있다는 문장이 붙는다. 읽는 곳은 실패한 실행의
                             // 오류 봉투와 stderr뿐이다(아래 "에러 메시지", 계약 §17)
+  rateLimited?: boolean;    // v0.2.63: 모델 API가 이 실행의 요청을 요청 한도·용량 초과(HTTP 429 — xAI의 resource-exhausted)로
+                            // 거절했을 때만 true로 실린다(status는 grok_error). message가 무엇이 일어났는지와 기다린 뒤에 다시
+                            // 시도하라는 것을 말하고(용량 초과면 몇 분), 구독 모드에서는 402와 같은 env 키 문장이 붙는다. 같은 응답에
+                            // billingCaveat가 있으면 그 키로 보낸 요청의 거절일 수 있다는 문장이 붙는다. 읽는 곳은 402와 같다(아래
+                            // "에러 메시지", 계약 §22)
 }
 ```
 
@@ -783,7 +788,9 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
                             // 있을 때만 true로 실린다 — message는 delegate와 같은 안내. grok_cli는 billingCaveat를 싣지 않으므로
                             // (v0.2.33 범위 — docs/specs/2026-09-24-config-model-keys-billing-caveat.md) 덧붙임도 없다:
                             // 설정이 그 모델에 자체 키를 주었다면 그 402는 그 키의 계정에서 왔을 수 있다(grok_build_status가 알린다)
-  message?: string;         // blocked/timeout/error/cancelled/402 안내 문구 (한국어)
+  rateLimited?: boolean;    // v0.2.63: 실패한 실행의 stderr에 HTTP 429 거절(xAI의 resource-exhausted 등 — 아래 "에러 메시지")이
+                            // 있을 때만 true로 실린다 — message는 delegate와 같은 안내, 402처럼 덧붙임은 없다
+  message?: string;         // blocked/timeout/error/cancelled/402/429 안내 문구 (한국어)
 }
 ```
 
@@ -812,7 +819,7 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
   프롬프트는 어느 쪽이든 거부한다 — 혼자면 대화형 UI가 열려 실측에서 그 단어를 모델에 보냈고(인증 hook도 위임 이력도 거치지 않는 턴),
   grok 1.0.92는 뒤의 단어를 서브커맨드 이름까지 그 프롬프트에 붙여 보낸다(`hello world`·`fix the bug sessions list` 실측 — 1.0.70까지는
   뒤에 다른 인자가 있으면 오류로 끝났다, `sesions list` → exit 2). 그래서 그런 단어는 spawn 없이 거부한다. 인자는 grok이 받는 플래그의 표(`--help`에 있는 것과 숨은 것 — `grok-cli.ts`의
-  `parseGrokArgs`)로 읽는다: `--x=y`는 제 값을 품고, 값을 받는 플래그는 다음 토큰을, 값이 선택인 `-r`/`-w`는 옵션이 아닌 다음 토큰을
+  `parseGrokArgs`)로 읽는다: `--x=y`는 제 값을 품고, 값을 받는 플래그는 다음 토큰을, 값이 선택인 `-r`/`-w`/`--fork`는 옵션이 아닌 다음 토큰을
   (서브커맨드 이름이어도) 값으로 먹으며, 앞에 위치 인자가 없는 `--` 뒤 첫 단어는 프롬프트다(사실은 계약 §16). 표에 없는
   플래그가 첫 단어 앞에 있으면 거부한다 — 그 플래그가 값을 받는지에 따라 grok이 읽는 첫 단어와 프롬프트가 갈린다(A83: 1.0.92는 프롬프트
   단어 뒤의 서브커맨드 이름까지 프롬프트로 읽는다). 분류될 때까지 그런 실행은 터미널에서 한다. 거부 목록은 프롬프트 뒤 COMMAND 자리(`anyword wrap …`)의 비-헤드리스
@@ -830,7 +837,7 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
   `-w <이름>`·`--always-approve`·`--` 단독은 모델 요청 없이 시간 제한까지 매달렸고 `-w`는 저장소에 grok worktree를 남겼다
   (계약 §16). 그래서 spawn 없이 거부한다. 인자는 위와 같은 `parseGrokArgs`로 읽으므로 값과 선택 값은 위치 인자가 아니고, 표에
   없는 플래그만 있는 실행도 거부된다 — 찍고 끝나는 새 플래그라면 표에 넣을 때까지 거부되고, 메시지는 터미널을 가리킨다. 맨 단어
-  규칙과는 겹치지 않는다(그쪽은 위치 인자가 있어야 한다). 거부 목록과는 겹칠 수 있다 — 거부 목록은 `-w`·`-r`이나 숨은 플래그의
+  규칙과는 겹치지 않는다(그쪽은 위치 인자가 있어야 한다). 거부 목록과는 겹칠 수 있다 — 거부 목록은 `-w`·`-r`·`--fork`나 숨은 플래그의
   값을 위치 인자로 읽으므로(`["-w","dashboard"]`) 먼저 도는 거부 목록의 메시지를 받는다.
 - **timeout(`status: "timeout"`):** `timeout_ms` 초과 시 프로세스를 종료하고 안내 반환.
   기본 60초 — 대개 짧은 조회성 명령이라 delegate(180초)보다 짧게 잡았다.
@@ -879,3 +886,21 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
     쓴다(계약 §10).
   - `auth_error`도 같다: 같은 응답에 `billingCaveat`가 있고 grok의 근거가 "*invalid or expired credentials*"였으면 서버가 끝에
     `AUTH_CAVEAT_NOTE`를 붙인다(A85 — 위 `billingCaveat` 절).
+- HTTP 429(v0.2.63, `delegate.ts`의 `rateLimitedMessage`). 모델 API가 그 턴을 요청 한도·용량 초과로 거절했다. grok이 찍은 말을
+  따옴표로 싣는다(2000자까지, 끝의 점·공백은 뗀다). 실패한 실행의 오류 봉투 문장과 stderr에서 다음 중 하나를 읽는다(계약 §22):
+  xAI의 코드로 시작하는 줄 `resource-exhausted: …`(대소문자 무관), grok 자신의 말 `Request failed (HTTP 429)`(줄 머리), grok의 상태 줄
+  `API error (status 429 …)`이나 `"http_status": 429`. 앞의 둘은 grok의 `Error: ` 뒤에도 읽는다. 402가 함께 있으면 402가 먼저다:
+  - 그 말에 "at capacity"가 있으면: "요청을 받은 모델 API가 용량을 넘어 이 요청을 거절했습니다(rate limit — "…"). 곧바로 다시
+    보내면 같은 답일 가능성이 크니, 몇 분 기다린 뒤에 다시 시도하세요." — "몇 분"은 xAI가 그 거절에 붙이는 말("try again in a few
+    minutes" — grok의 로그; grok이 찍은 말에서는 잘렸다)을 따른다.
+  - 아니면: "요청을 받은 API가 요청 한도·용량 초과(rate limit)로 이 요청을 거절했습니다 — "…". 곧바로 다시 보내면 같은 답일 가능성이
+    크니, 기다린 뒤에 다시 시도하세요 — 따옴표 안의 말이 기다릴 시간을 말하면 그만큼 기다리세요." 래퍼는 얼마나 기다릴지 모르므로
+    시간을 대지 않는다. 따옴표에 실을 말이 없거나 grok 자신의 고정된 말("Request failed (HTTP 429)" — 시간을 대지 않는다)이면
+    "… 기다린 뒤에 다시 시도하세요."로 끝난다. "모델"이라고 하지 않는 것은 grok이 모델이 아닌 요청의 429에도 같은
+    `Request failed (HTTP 429)`를 찍을 수 있고 `grok_cli`는 실패한 모든 실행을 읽기 때문이다.
+  - 그 뒤에 구독 모드는 402와 같은 끝 문장(env의 종량제 키로 넘어가지 않았다)이 오고, api 모드는 "계속되면 이 요청이 쓴
+    자격증명(구독 세션이나 API 키)의 요청 한도를 확인하세요."가 온다.
+  - 같은 응답에 `billingCaveat`가 있으면(delegate·plan·verify) 서버가 끝에 `RATE_LIMIT_CAVEAT_NOTE`를 붙인다 — 그 모델로 돈
+    실행이면 이 거절이 구독 세션이 아니라 그 키로 보낸 요청에 대한 것이었을 수 있다.
+  - grok 1.0.116은 429를 찍을 때 상태 코드를 싣지 않는다(계약 §22). 그래서 서버의 말만 있는 본문(예: `{"error":"Too many requests"}`
+    → "Too many requests")은 알아보지 않고 grok의 원문이 그대로 나간다.

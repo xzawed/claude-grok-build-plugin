@@ -28,6 +28,9 @@ Parse the user's raw Grok arguments into a string array and call `grok_cli` with
   `-p` prompt). Show the result's `message` whenever it has one. If it has **`paymentRequired: true`**, the model API
   refused the request with HTTP 402 — the message says whether the subscription's usage ran out. Do not run the
   same request again until the user says the usage or billing problem is resolved: it gets the same answer.
+  If it has **`rateLimited: true`**, the API that took the request refused it as rate limited (HTTP 429). Do not run it
+  again at once — right away it is likely to get the same answer. Wait first — a few minutes when the model was at
+  capacity, or as long as the words quoted in its message say — or let the user decide.
 - **Confirm the scope with the user BEFORE sending anything that deletes, installs or changes
   settings — a confirmation prompt is not a safety net.** Some destructive subcommands never ask:
   measured, `plugin uninstall <name>` for a plugin that is the only one from its source deleted it

@@ -9,6 +9,7 @@ import { runGrokCli, isBlockedGrokCommand, extractPromptRun, promptGrokSends, un
 import { mayRunTurn } from '../src/prompt-flags.js';
 import type { SpawnFn, SpawnResult } from '../src/delegate.js';
 import { PAYMENT_LINE, STDERR_402, LINE_404 } from './payment-402-fixtures.js';
+import { CAPACITY_WORDS, STDERR_429_CAPACITY, REAL_STDERR_429, STDERR_429_PLAIN, STDERR_429_TOO_MANY } from './rate-limit-429-fixtures.js';
 
 const fakeSpawn = (r: Partial<SpawnResult>, cap?: (a: string[], e: NodeJS.ProcessEnv) => void): SpawnFn =>
   async (args, _cwd, env) => { cap?.(args, env); return { code: 0, stdout: '', stderr: '', timedOut: false, ...r }; };
@@ -1942,6 +1943,71 @@ describe('the A52 parser after its pre-merge review', () => {
   });
 });
 
+// grok 1.0.116's `--fork [<SESSION_ID_OR_TITLE>]` — "Fork a session by ID or title into a new session, or the most recent if
+// omitted". MEASURED 2026-12-21 on 1.0.116 (win32, quota 0 — a throwaway home, a synthetic session, grok's API URLs on a 404
+// loopback, and for the prompt runs a fake chat-completions model on that loopback): clap passed both `--fork --version` and
+// `--fork=x --version` — an optional value, like `--resume` (a switch fails `=x` with "unexpected value", a value flag fails
+// the bare name with "a value is required"). It takes the next word even when that word names a subcommand — `--fork
+// sessions --help` printed the top-level page — and a lone "-" too (`--fork - sessions --help` printed the `sessions` page).
+// Beside a subcommand only the subcommand ran: `--fork nosuch sessions list` listed the sessions (exit 0, no session made), as
+// `--resume nosuch sessions list` did. A prompt run forks: `-p hi --fork <id> there` and `--fork <id> -p hi there` each ran
+// under a new session id and sent the original conversation, then "hi there" — the value is no word of the prompt. 1.0.104
+// ends every `--fork` with "unexpected argument". v0.2.61 knew no `--fork`: through its bundle `--fork nosuch sessions list`
+// and `--fork - sessions list` were refused as runs behind a flag no table knows (A83), and the history row of
+// `-p hi --fork nosuch there` kept only "hi" (A88). `--fork=nosuch sessions list` already ran — an `=` value takes no word.
+describe('--fork takes an optional value, like --resume (grok 1.0.116, A88)', () => {
+  const ran = async (args: string[]) => {
+    let spawned = false;
+    const spawn = async () => { spawned = true; return { code: 0, stdout: '', stderr: '', timedOut: false }; };
+    const r = await runGrokCli('subscription', args, { spawn, env: {} }, { cwd: tmpdir() });
+    return { spawned, r };
+  };
+
+  it('sits in OPTIONAL_VALUE_FLAGS, and in no other table', () => {
+    expect(grokFlagTables('--fork')).toEqual(['OPTIONAL_VALUE_FLAGS']);
+  });
+
+  it.each([
+    [['--fork', 'nosuch', 'sessions', 'list']],
+    [['--fork', '-', 'sessions', 'list']], // a lone "-" is its value
+    [['--fork=nosuch', 'sessions', 'list']],
+    // Grok's falsification pass (2026-12-21) named these two as refusals the change also lifts. MEASURED the same day on
+    // 1.0.116 (same harness): each ran only `sessions list` — one session-search GET, no session, no model request — as
+    // `--resume --debug sessions list` and `--resume nosuch -w wt sessions list` did.
+    [['--fork', '--debug', 'sessions', 'list']], // it takes no value that starts with "-"
+    [['--fork', 'nosuch', '-w', 'wt', 'sessions', 'list']],
+  ])('runs the subcommand after its value: %j', async (args) => {
+    expect(unknownGrokSubcommand(args)).toBeUndefined();
+    const { spawned, r } = await ran(args);
+    expect(spawned).toBe(true);
+    expect(r.status).toBe('ok');
+  });
+
+  it.each([
+    [['--fork', 'sessions', 'list'], 'list'], // it takes `sessions` as its value, so `list` is the prompt
+    [['--fork', 'nosuch', 'fix the bug'], 'fix the bug'],
+    // It takes no value that starts with "-": `--` ends grok's options and the word after it is the prompt. A value flag
+    // would take `--` and let `sessions` through as a subcommand.
+    [['--fork', '--', 'sessions', 'list'], 'sessions'],
+  ])('refuses the bare prompt in %j, naming %j', async (args, word) => {
+    expect(unknownGrokSubcommand(args)).toBe(word);
+    const { spawned, r } = await ran(args);
+    expect(spawned).toBe(false);
+    expect(r.status).toBe('blocked');
+  });
+
+  it.each([[['--fork']], [['--fork', 'nosuch']], [['--fork=nosuch']]])('refuses the promptless run %j', async (args) => {
+    const { spawned, r } = await ran(args);
+    expect(spawned).toBe(false);
+    expect(r.status).toBe('blocked');
+  });
+
+  it('records the words grok sends around it, and not its value', () => {
+    expect(promptGrokSends(['-p', 'hi', '--fork', '01a29705-f8f0-7a52-9849-9ae0e603c716', 'there'])).toBe('hi there');
+    expect(promptGrokSends(['--fork', '01a29705-f8f0-7a52-9849-9ae0e603c716', '-p', 'hi', 'there'])).toBe('hi there');
+  });
+});
+
 // Round 2 of the pre-merge review found a BLOCKER d44b8f4 introduced. grok's grammar is
 // `[OPTIONS] [PROMPT] [COMMAND]`: when the first bare token is not a subcommand grok knows, grok drops
 // it as the PROMPT and runs the next bare token as the COMMAND. MEASURED 2026-10-09 on grok 1.0.44:
@@ -2156,6 +2222,56 @@ describe('402 — a grok_cli run xAI refused for payment says so', () => {
     const r = await runGrokCli('subscription', ['sessions', 'list'], deps({ code: 0, stdout: PAYMENT_LINE, stderr: STDERR_402 }));
     expect(r.status).toBe('ok');
     expect(r.paymentRequired).toBeUndefined();
+    expect(r.message).toBeUndefined();
+  });
+});
+
+// docs/09 §4 J (owner, 2026-12-21) — the same 429 through the passthrough. Measured: `-p` printed nothing on stdout and
+// the words on stderr, exit 1 (rate-limit-429-fixtures.ts).
+describe('429 — a grok_cli run xAI refused as rate limited says so', () => {
+  const run = (mode: 'subscription' | 'api', stderr: string, code: number | null = 1) =>
+    runGrokCli(mode, ['-p', 'Say ok.'], { ...deps({ code, stdout: '', stderr }), gitChangedFiles: () => [] });
+
+  it('a prompt run ending on the measured capacity refusal carries the message and rateLimited, its output untouched', async () => {
+    const r = await run('subscription', REAL_STDERR_429);
+    expect(r.status).toBe('error');
+    expect(r.exitCode).toBe(1);
+    expect(r.promptRun).toBe(true);
+    expect(r.rateLimited).toBe(true);
+    expect(r.paymentRequired).toBeUndefined();
+    expect(r.message).toMatch(/용량을 넘/);
+    expect(r.message).toMatch(/몇 분 기다린 뒤에 다시 시도/);
+    expect(r.message).toMatch(/env의 종량제 키\(XAI_API_KEY·GROK_CODE_XAI_API_KEY\)로 넘어가지 않았/);
+    expect(r.message).toContain(`"${CAPACITY_WORDS}"`);
+    expect(r.stderrTail).toBe(REAL_STDERR_429);
+  });
+
+  it("grok's own words for a body that is not JSON, and a run with no exit code, are named too", async () => {
+    expect((await run('subscription', STDERR_429_PLAIN)).rateLimited).toBe(true);
+    const signalled = await run('subscription', STDERR_429_CAPACITY, null);
+    expect(signalled.status).toBe('error');
+    expect(signalled.rateLimited).toBe(true);
+  });
+
+  it('api mode makes no metered promise', async () => {
+    const r = await run('api', STDERR_429_CAPACITY);
+    expect(r.rateLimited).toBe(true);
+    expect(r.message).not.toMatch(/종량제 키/);
+  });
+
+  it("the server's words alone stay a bare error, and a 402 beside the words stays a 402", async () => {
+    const bare = await run('subscription', STDERR_429_TOO_MANY);
+    expect(bare.rateLimited).toBeUndefined();
+    expect(bare.message).toBeUndefined();
+    const payment = await run('subscription', `${STDERR_402}${STDERR_429_CAPACITY}`);
+    expect(payment.paymentRequired).toBe(true);
+    expect(payment.rateLimited).toBeUndefined();
+  });
+
+  it('a run that exited 0 is never relabelled, whatever it printed', async () => {
+    const r = await runGrokCli('subscription', ['sessions', 'list'], deps({ code: 0, stdout: CAPACITY_WORDS, stderr: STDERR_429_CAPACITY }));
+    expect(r.status).toBe('ok');
+    expect(r.rateLimited).toBeUndefined();
     expect(r.message).toBeUndefined();
   });
 });

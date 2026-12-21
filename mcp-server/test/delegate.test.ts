@@ -17,8 +17,13 @@ import {
   NO_COMMIT_PROMPT_SUFFIX, OFFLOAD_MIN_BYTES, offloadNote, keptByGrok, writtenByTime, defaultSpawnWatch,
   refusedBeforeStart, resumeProfileMismatch, resumeProfileMessage, sandboxRefusalMessage, sandboxSourcesFor,
   win32RenamedCwdMessage, paymentRequiredReason, paymentRequiredMessage, PAYMENT_CAVEAT_NOTE,
+  rateLimitedReason, rateLimitedMessage, RATE_LIMIT_CAVEAT_NOTE, modelRefusal,
   type SpawnFn, type SpawnResult, type DelegateDeps,
 } from '../src/delegate.js';
+import {
+  CAPACITY_WORDS, ENVELOPE_429_CAPACITY, STDERR_429_CAPACITY, REAL_STDERR_429, REQUEST_FAILED_429, ENVELOPE_429_PLAIN,
+  STDERR_429_PLAIN, TOO_MANY_WORDS, ENVELOPE_429_TOO_MANY, STDERR_429_TOO_MANY, RATE_LIMIT_LINE,
+} from './rate-limit-429-fixtures.js';
 
 /** grok 1.0.92's 401 line, as the owner's real session gave it for a refused model key (contract §7 D), cut to its head. */
 const UNAUTHORIZED_401 = 'Unauthorized (401) from https://cli-chat-proxy.grok.com/v1/responses: Invalid or expired credentials (auth_kind=bearer, upstream=PermissionDenied)';
@@ -1246,7 +1251,8 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
   });
 
   // Grok's round-2 finding: query and note are one history line. A prompt can quote either note itself — only what
-  // follows the query, in the query's own part, is grok's.
+  // follows the query, in the query's own part, is grok's. A 60 s cap: up to 2.6 s in the full parallel suite on a
+  // Windows PC (2026-12-21), against the 5 s default.
   it('reads the note grok appended after the query, not a marker quoted inside it or in another part', async () => {
     const h = home();
     const quoting = fixture(100_500, { head: `quoting ${NOT_SAVED}\n` });
@@ -1283,7 +1289,7 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
     });
     expect(parts.message).toMatch(POINTED);
     expect(parts.message).not.toMatch(STRONG);
-  });
+  }, 60_000);
 
   // Review round 1 (MEASURED on grok 1.0.50 the same day: a second resume of one session ran to completion and recorded
   // its turn while the first was still waiting for the model): the session another run shares is no evidence about
@@ -1524,6 +1530,7 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
     expect(r.message).not.toMatch(CLAIMS);
   });
 
+  // A 60 s cap: up to 3.2 s in the full parallel suite on a Windows PC (2026-12-21), against the 5 s default.
   it('a resumed turn names its own file, never one an earlier turn left', async () => {
     const h = home();
     const sid = 'a59-resumed-session';
@@ -1562,7 +1569,7 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
     expect(rewoundAgain.message).toContain('prompt_3.txt');
     expect(rewoundAgain.message).toMatch(ATTRIBUTED);
     expect(rewoundAgain.message).not.toMatch(CLAIMS);
-  });
+  }, 60_000);
 
   it('a run that reports another session than the one minted for it is looked for there', async () => {
     const h = home();
@@ -5609,5 +5616,250 @@ describe('paymentRequiredReason', () => {
     expect(paymentRequiredReason('{"http_status": 402}')).toBe('');
     expect(paymentRequiredMessage('subscription', '')).not.toContain('""');
     expect(paymentRequiredMessage('api', '')).not.toContain('""');
+  });
+});
+
+// docs/09 §4 J (owner, 2026-12-21: say what a 429 is, as the 402). The payloads are measured — see
+// rate-limit-429-fixtures.ts. Before this change the wrapper answered grok's raw words, cut by grok to "try again in a f...e".
+describe('429 — a turn xAI refused as rate limited says what it was, to wait before retrying, and where the bill went', () => {
+  const envelope = (line: string) => `${JSON.stringify({ type: 'error', message: line })}\n`;
+  const ENV_KEYS = /env의 종량제 키\(XAI_API_KEY·GROK_CODE_XAI_API_KEY\)로 넘어가지 않았/;
+
+  it("subscription, the measured capacity refusal: the model is over capacity, wait minutes, the env's metered keys were not used", async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 1, stdout: ENVELOPE_429_CAPACITY, stderr: STDERR_429_CAPACITY }));
+    expect(r.status).toBe('grok_error');
+    expect(r.rateLimited).toBe(true);
+    expect(r.paymentRequired).toBeUndefined();
+    expect(r.billing).toBe('subscription');
+    expect(r.message).toMatch(/용량을 넘/);
+    expect(r.message).toMatch(/몇 분 기다린 뒤에 다시 시도/);
+    expect(r.message).toMatch(ENV_KEYS);
+    expect(r.message).toContain(`"${CAPACITY_WORDS}"`);
+    expect(r.rawStderrTail).toBe(STDERR_429_CAPACITY.slice(-500));
+  });
+
+  it("the real case's stderr — another plugin's hook warning on the line before — is named the same way", async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 1, stdout: ENVELOPE_429_CAPACITY, stderr: REAL_STDERR_429 }));
+    expect(r.rateLimited).toBe(true);
+    expect(r.message).toMatch(/용량을 넘/);
+    expect(r.rawStderrTail).toBe(REAL_STDERR_429.slice(-500));
+  });
+
+  it('api mode: the same refusal names no subscription and makes no metered promise', async () => {
+    const r = await runDelegate('api', input, deps({ code: 1, stdout: ENVELOPE_429_CAPACITY, stderr: STDERR_429_CAPACITY }));
+    expect(r.status).toBe('grok_error');
+    expect(r.rateLimited).toBe(true);
+    expect(r.billing).toBe('metered_api');
+    expect(r.message).toMatch(/용량을 넘/);
+    expect(r.message).toMatch(/몇 분 기다린 뒤에 다시 시도/);
+    expect(r.message).not.toMatch(/종량제 키/);
+    expect(r.message).not.toMatch(/구독 모드/);
+    expect(r.message).toMatch(/요청 한도를 확인/);
+  });
+
+  it("grok's own words for a body that is not JSON get the general head, not the at-capacity one, and no wait in minutes", async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 1, stdout: ENVELOPE_429_PLAIN, stderr: STDERR_429_PLAIN }));
+    expect(r.rateLimited).toBe(true);
+    expect(r.message).toContain(`"${REQUEST_FAILED_429.slice(0, -1)}"`);
+    expect(r.message).toMatch(/요청 한도·용량 초과/);
+    expect(r.message).not.toMatch(/용량을 넘/);
+    // Nothing here says how long: the wrapper does not name minutes it does not know (pre-merge review, MINOR).
+    expect(r.message).not.toMatch(/몇 분/);
+    expect(r.message).toMatch(/기다린 뒤에 다시 시도/);
+    expect(r.message).toMatch(ENV_KEYS);
+  });
+
+  it("grok's own status line — not what 1.0.116 printed for a 429, the form it prints a 402 in — is named too", async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 1, stdout: envelope(RATE_LIMIT_LINE), stderr: `Error: ${RATE_LIMIT_LINE}\n` }));
+    expect(r.rateLimited).toBe(true);
+    expect(r.message).toContain('"Too many requests"');
+  });
+
+  it('a refusal that reached only stderr — no envelope, the shape `-p` printed — is named the same way', async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 1, stdout: '', stderr: STDERR_429_CAPACITY }));
+    expect(r.status).toBe('grok_error');
+    expect(r.rateLimited).toBe(true);
+    expect(r.rawStderrTail).toBe(STDERR_429_CAPACITY.slice(-500));
+  });
+
+  it('an envelope that parsed but did not finish names a 429 its stderr carries — stderr only', async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 0, stdout: okJson({ text: 'partial', stopReason: 'cancelled' }), stderr: STDERR_429_CAPACITY }));
+    expect(r.status).toBe('grok_error');
+    expect(r.rateLimited).toBe(true);
+    const control = await runDelegate('subscription', input, deps({ code: 0, stdout: okJson({ text: CAPACITY_WORDS, stopReason: 'cancelled' }), stderr: '' }));
+    expect(control.rateLimited).toBeUndefined();
+    expect(control.message).toMatch(/stopReason: cancelled/);
+  });
+
+  it('an empty plan whose stderr carries the refusal names it, not a missing plan', async () => {
+    const plan = { ...input, plan: true };
+    const r = await runDelegate('subscription', plan, deps({ code: 0, stdout: okJson({ text: '', stopReason: 'cancelled' }), stderr: STDERR_429_CAPACITY }));
+    expect(r.status).toBe('grok_error');
+    expect(r.rateLimited).toBe(true);
+    const control = await runDelegate('subscription', plan, deps({ code: 0, stdout: okJson({ text: '', stopReason: 'cancelled' }), stderr: '' }));
+    expect(control.rateLimited).toBeUndefined();
+    expect(control.message).toBe('Grok Build가 계획을 반환하지 않았습니다.');
+  });
+
+  it('an error envelope whose text alone carries the words is named, and one in other words is named from its stderr', async () => {
+    const alone = await runDelegate('subscription', input, deps({ code: 1, stdout: ENVELOPE_429_CAPACITY, stderr: '' }));
+    expect(alone.rateLimited).toBe(true);
+    const other = await runDelegate('subscription', input, deps({ code: 1, stdout: envelope('Internal error: request failed'), stderr: STDERR_429_PLAIN }));
+    expect(other.rateLimited).toBe(true);
+  });
+
+  it('a refusal is named ahead of the sandbox reading: a run that reached the model API was not stopped by its sandbox', async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 1, stdout: '', stderr: `bwrap: Creating new namespace failed: Operation not permitted\n${STDERR_429_CAPACITY}` }));
+    expect(r.rateLimited).toBe(true);
+  });
+
+  it('the minted session id stays the handle on a 429, with an envelope or without (B1, A53)', async () => {
+    for (const ending of [{ code: 1, stdout: '', stderr: STDERR_429_CAPACITY }, { code: 1, stdout: ENVELOPE_429_CAPACITY, stderr: STDERR_429_CAPACITY }]) {
+      let minted = '';
+      const r = await runDelegate('subscription', input, {
+        ...deps({}),
+        env: {},
+        spawn: async (args) => {
+          minted = args[args.indexOf('--session-id') + 1];
+          return { timedOut: false, ...ending };
+        },
+        sessionsIndex: {
+          listSessionDirs: () => ['%2Ftmp%2Fproj'],
+          sessionDirHasId: (_d: string, id: string) => id === minted,
+        },
+      });
+      const label = ending.stdout ? 'envelope' : 'no envelope';
+      expect(r.rateLimited, label).toBe(true);
+      expect(r.sessionId, label).toBe(minted);
+    }
+  });
+
+  it('plan and verify runs go through the same classifier', async () => {
+    for (const extra of [{ plan: true }, { check: true }]) {
+      const r = await runDelegate('subscription', { ...input, ...extra }, deps({ code: 1, stdout: ENVELOPE_429_CAPACITY, stderr: STDERR_429_CAPACITY }));
+      expect(r.status, JSON.stringify(extra)).toBe('grok_error');
+      expect(r.rateLimited, JSON.stringify(extra)).toBe(true);
+    }
+  });
+
+  it("the server's words alone — nothing in them says 429 — stay grok's words, as before", async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 1, stdout: ENVELOPE_429_TOO_MANY, stderr: STDERR_429_TOO_MANY }));
+    expect(r.status).toBe('grok_error');
+    expect(r.rateLimited).toBeUndefined();
+    expect(r.message).toBe(TOO_MANY_WORDS);
+  });
+
+  it("control — the measured 404 stays grok's own words, with no rateLimited", async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 1, stdout: envelope(LINE_404), stderr: `Error: ${LINE_404}\n` }));
+    expect(r.rateLimited).toBeUndefined();
+    expect(r.message).toBe(LINE_404);
+  });
+
+  it('a completed run whose summary quotes the words is left alone — success text is never read for it', async () => {
+    const r = await runDelegate('subscription', input, deps({ code: 0, stdout: okJson({ text: CAPACITY_WORDS }), stderr: STDERR_429_CAPACITY }));
+    expect(r.status).toBe('completed');
+    expect(r.rateLimited).toBeUndefined();
+  });
+
+  it('an auth failure stays an auth failure, and a 402 stays a 402, beside the words', async () => {
+    const auth = await runDelegate('subscription', input, deps({ code: 1, stdout: NOT_SIGNED_IN_STDOUT, stderr: STDERR_429_CAPACITY }));
+    expect(auth.status).toBe('auth_error');
+    expect(auth.rateLimited).toBeUndefined();
+    const payment = await runDelegate('subscription', input, deps({ code: 1, stdout: ENVELOPE_402, stderr: `${STDERR_402}${STDERR_429_CAPACITY}` }));
+    expect(payment.paymentRequired).toBe(true);
+    expect(payment.rateLimited).toBeUndefined();
+  });
+});
+
+describe('rateLimitedReason', () => {
+  it("reads the words off grok's text, whichever stream carries it", () => {
+    expect(rateLimitedReason(CAPACITY_WORDS)).toBe(CAPACITY_WORDS);
+    expect(rateLimitedReason('', STDERR_429_CAPACITY)).toBe(CAPACITY_WORDS);
+    expect(rateLimitedReason(REAL_STDERR_429)).toBe(CAPACITY_WORDS);
+    expect(rateLimitedReason(STDERR_429_PLAIN)).toBe(REQUEST_FAILED_429);
+    expect(rateLimitedReason(RATE_LIMIT_LINE)).toBe('Too many requests');
+    // grok's status line sits inside a JSON string, so a quote in the server's words arrives escaped; the reason unescapes it.
+    const escaped = 'Internal error: {\n  "message": "API error (status 429 Too Many Requests): slow \\"down\\"",\n  "http_status": 429\n}';
+    expect(rateLimitedReason(escaped)).toBe('slow "down"');
+  });
+  it('is undefined for words that do not say 429, another status, and prose', () => {
+    expect(rateLimitedReason(TOO_MANY_WORDS, STDERR_429_TOO_MANY)).toBeUndefined();
+    expect(rateLimitedReason(LINE_404)).toBeUndefined();
+    expect(rateLimitedReason('HTTP 429 means Too Many Requests', 'status 429')).toBeUndefined();
+    expect(rateLimitedReason('')).toBeUndefined();
+  });
+  it("needs xAI's code at the start of a line, as grok prints it — not inside another status's block", () => {
+    const inBlock = 'Internal error: {\n  "message": "API error (status 500 Internal Server Error): resource-exhausted: x",\n  "http_status": 500\n}';
+    expect(rateLimitedReason(inBlock)).toBeUndefined();
+    expect(rateLimitedReason('the log said resource-exhausted: x')).toBeUndefined();
+    expect(rateLimitedReason('a\nError: resource-exhausted: x')).toBe('resource-exhausted: x');
+    expect(rateLimitedReason('RESOURCE-EXHAUSTED: x')).toBe('RESOURCE-EXHAUSTED: x');
+    // grok's own words count at a line start too, and only there — not quoted mid-line.
+    expect(rateLimitedReason('the proxy said Request failed (HTTP 429) once')).toBeUndefined();
+    expect(rateLimitedReason('a\nRequest failed (HTTP 429).')).toBe(REQUEST_FAILED_429);
+  });
+  it("needs grok's exact status: 4290 is not 429", () => {
+    expect(rateLimitedReason('API error (status 4290 Odd): words')).toBeUndefined();
+    expect(rateLimitedReason('{"http_status": 4291}')).toBeUndefined();
+    expect(rateLimitedReason('Request failed (HTTP 4290).')).toBeUndefined();
+  });
+  it('a bare "http_status": 429 still counts, with no words to quote', () => {
+    expect(rateLimitedReason('{"http_status": 429}')).toBe('');
+    expect(rateLimitedMessage('subscription', '')).not.toContain('""');
+    expect(rateLimitedMessage('api', '')).not.toContain('""');
+    // The empty words are still a refusal: modelRefusal tests for undefined, not for truthiness.
+    const bare = modelRefusal('subscription', '{"http_status": 429}');
+    expect(bare).toEqual({ rateLimited: true, message: rateLimitedMessage('subscription', '') });
+    expect(modelRefusal('subscription', '{"http_status": 404}')).toBeUndefined();
+  });
+  it('keeps at most 2000 characters of the words', () => {
+    expect(rateLimitedReason(`resource-exhausted: ${'a'.repeat(5000)}`)).toBe(`resource-exhausted: ${'a'.repeat(1980)}`);
+    expect(rateLimitedReason(`API error (status 429 Too Many Requests):${'a'.repeat(5000)}",`)).toBe('a'.repeat(2000));
+  });
+  it('stays linear on input built to make it backtrack', () => {
+    expect(rateLimitedReason('API error (status 429 '.repeat(60_000))).toBeUndefined();
+    expect(rateLimitedReason(`"http_status":${' '.repeat(400_000)}`)).toBeUndefined();
+    expect(rateLimitedReason('\nError: resource-exhausted'.repeat(40_000))).toBeUndefined();
+    expect(rateLimitedReason('\nError: Request failed (HTTP 429'.repeat(30_000))).toBeUndefined();
+    expect(rateLimitedMessage('subscription', `a${' '.repeat(300_000)}b`)).toContain('b"');
+  });
+  it('picks the over-capacity wording whatever the case of the words, and only for them', () => {
+    expect(rateLimitedMessage('subscription', 'resource-exhausted: MODEL AT CAPACITY')).toMatch(/용량을 넘/);
+    expect(rateLimitedMessage('subscription', 'Too many requests')).not.toMatch(/용량을 넘/);
+    expect(rateLimitedMessage('subscription', 'Too many requests')).toMatch(/요청 한도·용량 초과/);
+  });
+  it('names minutes only for an over-capacity refusal; otherwise the wait is what the quoted words say (pre-merge review)', () => {
+    const capacity = rateLimitedMessage('subscription', CAPACITY_WORDS);
+    expect(capacity).toMatch(/^요청을 받은 모델 API가 용량을 넘어/);
+    expect(capacity).toMatch(/몇 분 기다린 뒤에 다시 시도하세요\./);
+    // The reviewer's probe: words that name a wait of their own are not contradicted by "a few minutes".
+    const hours = rateLimitedMessage('subscription', 'resource-exhausted: Your usage limit resets in 5 hours.');
+    expect(hours).not.toMatch(/몇 분/);
+    expect(hours).toMatch(/^요청을 받은 API가 요청 한도·용량 초과/);
+    expect(hours).toMatch(/따옴표 안의 말이 기다릴 시간을 말하면 그만큼 기다리세요/);
+    // No words at all: nothing to defer to, and no quote to point at.
+    const bare = rateLimitedMessage('api', '');
+    expect(bare).not.toMatch(/몇 분|따옴표/);
+    expect(bare).toMatch(/기다린 뒤에 다시 시도하세요\./);
+    // grok's own fixed words never name a wait, so the message does not point at them for one (re-check, NIT).
+    const grokWords = rateLimitedMessage('subscription', REQUEST_FAILED_429);
+    expect(grokWords).toContain('"Request failed (HTTP 429)"');
+    expect(grokWords).not.toMatch(/몇 분|따옴표 안의 말/);
+    expect(grokWords).toMatch(/기다린 뒤에 다시 시도하세요\./);
+  });
+  it('reads a CRLF stderr line without its carriage return', () => {
+    expect(rateLimitedReason('Hooks loaded with 1 error.\r\nError: resource-exhausted: The model is at capacity.\r\n'))
+      .toBe('resource-exhausted: The model is at capacity.');
+  });
+  it("drops the trailing dots and spaces of the quoted words, and the message's other promises hold", () => {
+    expect(rateLimitedMessage('subscription', REQUEST_FAILED_429)).toContain('"Request failed (HTTP 429)"');
+    expect(rateLimitedMessage('subscription', 'x')).toMatch(/env의 종량제 키\(XAI_API_KEY·GROK_CODE_XAI_API_KEY\)로 넘어가지 않았/);
+    expect(rateLimitedMessage('api', 'x')).not.toMatch(/종량제 키/);
+  });
+  it('the caveat note hedges: the refusal may have come from that key, not the subscription session', () => {
+    expect(RATE_LIMIT_CAVEAT_NOTE).toMatch(/billingCaveat대로/);
+    // Neutral between a capacity refusal and an account limit: capacity is not an account limit (pre-merge review, NIT).
+    expect(RATE_LIMIT_CAVEAT_NOTE).toMatch(/이 거절이 구독 세션이 아니라 그 키로 보낸 요청에 대한 것이었을 수 있습니다/);
+    expect(RATE_LIMIT_CAVEAT_NOTE).not.toMatch(/계정 한도/);
   });
 });

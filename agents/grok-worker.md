@@ -41,6 +41,10 @@ trust with bad-fit delegations.
     whether the subscription's Grok Build usage ran out. Return that `message` to your caller and stop — do not retry,
     resume or start another delegation. The same request gets the same answer until the usage or billing problem is
     resolved.
+11. If a result has **`rateLimited: true`**, the model API refused the turn as rate limited (HTTP 429 — such as the
+    model being "at capacity"). Return its `message` to your caller and stop — do not retry, resume or start another
+    delegation in this run: right away the same request is likely to get the same answer. Your caller decides when to
+    try again.
 
 ## Tool map
 

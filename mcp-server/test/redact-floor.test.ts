@@ -123,7 +123,8 @@ describe('the v0.2.35 floor', () => {
   // Generated lines on every rule's boundary — URL schemes well- and ill-formed, key markers glued to
   // values, Bearer/Basic, JWT pieces, vendor prefixes, placeholders, calls, quotes and closers — built
   // as `name sep value` clauses, the shape the review found its violations in. Seeded, so a failure
-  // reproduces; each failing line is printed.
+  // reproduces; each failing line is printed. A 60 s cap for a busy machine, not a speed bound (A43's linear-time checks in
+  // history.test.ts are): up to 2.9 s in the full parallel suite on a Windows PC (2026-12-21), against the 5 s default.
   it('shows nothing v0.2.35 hid, over 30,000 generated lines', () => {
     let seed = 20260925;
     const rnd = (n: number) => {
@@ -177,7 +178,7 @@ describe('the v0.2.35 floor', () => {
       if (at === undefined || at.length > 0 || shownAgain(line).length > 0) failures.push(line);
     }
     expect(failures.slice(0, 10)).toEqual([]);
-  });
+  }, 60_000);
 
   // Round 18: every comparison above is against the fixture, and a fixture that returned today's redactSecrets passed
   // all of them — the floor would hold nothing. It is v0.2.35's code, frozen (its code lines are 418c1e9's history.ts

@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.61";
+  return "0.2.63";
 }
 
 // src/auth.ts
@@ -23915,6 +23915,39 @@ function paymentRequiredMessage(mode, reason) {
   return `\uC694\uCCAD\uC744 \uBC1B\uC740 \uBAA8\uB378 API\uAC00 HTTP 402(Payment Required)\uB85C \uAC70\uC808\uD588\uC2B5\uB2C8\uB2E4${words}. \uADF8\uB300\uB85C \uB2E4\uC2DC \uC2DC\uB3C4\uD574\uB3C4 \uAC19\uC744 \uAC00\uB2A5\uC131\uC774 \uD07D\uB2C8\uB2E4 \u2014 \uC774 \uC694\uCCAD\uC774 \uC4F4 \uC790\uACA9\uC99D\uBA85(\uAD6C\uB3C5 \uC138\uC158\uC774\uB098 API \uD0A4)\uC758 \uC0AC\uC6A9\uB7C9\xB7\uACB0\uC81C \uC0C1\uD0DC\uB97C \uD655\uC778\uD558\uC138\uC694.`;
 }
 var PAYMENT_CAVEAT_NOTE = '\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uC774 \uC2E4\uD589\uC774 \uADF8 \uBAA8\uB378\uB85C \uB3CC\uC558\uC744 \uB54C\uB294 \uC704\uC758 "\uAD6C\uB3C5" \uD310\uB2E8\uC774 \uB9DE\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC774 402\uB294 \uADF8 \uD0A4\uC758 \uACC4\uC815\uC5D0\uC11C \uC654\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.';
+var RATE_LIMIT_LINE_RE = /API error \(status 429\b[^)\n]{0,100}\):((?:[^"\\\n]|\\.){0,2000})/;
+var RATE_LIMIT_STATUS_RE = /"http_status":\s{0,20}429\b/;
+var RESOURCE_EXHAUSTED_RE = /(?:^|\n)(?:Error: )?(resource-exhausted:[^\n]{0,2000})/i;
+var REQUEST_FAILED_429_RE = /(?:^|\n)(?:Error: )?Request failed \(HTTP 429\)/;
+var GROK_429_WORDS = "Request failed (HTTP 429).";
+function rateLimitedReason(...chunks) {
+  const text = chunks.filter(Boolean).join("\n");
+  const line = RATE_LIMIT_LINE_RE.exec(text);
+  if (line) return line[1].replace(/\\(.)/g, "$1").trim();
+  const code = RESOURCE_EXHAUSTED_RE.exec(text);
+  if (code) return code[1].slice(0, 2e3).trim();
+  if (REQUEST_FAILED_429_RE.test(text)) return GROK_429_WORDS;
+  return RATE_LIMIT_STATUS_RE.test(text) ? "" : void 0;
+}
+function rateLimitedMessage(mode, reason) {
+  const shown = trimEndDotsAndSpace(reason);
+  const words = shown ? ` \u2014 "${shown}"` : "";
+  const capacity = /at capacity/i.test(reason);
+  const head = capacity ? `\uC694\uCCAD\uC744 \uBC1B\uC740 \uBAA8\uB378 API\uAC00 \uC6A9\uB7C9\uC744 \uB118\uC5B4 \uC774 \uC694\uCCAD\uC744 \uAC70\uC808\uD588\uC2B5\uB2C8\uB2E4(rate limit${words}).` : `\uC694\uCCAD\uC744 \uBC1B\uC740 API\uAC00 \uC694\uCCAD \uD55C\uB3C4\xB7\uC6A9\uB7C9 \uCD08\uACFC(rate limit)\uB85C \uC774 \uC694\uCCAD\uC744 \uAC70\uC808\uD588\uC2B5\uB2C8\uB2E4${words}.`;
+  const wait = capacity ? " \uACE7\uBC14\uB85C \uB2E4\uC2DC \uBCF4\uB0B4\uBA74 \uAC19\uC740 \uB2F5\uC77C \uAC00\uB2A5\uC131\uC774 \uD06C\uB2C8, \uBA87 \uBD84 \uAE30\uB2E4\uB9B0 \uB4A4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." : shown && reason !== GROK_429_WORDS ? " \uACE7\uBC14\uB85C \uB2E4\uC2DC \uBCF4\uB0B4\uBA74 \uAC19\uC740 \uB2F5\uC77C \uAC00\uB2A5\uC131\uC774 \uD06C\uB2C8, \uAE30\uB2E4\uB9B0 \uB4A4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694 \u2014 \uB530\uC634\uD45C \uC548\uC758 \uB9D0\uC774 \uAE30\uB2E4\uB9B4 \uC2DC\uAC04\uC744 \uB9D0\uD558\uBA74 \uADF8\uB9CC\uD07C \uAE30\uB2E4\uB9AC\uC138\uC694." : " \uACE7\uBC14\uB85C \uB2E4\uC2DC \uBCF4\uB0B4\uBA74 \uAC19\uC740 \uB2F5\uC77C \uAC00\uB2A5\uC131\uC774 \uD06C\uB2C8, \uAE30\uB2E4\uB9B0 \uB4A4\uC5D0 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.";
+  if (mode === "subscription") {
+    return `${head}${wait} env\uC758 \uC885\uB7C9\uC81C \uD0A4(XAI_API_KEY\xB7GROK_CODE_XAI_API_KEY)\uB85C \uB118\uC5B4\uAC00\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 \uAD6C\uB3C5 \uBAA8\uB4DC\uB294 \uADF8 \uB458\uC744 grok\uC5D0 \uB118\uAE30\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`;
+  }
+  return `${head}${wait} \uACC4\uC18D\uB418\uBA74 \uC774 \uC694\uCCAD\uC774 \uC4F4 \uC790\uACA9\uC99D\uBA85(\uAD6C\uB3C5 \uC138\uC158\uC774\uB098 API \uD0A4)\uC758 \uC694\uCCAD \uD55C\uB3C4\uB97C \uD655\uC778\uD558\uC138\uC694.`;
+}
+var RATE_LIMIT_CAVEAT_NOTE = "\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uC774 \uC2E4\uD589\uC774 \uADF8 \uBAA8\uB378\uB85C \uB3CC\uC558\uC744 \uB54C\uB294 \uC774 \uAC70\uC808\uC774 \uAD6C\uB3C5 \uC138\uC158\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uB85C \uBCF4\uB0B8 \uC694\uCCAD\uC5D0 \uB300\uD55C \uAC83\uC774\uC5C8\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.";
+function modelRefusal(mode, ...chunks) {
+  const payment = paymentRequiredReason(...chunks);
+  if (payment !== void 0) return { paymentRequired: true, message: paymentRequiredMessage(mode, payment) };
+  const limit = rateLimitedReason(...chunks);
+  if (limit !== void 0) return { rateLimited: true, message: rateLimitedMessage(mode, limit) };
+  return void 0;
+}
 var AUTH_CAVEAT_NOTE = '\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uC774 \uC2E4\uD589\uC774 \uADF8 \uBAA8\uB378\uB85C \uB3CC\uC558\uC744 \uB54C\uB294 \uAC70\uBD80\uB41C \uC790\uACA9\uC99D\uBA85\uC774 \uAD6C\uB3C5 \uC138\uC158\uC774 \uC544\uB2C8\uB77C \uADF8 \uD0A4\uC77C \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 grok\uC740 \uADF8 \uD0A4\uB97C \uC138\uC158\uBCF4\uB2E4 \uBA3C\uC800 \uC501\uB2C8\uB2E4. `grok login` \uC804\uC5D0 \uADF8 \uD0A4(\uADF8 \uBAA8\uB378 \uC808\uC758 api_key\xB7env_key, \uBB3C\uB824\uBC1B\uC740 \uD0A4\uBA74 [model_providers."\u2026"]\uC758 \uD0A4)\uAC00 \uB9DE\uB294\uC9C0 \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694.';
 var DOT_CWD_MAX_BYTES = 8192;
 function readLongNameCwdFile(path) {
@@ -24519,14 +24552,13 @@ function classifySpawnResult(r, input, ctx) {
         ...saysCredentialRefused(r.stderr, r.stdout) ? { credentialRefused: true } : {}
       });
     }
-    const payment = paymentRequiredReason(r.stderr);
-    if (payment !== void 0) {
+    const refusal2 = modelRefusal(mode, r.stderr);
+    if (refusal2) {
       return handle({
         status: "grok_error",
         mode,
         billing,
-        paymentRequired: true,
-        message: paymentRequiredMessage(mode, payment),
+        ...refusal2,
         rawStderrTail: tail,
         filesChanged,
         worktreePath
@@ -24580,14 +24612,13 @@ function classifySpawnResult(r, input, ctx) {
     });
   }
   if (parsed.isError) {
-    const payment = paymentRequiredReason(parsed.text ?? "", r.stderr);
-    if (payment !== void 0) {
+    const refusal2 = modelRefusal(mode, parsed.text ?? "", r.stderr);
+    if (refusal2) {
       return finish({
         status: "grok_error",
         mode,
         billing,
-        paymentRequired: true,
-        message: paymentRequiredMessage(mode, payment),
+        ...refusal2,
         rawStderrTail: (r.stderr || "").slice(-500) || void 0,
         filesChanged,
         worktreePath
@@ -24606,14 +24637,13 @@ function classifySpawnResult(r, input, ctx) {
   if (input.plan) {
     const planText = (parsed.text ?? "").trim();
     if (!planText) {
-      const payment = paymentRequiredReason(r.stderr);
-      if (payment !== void 0) {
+      const refusal2 = modelRefusal(mode, r.stderr);
+      if (refusal2) {
         return finish({
           status: "grok_error",
           mode,
           billing,
-          paymentRequired: true,
-          message: paymentRequiredMessage(mode, payment),
+          ...refusal2,
           rawStderrTail: r.stderr.slice(-500) || void 0,
           filesChanged,
           worktreePath
@@ -24653,14 +24683,13 @@ function classifySpawnResult(r, input, ctx) {
         ...saysCredentialRefused(r.stderr) ? { credentialRefused: true } : {}
       });
     }
-    const payment = paymentRequiredReason(r.stderr);
-    if (payment !== void 0) {
+    const refusal2 = modelRefusal(mode, r.stderr);
+    if (refusal2) {
       return finish({
         status: "grok_error",
         mode,
         billing,
-        paymentRequired: true,
-        message: paymentRequiredMessage(mode, payment),
+        ...refusal2,
         rawStderrTail: r.stderr.slice(-500) || void 0,
         filesChanged,
         worktreePath
@@ -25484,7 +25513,7 @@ var KNOWN_SUBCOMMANDS = /* @__PURE__ */ new Set([
   "worktree",
   "wrap"
 ]);
-var OPTIONAL_VALUE_FLAGS = /* @__PURE__ */ new Set(["-r", "--resume", "-w", "--worktree"]);
+var OPTIONAL_VALUE_FLAGS = /* @__PURE__ */ new Set(["-r", "--resume", "-w", "--worktree", "--fork"]);
 var BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
   "--always-approve",
   "-c",
@@ -25907,7 +25936,7 @@ async function runGrokCli(mode, args, deps, opts = {}) {
     };
   }
   const cancelled = r.code === 0 && detectCancelledConfirmation(r.stdout, r.stderr);
-  const payment = r.code === 0 ? void 0 : paymentRequiredReason(r.stderr);
+  const refusal2 = r.code === 0 ? void 0 : modelRefusal(mode, r.stderr);
   return {
     status: r.code === 0 ? "ok" : "error",
     exitCode: r.code,
@@ -25918,7 +25947,7 @@ async function runGrokCli(mode, args, deps, opts = {}) {
     mode,
     billing,
     ...cancelled ? { cancelled: true, message: CANCELLED_MESSAGE } : {},
-    ...payment === void 0 ? {} : { paymentRequired: true, message: paymentRequiredMessage(mode, payment) }
+    ...refusal2 ?? {}
   };
 }
 
@@ -27194,7 +27223,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     const { credentialRefused, ...result } = await deps.runDelegate(mode, input);
     deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
     const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
-    const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.status === "auth_error" && credentialRefused === true ? AUTH_CAVEAT_NOTE : void 0;
+    const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.rateLimited === true ? RATE_LIMIT_CAVEAT_NOTE : result.status === "auth_error" && credentialRefused === true ? AUTH_CAVEAT_NOTE : void 0;
     const shown = note ? { ...annotated, message: result.message ? `${result.message} ${note}` : note } : annotated;
     return json(shown, result.status !== "completed");
   };

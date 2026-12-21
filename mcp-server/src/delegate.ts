@@ -383,6 +383,97 @@ export function paymentRequiredMessage(mode: AuthMode, reason: string): string {
 export const PAYMENT_CAVEAT_NOTE = '다만 이 응답의 billingCaveat대로 grok 설정이 어떤 모델에 자체 키를 주거나 그 설정을 확인하지 못했다면, '
   + '이 실행이 그 모델로 돌았을 때는 위의 "구독" 판단이 맞지 않을 수 있습니다 — 이 402는 그 키의 계정에서 왔을 수 있습니다.';
 
+// docs/09 §4 J (owner, 2026-12-21: say what a 429 is, as the 402) — xAI refusing a model turn as rate limited, HTTP 429.
+// THE REAL CASE: two subscription delegations on 2026-12-21 (grok 1.0.116, win32). grok's own log recorded the refusal as
+// `API error (status 429 Too Many Requests): resource-exhausted: The model is currently at capacity …`, kind
+// `rate_limited`. What grok PRINTED — the error envelope and stderr — kept xAI's code and words but not the status, and
+// cut the middle of the words to "f...e".
+// MEASURED the same day, quota 0 (test/rate-limit-429-fixtures.ts — a loopback answered the model turn 429; grok sent the
+// turn four times, then exited 1):
+// - {"code":"resource-exhausted","error":…} printed `resource-exhausted: <words>` — the real case, word for word;
+// - a body that is not JSON printed grok's own `Request failed (HTTP 429).`;
+// - {"error":"Too many requests"} printed the words alone. Nothing there says 429, so it is not named: the run keeps
+//   grok's words, as before.
+// Unlike the 402, grok printed no `API error (status 429 …)` line and no `"http_status": 429`. Both are read anyway, as
+// grok's own status line in the form it prints a 402 and a 404 in, so a grok that prints a 429 that way is named too.
+// Read only from a FAILED run, as the 402 is. xAI's code and grok's words must start a line, or follow grok's `Error: `
+// there (as stderr carries them; the envelope's text is read the same way). Inside another status's block
+// (`API error (status 500 …): resource-exhausted: …`) they are that status's, and prose that quotes them mid-line is not
+// grok's report.
+// Bounded and linear: each pattern starts at a line start or a fixed literal and reads at most 2000 characters on.
+const RATE_LIMIT_LINE_RE = /API error \(status 429\b[^)\n]{0,100}\):((?:[^"\\\n]|\\.){0,2000})/;
+const RATE_LIMIT_STATUS_RE = /"http_status":\s{0,20}429\b/;
+const RESOURCE_EXHAUSTED_RE = /(?:^|\n)(?:Error: )?(resource-exhausted:[^\n]{0,2000})/i;
+const REQUEST_FAILED_429_RE = /(?:^|\n)(?:Error: )?Request failed \(HTTP 429\)/;
+/** grok's own fixed words for a 429 whose body is not JSON — they never name a wait. */
+const GROK_429_WORDS = 'Request failed (HTTP 429).';
+
+/**
+ * Pure: the words a 429 refusal carried — xAI's code with its words, grok's own words, or `''` when only the status is
+ * there — or undefined when the text shows none.
+ */
+export function rateLimitedReason(...chunks: string[]): string | undefined {
+  const text = chunks.filter(Boolean).join('\n');
+  const line = RATE_LIMIT_LINE_RE.exec(text);
+  if (line) return line[1].replace(/\\(.)/g, '$1').trim();
+  const code = RESOURCE_EXHAUSTED_RE.exec(text);
+  if (code) return code[1].slice(0, 2000).trim();
+  if (REQUEST_FAILED_429_RE.test(text)) return GROK_429_WORDS;
+  return RATE_LIMIT_STATUS_RE.test(text) ? '' : undefined;
+}
+
+/**
+ * The guidance for a 429, quoting the words it carried.
+ * - "Over capacity" only when the words say "at capacity"; otherwise a rate limit or capacity refusal from "the API that
+ *   took the request" — grok_cli reads every failed run, and grok prints `Request failed (HTTP 429)` for a request that
+ *   was not the model's too, so the general head does not say "model" (pre-merge review, NIT).
+ * - Wait before retrying: an immediate retry is likely to get the same answer. Minutes only for an over-capacity refusal
+ *   — xAI's own words for it say "try again in a few minutes" (grok's log; grok's print cut that part). Any other 429 may
+ *   name a wait of its own ("resets in 5 hours"), so the message defers to the quoted words instead of contradicting them
+ *   (pre-merge review, MINOR) — unless they are none, or grok's own fixed words, which never name one (re-check, NIT).
+ *   It names no number of retries grok made — that is grok's to change.
+ * - "Not metered" as the 402's: only in subscription mode, and only about the env's two metered keys (buildGrokEnv).
+ *   A config.toml model key is billingCaveat's to report; the server adds RATE_LIMIT_CAVEAT_NOTE beside one.
+ */
+export function rateLimitedMessage(mode: AuthMode, reason: string): string {
+  const shown = trimEndDotsAndSpace(reason);
+  const words = shown ? ` — "${shown}"` : '';
+  const capacity = /at capacity/i.test(reason);
+  const head = capacity
+    ? `요청을 받은 모델 API가 용량을 넘어 이 요청을 거절했습니다(rate limit${words}).`
+    : `요청을 받은 API가 요청 한도·용량 초과(rate limit)로 이 요청을 거절했습니다${words}.`;
+  const wait = capacity
+    ? ' 곧바로 다시 보내면 같은 답일 가능성이 크니, 몇 분 기다린 뒤에 다시 시도하세요.'
+    : shown && reason !== GROK_429_WORDS
+      ? ' 곧바로 다시 보내면 같은 답일 가능성이 크니, 기다린 뒤에 다시 시도하세요 — 따옴표 안의 말이 기다릴 시간을 말하면 그만큼 기다리세요.'
+      : ' 곧바로 다시 보내면 같은 답일 가능성이 크니, 기다린 뒤에 다시 시도하세요.';
+  if (mode === 'subscription') {
+    return `${head}${wait} env의 종량제 키(XAI_API_KEY·GROK_CODE_XAI_API_KEY)로 넘어가지 않았습니다 — 구독 모드는 그 둘을 grok에 넘기지 않습니다.`;
+  }
+  return `${head}${wait} 계속되면 이 요청이 쓴 자격증명(구독 세션이나 API 키)의 요청 한도를 확인하세요.`;
+}
+
+/**
+ * Added to the 429 guidance by the server beside billingCaveat, as PAYMENT_CAVEAT_NOTE is to the 402's. Neutral between
+ * an over-capacity refusal and an account limit — capacity is not an account's limit (pre-merge review, NIT).
+ */
+export const RATE_LIMIT_CAVEAT_NOTE = '다만 이 응답의 billingCaveat대로 grok 설정이 어떤 모델에 자체 키를 주거나 그 설정을 확인하지 못했다면, '
+  + '이 실행이 그 모델로 돌았을 때는 이 거절이 구독 세션이 아니라 그 키로 보낸 요청에 대한 것이었을 수 있습니다.';
+
+export type ModelRefusal = { paymentRequired: true; message: string } | { rateLimited: true; message: string };
+
+/**
+ * The fields for a failed run the model API refused, read from the text given: the 402's, else the 429's, else
+ * undefined. The 402 first: its status line is explicit, while the 429 is mostly read from xAI's code and words.
+ */
+export function modelRefusal(mode: AuthMode, ...chunks: string[]): ModelRefusal | undefined {
+  const payment = paymentRequiredReason(...chunks);
+  if (payment !== undefined) return { paymentRequired: true, message: paymentRequiredMessage(mode, payment) };
+  const limit = rateLimitedReason(...chunks);
+  if (limit !== undefined) return { rateLimited: true, message: rateLimitedMessage(mode, limit) };
+  return undefined;
+}
+
 /**
  * Added by the server (runAndRecord) to an auth_error marked credentialRefused when the same response carries
  * billingCaveat, as the 402 note is. A85 (docs/10 B7 — MEASURED 2026-11-29 in the owner's real session: grok 1.0.92, a
@@ -1544,13 +1635,13 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
         ...(saysCredentialRefused(r.stderr, r.stdout) ? { credentialRefused: true as const } : {}),
       });
     }
-    // docs/09 §4 J: xAI refused the turn for payment (paymentRequiredReason). After auth, because a rejected credential is
-    // the auth branch's. Ahead of the profile and sandbox readings, because a run that reached the model API was stopped
-    // by neither. stderr only, as with A33 below.
-    const payment = paymentRequiredReason(r.stderr);
-    if (payment !== undefined) {
+    // docs/09 §4 J: xAI refused the turn for payment (402) or as rate limited (429) — modelRefusal. After auth, because a
+    // rejected credential is the auth branch's. Ahead of the profile and sandbox readings, because a run that reached the
+    // model API was stopped by neither. stderr only, as with A33 below.
+    const refusal = modelRefusal(mode, r.stderr);
+    if (refusal) {
       return handle({
-        status: 'grok_error', mode, billing, paymentRequired: true, message: paymentRequiredMessage(mode, payment),
+        status: 'grok_error', mode, billing, ...refusal,
         rawStderrTail: tail, filesChanged, worktreePath,
       });
     }
@@ -1604,11 +1695,11 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
 
   // Other CLI error envelopes (not auth) — never treat as a successful plan/delegate.
   if (parsed.isError) {
-    // docs/09 §4 J: the measured 402 lands here, its line in the envelope's text and on stderr (paymentRequiredReason).
-    const payment = paymentRequiredReason(parsed.text ?? '', r.stderr);
-    if (payment !== undefined) {
+    // docs/09 §4 J: the measured 402 and 429 land here, in the envelope's text and on stderr (modelRefusal).
+    const refusal = modelRefusal(mode, parsed.text ?? '', r.stderr);
+    if (refusal) {
       return finish({
-        status: 'grok_error', mode, billing, paymentRequired: true, message: paymentRequiredMessage(mode, payment),
+        status: 'grok_error', mode, billing, ...refusal,
         rawStderrTail: (r.stderr || '').slice(-500) || undefined,
         filesChanged, worktreePath,
       });
@@ -1628,12 +1719,12 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
   if (input.plan) {
     const planText = (parsed.text ?? '').trim();
     if (!planText) {
-      // docs/09 §4 J: an empty plan whose stderr carries grok's 402 line failed on that, not on the plan — stderr only, as
-      // the unfinished-run check below (the Grok falsification found this branch returned first).
-      const payment = paymentRequiredReason(r.stderr);
-      if (payment !== undefined) {
+      // docs/09 §4 J: an empty plan whose stderr carries a 402 or 429 refusal failed on that, not on the plan — stderr only,
+      // as the unfinished-run check below (the Grok falsification found this branch returned first).
+      const refusal = modelRefusal(mode, r.stderr);
+      if (refusal) {
         return finish({
-          status: 'grok_error', mode, billing, paymentRequired: true, message: paymentRequiredMessage(mode, payment),
+          status: 'grok_error', mode, billing, ...refusal,
           rawStderrTail: r.stderr.slice(-500) || undefined,
           filesChanged, worktreePath,
         });
@@ -1677,12 +1768,12 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
         ...(saysCredentialRefused(r.stderr) ? { credentialRefused: true as const } : {}),
       });
     }
-    // docs/09 §4 J: a 402 grok reported on stderr (paymentRequiredReason) — stderr only, as the auth check above, never the
-    // envelope's text. This shape was not measured (the measured 402 is an error envelope); grok's own line is the evidence.
-    const payment = paymentRequiredReason(r.stderr);
-    if (payment !== undefined) {
+    // docs/09 §4 J: a 402 or 429 grok reported on stderr (modelRefusal) — stderr only, as the auth check above, never the
+    // envelope's text. This shape was not measured (the measured 402 and 429 are error envelopes); grok's text is the evidence.
+    const refusal = modelRefusal(mode, r.stderr);
+    if (refusal) {
       return finish({
-        status: 'grok_error', mode, billing, paymentRequired: true, message: paymentRequiredMessage(mode, payment),
+        status: 'grok_error', mode, billing, ...refusal,
         rawStderrTail: r.stderr.slice(-500) || undefined,
         filesChanged, worktreePath,
       });

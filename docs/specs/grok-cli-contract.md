@@ -8,7 +8,8 @@
   갱신, 스냅샷은 2026-10-12에 갱신) → 2026-10-28 against **1.0.70 (f50904eaee6c) [stable]** (이 머신은 2026-10-25에 갱신,
   스냅샷은 2026-10-28에 갱신 — 머리 "1.0.70 표면") → 2026-11-28 against **1.0.92 (b06756fd6256) [stable]** (이 머신 갱신과
   스냅샷 갱신이 같은 날 — §16 끝 "1.0.92 재측정") → 2026-12-07 against **1.0.104 (c886b8920efa) [stable]** (이 머신 갱신과
-  스냅샷 갱신이 같은 날 — §16 끝 "1.0.104 재측정", §21).
+  스냅샷 갱신이 같은 날 — §16 끝 "1.0.104 재측정", §21) → 2026-12-21 against **1.0.116 (d45bc0d81417) [stable]** (이 머신 갱신과
+  스냅샷 갱신이 같은 날 — §16 끝 "1.0.116 재측정").
   아래 본문의 "1.0.3에서 제거됨" 류 서술은 **유래**를 적은 것이라 그대로 유효하다 — 바꾸지 말 것.
 
 > **유효 버전은 절마다 다르다.** 헤더의 버전 하나로 문서 전체를 대표시키면, 일부만 재실측했을 때
@@ -31,13 +32,14 @@
 | §12 resume × cwd | 2026-09-30 · 2026-11-03 | 1.0.44 (win32 실세션) · 1.0.70 (win32, 합성 세션 — 원격 복원, 세션 폴더가 생기는 결말) |
 | §13 sandbox on **Linux** | 2026-09-30 · 2026-11-03 | 1.0.44 (**Linux에서 잰 절**, 합성 세션 — 인증된 쓰기 표는 1.0.41) · 1.0.70 (Linux, 합성 세션 — 출처·사유별 거부) |
 | §14 워커가 **이 플러그인을** 로드 | 2026-09-30 · 2026-10-12 · 2026-10-17 · 2026-10-27 | 1.0.13·1.0.30 (win32, 세션 기록) · 1.0.30 (win32 실측) · 1.0.41 (Linux 실측) · 1.0.44 (`workerMarker` win32·Linux) · 1.0.50 (`workerMarker` win32 — 머리 "1.0.50 표면") · 1.0.62 (`workerMarker` win32: `reached` true, 그 실행은 STOP — 원인은 §7 E) · 1.0.62·1.0.70 (`workerMarker` win32, API 루프백: `reached` true) |
-| §15 `grok worktree create` | 2026-09-30 · 2026-10-09 · 2026-10-12 · 2026-11-04 · 2026-11-05 | 1.0.44 (win32; Grove 게이트는 Linux 가짜 데몬 1회) · `-w`와 맨 단어 항목은 2026-10-09에 배포 번들로 다시 쟀다 · `worktree rm`이 grok worktree가 아닌 폴더를 지우는지는 2026-10-12에 1.0.44·1.0.50으로 쟀다(A65) · Linux 공식 설치에 grove가 없어 게이트가 copy로 물러나는 것은 2026-11-04에 1.0.70으로 쟀다(B8) · probe가 읽는 쪽과 그보다 깊은 쪽의 수, 쪽에 찍히는 환경변수 값은 2026-11-05에 1.0.44·1.0.50·1.0.70으로 쟀다 |
-| §16 인자 해석 — 맨 단어·프롬프트 플래그·숨은 플래그 | 2026-10-09 · 2026-10-12 · 2026-10-28 · 2026-11-04 · 2026-11-28 · 2026-11-29 | 1.0.44 (win32, 버릴 홈·합성 세션·401 루프백; 숨은 플래그는 clap 탐침 둘) · 숨은 플래그의 분류만 2026-10-12에 1.0.50으로 다시 갈랐다(1.0.44와 같다) · 2026-10-28에 1.0.70으로 다시 갈랐다(win32 — 표에 없던 플래그 열 개, 머리 "1.0.70 표면") · 프롬프트 없는 대화형 실행과 `--memory-flush`는 2026-11-04에 1.0.70으로 (win32, 404 루프백) · 2026-11-28에 1.0.92로 다시 쟀다 — 문법이 바뀐 곳은 절 끝 "1.0.92 재측정"이 이긴다(win32, 404 루프백) · 값 플래그 뒤의 `--`는 2026-11-29에 1.0.92로(win32, 404 루프백) · 1.0.104의 도움말 변화와 시스템 프롬프트 플래그 셋의 값 여부는 2026-12-07에(win32, 1.0.92와 글자 비교·clap 탐침 — 절 끝 "1.0.104 재측정") |
+| §15 `grok worktree create` | 2026-09-30 · 2026-10-09 · 2026-10-12 · 2026-11-04 · 2026-11-05 · 2026-12-21 | 1.0.44 (win32; Grove 게이트는 Linux 가짜 데몬 1회) · `-w`와 맨 단어 항목은 2026-10-09에 배포 번들로 다시 쟀다 · `worktree rm`이 grok worktree가 아닌 폴더를 지우는지는 2026-10-12에 1.0.44·1.0.50으로 쟀다(A65) · Linux 공식 설치에 grove가 없어 게이트가 copy로 물러나는 것은 2026-11-04에 1.0.70으로 쟀다(B8) · probe가 읽는 쪽과 그보다 깊은 쪽의 수, 쪽에 찍히는 환경변수 값은 2026-11-05에 1.0.44·1.0.50·1.0.70으로 쟀다 · `worktree rm`이 grok worktree가 아닌 폴더를 `-f`로도 거부하는 것은 2026-12-21에 1.0.104·1.0.116으로 쟀다(win32, 버릴 홈 — §16 끝 "1.0.116 재측정") |
+| §16 인자 해석 — 맨 단어·프롬프트 플래그·숨은 플래그 | 2026-10-09 · 2026-10-12 · 2026-10-28 · 2026-11-04 · 2026-11-28 · 2026-11-29 | 1.0.44 (win32, 버릴 홈·합성 세션·401 루프백; 숨은 플래그는 clap 탐침 둘) · 숨은 플래그의 분류만 2026-10-12에 1.0.50으로 다시 갈랐다(1.0.44와 같다) · 2026-10-28에 1.0.70으로 다시 갈랐다(win32 — 표에 없던 플래그 열 개, 머리 "1.0.70 표면") · 프롬프트 없는 대화형 실행과 `--memory-flush`는 2026-11-04에 1.0.70으로 (win32, 404 루프백) · 2026-11-28에 1.0.92로 다시 쟀다 — 문법이 바뀐 곳은 절 끝 "1.0.92 재측정"이 이긴다(win32, 404 루프백) · 값 플래그 뒤의 `--`는 2026-11-29에 1.0.92로(win32, 404 루프백) · 1.0.104의 도움말 변화와 시스템 프롬프트 플래그 셋의 값 여부는 2026-12-07에(win32, 1.0.92와 글자 비교·clap 탐침 — 절 끝 "1.0.104 재측정") · 1.0.116의 `--fork`와 바뀐 도움말 둘은 2026-12-21에(win32, 1.0.104와 글자 비교·clap 탐침·404 루프백·가짜 모델 — 절 끝 "1.0.116 재측정") |
 | §17 HTTP 402 — 결제·사용량으로 거절된 턴 | 2026-11-04 · 2026-11-29 | 1.0.70 (실제 구독 위임 넷의 응답 — `docs/09` §4 J) · 1.0.92 (win32, 버릴 홈·합성 세션, 주 턴에만 402로 답하는 루프백 — 오류 봉투·stderr·본문 모양 넷과 404 대조) |
 | §18 읽기 명령 — `usage`·`du`·`worktree gc --dry-run`·`sessions` | 2026-11-29 | 1.0.92 (win32, 버릴 홈·합성 세션·실제 세션 둘을 시드로, 모든 요청을 기록하는 404 루프백; 실제 홈에서는 `du --json`과 `sessions list` 하나) |
 | §19 위임 옵션 — `--disable-web-search`·`--json-schema`·`--fork-session` | 2026-11-29 | 1.0.13·1.0.30·1.0.92 (win32, 쿼터 0 — 가짜 모델·합성 세션·404 루프백) · 1.0.92 실세션 3턴(배포 번들) |
 | §20 스트리밍 출력 형식 — `streaming-json`·`streaming-messages-json` | 2026-11-29 | 1.0.92 (win32, 쿼터 0 — §19와 같은 방법; 래퍼는 쓰지 않는다) |
 | §21 `grok mcp login` | 2026-12-07 | 1.0.104 (win32, 버릴 홈·가짜 MCP + OAuth 루프백, 쿼터 0 — 배포 번들 v0.2.60과 고친 번들) |
+| §22 HTTP 429 — 요청 한도·용량 초과로 거절된 턴 | 2026-12-21 | 1.0.116 (실제 구독 위임 둘의 응답과 grok 로그 · win32, 버릴 홈·합성 세션, 주 턴에만 429로 답하는 루프백 — 본문 넷, 배포 번들 v0.2.62와 고친 번들) |
 
 > **1.0.41 표면 (2026-09-24, Docker, 쿼터 0):** `probe:contract`를 컨테이너에서 돌린 결과 플래그·
 > 서브커맨드는 1.0.30 스냅샷과 **동일**하고 `--no-auto-update`도 수용된다 — `NON_HEADLESS`/
@@ -1478,6 +1480,12 @@ docker run --rm --network host --privileged \
   안내 쪽 결함(A65)은 v0.2.43에서 고쳤다 — `commands/cli.md`와 `grok_cli` 도구 설명이 `-f`/`--force`와, grok의 출력이 권하더라도
   지우는 범위를 넓히는 플래그를 사용자 확인 없이 붙이지 않는다고 말하고, `commands/cli.md`는 `worktree rm`을 worktree인지 알아보는 데
   쓰지 말라고 한다(1.0.44는 첫 호출에 지웠다 — `docs/releases/v0.2.43.md`).
+  **1.0.104·1.0.116은 `-f`로도 지우지 않는다(2026-12-21, win32, 버릴 홈).** 같은 모양의 폴더(파일 둘)에 `-f` 없이, `-f`로,
+  `--dry-run -f`로 모두 exit 1과 "*hub error: not a grok worktree: …; grok removes only worktrees it made*"를 냈고 폴더는 그대로였다.
+  1.0.104 바이너리는 버릴 폴더에 받아 같은 하네스로 돌렸다. 바뀐 것은 1.0.104 이전이고 언제인지는 재지 않았다. 1.0.116의 `-f` 도움말은
+  "*A worktree with a mount in it, such as a file a sandbox profile hides, is left as it is.*"를 더했다. 마운트가 든 worktree는
+  재지 않았다(샌드박스 마운트가 필요하고, win32는 샌드박스를 커널로 강제하지 않는다). 안내(`commands/cli.md`)는 그대로 둔다 — `-f`를
+  사용자 확인 없이 붙이지 말라는 것은 옛 버전에서도, 지우는 범위를 정하는 플래그로서도 맞다.
 
 ## 16. 인자 해석 — 맨 단어·프롬프트 플래그·숨은 플래그 (2026-10-09, 1.0.44)
 
@@ -1630,6 +1638,36 @@ docker run --rm --network host --privileged \
   `--output-format json`이다. `sandbox` 입력은 이름 형식 검사만 거쳐 그대로 넘어가며, 두 값의 의미는 재지 않았다.
 - `wrap`은 tmux 붙여 넣기 문구만, `--add-dir`은 설명 문구만 바뀌었다. `wrap`은 거부 대상이다.
 - **새 중첩 서브커맨드 `mcp list-tools`·`mcp login`** — §21.
+
+### 1.0.116 재측정 (2026-12-21)
+
+> win32, grok 1.0.116(d45bc0d81417). `probe:contract`가 짚은 것은 새 플래그 `--fork`와 바뀐 쪽 둘(최상위·`worktree rm`)이다 —
+> 서브커맨드·모델 목록은 그대로다. 1.0.104 바이너리를 `https://x.ai/cli/grok-1.0.104-windows-x86_64.exe`에서 버릴 폴더에 받아(버전 줄
+> `grok 1.0.104 (c886b8920efa)`, 최상위·`worktree rm` 쪽의 해시가 1.0.104 스냅샷과 같다) 버릴 홈에서만 돌리고 글자로 비교했다.
+> 모든 실행은 쿼터 0이다: 버릴 홈(부모의 `GROK_*`·`XAI_*` 제거), 합성 세션, grok의 API 주소 둘을 모든 요청을 적고 404로 답하는
+> 루프백에, 프롬프트 실행에는 그 루프백 위의 가짜 chat-completions 모델(`[model.mock]`, 자체 가짜 키)을 두었다.
+
+- **최상위 쪽은 한 줄만 늘었다** — `--fork [<SESSION_ID_OR_TITLE>]` "*Fork a session by ID or title into a new session, or the most
+  recent if omitted*". `worktree rm` 쪽은 `-f` 설명에 마운트 문장 하나가 붙었다(§15).
+- **`--fork`는 값이 선택이다** — `--resume`과 같다. clap 탐침: `--fork --version`과 `--fork=x --version`이 둘 다 버전을 찍고 exit 0
+  (대조: 스위치 `--fork-session=x`는 "*unexpected value*", 값 플래그 `--model --version`은 "*a value is required*", 둘 다 exit 2;
+  `--resume`·`--resume=x`는 둘 다 exit 0). 1.0.104는 `--fork`에 "*unexpected argument '--fork' found*"(exit 2)다.
+- **다음 낱말을 서브커맨드 이름이어도 값으로 먹고, 맨 `-`도 먹는다** — `--fork sessions --help`는 최상위 쪽을, `--fork - sessions
+  --help`는 `sessions` 쪽을 찍었다(`--resume sessions --help`도 최상위 쪽). `--fork --help`는 최상위 쪽.
+- **서브커맨드와 함께면 서브커맨드만 돈다** — `--fork nosuch sessions list`는 "*No sessions found.*"(exit 0, GET 하나, 세션 없음)로
+  `--resume nosuch sessions list`와 같았다. 머지 전 Grok 반증이 짚은 두 모양도 같았다 — `--fork --debug sessions list`(`-`로
+  시작하는 낱말은 값이 아니다)와 `--fork nosuch -w wt sessions list`가 각각 세션 검색 GET 하나로 `sessions list`만 돌았고, `--resume`을
+  같은 자리에 둔 대조도 그랬다(git 저장소가 아닌 작업 폴더).
+- **프롬프트 실행은 원래 대화를 이은 새 세션이다** — 실제로 만든 세션 하나를 시드로 `-p hi --fork <id> there`와 `--fork <id> -p hi
+  there`가 둘 다 exit 0으로 새 세션 id와 새 세션 폴더를 냈고, 주 턴의 요청은 원래 대화의 사용자 질의 뒤에 "*hi there*"를 실었다 —
+  값은 프롬프트의 낱말이 아니다. 없는 세션이면 `-p hi --fork nosuch`가 "*Session does not exist: no session id or title matched
+  "nosuch"*"(exit 1, GET 여섯, POST 없음), 값이 없으면 `--fork -p hi`가 "*--resume and --fork require a valid session ID or session
+  title in a headless run*"(exit 1, 요청 없음)으로 끝난다. 래퍼 위임의 `fork_session`은 `--resume`에 붙는 스위치 `--fork-session`이라
+  이 플래그와 무관하다(§19).
+- **래퍼(A88, v0.2.62):** `--fork`를 `OPTIONAL_VALUE_FLAGS`에 넣었다. 그 전(v0.2.61)에는 어느 표에도 없어 배포 번들의 `grok_cli`가
+  `["--fork","nosuch","sessions","list"]`·`["--fork","-","sessions","list"]`를 모르는 플래그 뒤의 실행으로 거부했고(A83),
+  `["-p","hi","--fork","nosuch","there"]`의 위임 이력 행은 "*hi*"만 적었다(세션이 있으면 grok이 보내는 것은 위처럼 "*hi there*"다). 거부 목록은 `VALUE_FLAGS`만
+  읽으므로 `--fork`가 있으면 지금처럼 모든 위치 인자를 훑는다.
 
 ## 17. HTTP 402 — xAI가 결제·사용량으로 거절한 턴 (2026-11-04 · 2026-11-29)
 
@@ -1797,3 +1835,31 @@ session.*" 안내와 이 실행의 턴이 **다음** `prompt_index`(1)로 온다
   같은 페이로드를 고친 번들로 다시 보내니 0.7초(하네스 시작부터)에 `blocked`였고, 가짜 서버가 받은 요청과 표식을 가진 프로세스가 둘 다 0이었다.
 - 재지 않은 것: 버릴 홈이 아닌 실제 브라우저 프로필에서의 동작, 사람이 로그인을 끝까지 마친 경우, 인증이 필요한 MCP 서버를 둔 채의 헤드리스
   위임(`-p`)이 브라우저를 여는지.
+
+## 22. HTTP 429 — xAI가 요청 한도·용량 초과로 거절한 턴 (2026-12-21, 1.0.116)
+
+**실제 사례.** 2026-12-21에 이 머신의 실제 구독 위임 둘(Grok 상담 — 세션의 MCP, grok 1.0.116, win32)이 이렇게 끝났다.
+- grok 자신의 로그(`<GROK_HOME>/logs/unified.jsonl`)는 그 거절을 `turn.terminal_failure`로 적었다: `"error_type":"rate_limited"`,
+  `"status_code":429`, 메시지 `API error (status 429 Too Many Requests): resource-exhausted: The model is currently at capacity due to high
+  demand. Please try again in a few minutes, or use a higher service tier for priority processing: https://docs.x.ai/developers/advanced-api-usage/priority-processing`.
+  그 앞의 `shell.turn.inference_retry`(`"kind":"rate_limited"`, `"max_retries":15`)는 첫 위임에 하나, 둘째 위임에 셋이었다.
+- grok이 **찍은** 것(오류 봉투와 stderr)은 xAI의 코드와 말을 남기되 상태 코드는 없었고, 말의 가운데를 `f...e`로 잘랐다:
+  `resource-exhausted: The model is currently at capacity due to high demand. Please try again in a f...e tier for priority processing: https://…`.
+  래퍼(v0.2.62까지)는 그것을 `grok_error`의 `message`로 그대로 냈다.
+
+**쿼터 0 재현(같은 날).** win32, grok 1.0.116, 버릴 홈의 합성 세션. grok의 API 주소 둘(`GROK_CLI_CHAT_PROXY_BASE_URL`·
+`GROK_XAI_API_BASE_URL`)을 루프백으로 돌렸고, 루프백은 주 턴(`POST /v1/responses`)만 429로, 나머지는 404로 답했다(§17과 같은 방법).
+- 위임의 argv(`--always-approve --cwd … --single … --output-format json`): exit 1. stdout은 오류 봉투 `{"type":"error","message":<말>,"cwd":…}`
+  하나이고, stderr는 `Error: <말>`이다. `-p`(출력 형식 없음)는 stdout이 비고 stderr만 같다. 주 턴은 네 번 나갔다(약 2초 안에).
+- **본문이 말이 되는 법.** 402(§17)의 `Internal error: {… "http_status": 402}` 블록과 달리, 429의 말에는 상태 코드가 없다.
+  - `{"code":"resource-exhausted","error":"The model is currently at capacity …"}` → `resource-exhausted: <말>`. 실제 사례와 글자까지 같다 —
+    `f...e` 잘림도 grok이 한 것이다. `retry-after: 1` 헤더를 붙여도 출력은 같았다.
+  - JSON이 아닌 본문 → grok 자신의 말 `Request failed (HTTP 429).`
+  - `{"error":"Too many requests"}` → `Too many requests`. 429라는 표시가 없다.
+- **대조.** 모두 404로 답하면 같은 모양에 `Internal error: {… "API error (status 404 Not Found): not found", "http_status": 404}`가 든다.
+- **래퍼가 읽는 곳(v0.2.63).** 실패한 실행의 오류 봉투 문장과 stderr에서 줄 머리(grok의 `Error: ` 뒤도 — stderr가 그렇게 싣는다)의 `resource-exhausted:`(대소문자 무관)와
+  `Request failed (HTTP 429)`, 그리고 grok의 상태 줄 `API error (status 429 …)`·`"http_status": 429`를 읽어 `rateLimited`로 알린다
+  (`delegate.ts`의 `rateLimitedReason`). 뒤의 둘은 1.0.116이 429에 찍지 않았다 — 402·404를 찍는 모양이라 함께 읽는다. 말만 있는 본문은 알아보지
+  못한다. grok의 로그는 상태를 적지만 래퍼는 분류에 그 로그를 쓰지 않는다(그 로그는 계약이 아니다 — `sign-in-watch.ts`가 기대는 한 줄 밖은).
+- 재지 않은 것: xAI가 실제로 `{"error":…}`만 보내는 429(요청 수 한도 등), 다른 버전의 출력 모양, grok이 다시 보내는 횟수와 간격이 본문·헤더에 따라
+  달라지는지.

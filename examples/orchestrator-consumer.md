@@ -96,9 +96,11 @@ async function runTask(task: {
   if (result.rateLimited === true) requeueLater(task, { minutes: 5 });
   // v0.2.64: a timeout stopped grok mid-work. `partial` (tool calls, last message, the end of grok's reasoning summary —
   // an unfinished snapshot, not a verdict) and `filesWritten` say what it had done when the record could be read. Review
-  // filesWritten, then resume the session to have grok write up what it found, or split the task — one claim or task
-  // per call, independent ones in parallel. Do not requeue it with a larger timeout_ms. filesWritten can ride on every
-  // ending but auth_error, outside git too; absent means the record could not be read, not "no files".
+  // filesWritten. Then, as `message` lists: a single task stopped below the tool's default budget (delegate 600000,
+  // verify 900000, plan 1200000) can resume its session with at least that default. A many-part task is split, one
+  // claim or task per call, independent ones in parallel. Or the session is resumed to have grok write up what it
+  // found. Past the default, do not requeue with a still larger timeout_ms. filesWritten can ride on every ending but
+  // auth_error, outside git too; absent means the record could not be read, not "no files".
   if (result.status === "timeout") await reviewFiles(result.filesWritten ?? result.filesChanged);
   // v0.2.37 (A49): grok can commit although the wrapper never does. Its files are then GONE from
   // filesChanged — an empty list is not "nothing changed". `message` names the folder whose HEAD

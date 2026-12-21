@@ -1526,13 +1526,32 @@ export const PARTIAL_REASONING_MAX_CHARS = 4_000;
 export const REASONING_LABEL = '[Grok의 추론 요약 — 검증된 판정이 아님] ';
 
 /**
- * The timeout sentence (design 2026-12-21 §6.2). MEASURED: every one of 101 recorded timeouts ended at the caller's
- * timeout_ms with grok still working, and raising the budget did not rescue many-part requests (600 s and 900 s timed out
- * again) — so it no longer says "raise timeout_ms"; it says what happened, where grok's work is, and the next moves in
- * order: have the session write up what it has, split independent parts into parallel calls, pass paths not bodies.
+ * The budget a delegation gets when the caller passes no `timeout_ms` (docs/specs/2026-12-22-delegation-time-budget.md).
+ * The owner asked to raise the limit (2026-12-21); Claude and Grok agreed these in two rounds. MEASURED on 650 recorded
+ * delegations (2026-11-25..12-21): completed runs took p95 426 s (delegate), 697 s (verify) and 846 s (plan) — the old
+ * shared 180 s default was under the median of verify (219 s) and plan (301 s). The plan curve is cut by the 900 s budgets
+ * callers gave (83 plans finished past 600 s, dense up to 916 s; 46 were still working at 902 s), so plan gets one more
+ * 300 s step. Callers passed timeout_ms on 647 of 650 calls: the tool description and the timeout sentence, which name
+ * these values, are what move the next budget. grok_cli keeps its own 60 s.
+ */
+export const DEFAULT_TIMEOUT_MS = { delegate: 600_000, verify: 900_000, plan: 1_200_000 } as const;
+
+/** The default budget of the tool this input came from — a plan, a verify (`check`), or a delegate. */
+export function defaultTimeoutMs(input: Pick<DelegateInput, 'plan' | 'check'>): number {
+  return input.plan ? DEFAULT_TIMEOUT_MS.plan : input.check ? DEFAULT_TIMEOUT_MS.verify : DEFAULT_TIMEOUT_MS.delegate;
+}
+
+/**
+ * The timeout sentence (design 2026-12-21 §6.2; next moves per docs/specs/2026-12-22-delegation-time-budget.md).
+ * MEASURED: every one of 101 recorded timeouts ended at the caller's timeout_ms with grok still working. It says what
+ * happened and where grok's work is, then the next moves, branching on the budget that ended the run against that
+ * tool's default (`defaultMs`): below it, a one-task run is first told to resume with at least the default — a resume
+ * keeps the work and context already spent; at or above it no raise is offered, so a stopped run does not climb a
+ * ladder (a long task is told to start high by the tool description). Either way a many-part request is told to split
+ * (four claims: 428 s in one verify, at most 170 s one per call in parallel), and the session can be asked to write up.
  * The session handle is offered only where one exists (v0.2.37 pre-merge review; A53).
  */
-export function timeoutMessage(timeoutMs: number, next: TimeoutNext, recordRead: boolean): string {
+export function timeoutMessage(timeoutMs: number, next: TimeoutNext, recordRead: boolean, defaultMs: number): string {
   const happened = `Grok Build 작업이 ${Math.round(timeoutMs / 1000)}초 예산(timeout_ms) 안에 끝나지 않아 래퍼가 멈췄습니다 — `
     + '그때 grok은 아직 일하는 중이었습니다.';
   const kept = recordRead
@@ -1542,13 +1561,21 @@ export function timeoutMessage(timeoutMs: number, next: TimeoutNext, recordRead:
   const resume = next === 'session' ? 'sessionId로 이어서(`/grok:resume`)'
     : next === 'resume' ? 'resume한 세션을 다시 resume해'
       : next === 'continue' ? 'continue로 이어서' : undefined;
-  const split = '서로 독립인 부분은 나눠 병렬 호출로 보내고';
-  const paths = '파일 본문을 붙이지 말고 경로를 주세요';
-  const steps = resume
-    ? ` 다음 수: ① ${resume} "조사를 멈추고 지금까지 알아낸 것을 정리하라"고 요청하세요. ② ${split}, ③ ${paths}.`
-    : ` 이어갈 세션이 없습니다(grok이 세션을 만들기 전에 멈췄거나 세션을 찾지 못했습니다). 다시 보낼 때는 ${split}, ${paths}.`;
-  return `${happened}${kept}${steps} 여러 갈래 요청은 예산을 늘리기보다 나누는 편이 실측에서 빨랐습니다`
-    + '(주장 넷을 한 호출로 428초, 하나씩 병렬로 170초).';
+  const atLeast = `timeout_ms를 ${defaultMs}(${Math.round(defaultMs / 1000)}초) 이상으로`;
+  const below = timeoutMs < defaultMs;
+  const split = '서로 독립인 부분이 여럿이었다면 나눠 병렬 호출로 보내세요(주장 넷을 한 호출로 428초, 하나씩 병렬로 최대 170초)';
+  const paths = '다음 요청에는 파일 본문을 붙이지 말고 경로를 주세요';
+  if (!resume) {
+    return `${happened}${kept} 이어갈 세션이 없습니다(grok이 세션을 만들기 전에 멈췄거나 세션을 찾지 못했습니다). 다시 보낼 때는 `
+      + `서로 독립인 부분은 나눠 병렬 호출로 보내고, 파일 본문을 붙이지 말고 경로를 주세요`
+      + `${below ? `. 한 작업이면 ${atLeast} 주세요` : ''}.`;
+  }
+  const writeUp = `또는 ${resume} "조사를 멈추고 지금까지 알아낸 것을 정리하라"고 요청하세요`;
+  const moves = below
+    ? [`한 작업이었다면 ${resume} ${atLeast} 주세요 — 이어가면 grok이 한 일과 맥락이 남습니다`, split, writeUp, paths]
+    : [split, writeUp, paths];
+  const marks = ['①', '②', '③', '④'];
+  return `${happened}${kept} 다음 수: ${moves.map((m, i) => `${marks[i]} ${m}.`).join(' ')}`;
 }
 
 /** The last `max` characters, after "…" when cut — never starting on the second half of a surrogate pair. */
@@ -1673,7 +1700,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
         : input.resumeSessionId !== undefined ? 'resume' : input.continueSession ? 'continue' : 'none';
     return handle({
       status: 'timeout', mode, billing,
-      message: timeoutMessage(timeoutMs, next, ctx.record !== undefined),
+      message: timeoutMessage(timeoutMs, next, ctx.record !== undefined, defaultTimeoutMs(input)),
       filesChanged, worktreePath,
       ...(ctx.record ? { partial: partialOf(ctx.record) } : {}),
     });
@@ -3018,7 +3045,7 @@ export async function runDelegate(
     return { status: 'grok_error', mode, billing, message: 'cwd 디렉토리가 존재하지 않거나 디렉토리가 아닙니다.' };
   }
 
-  const timeoutMs = input.timeoutMs ?? 180_000;
+  const timeoutMs = input.timeoutMs ?? defaultTimeoutMs(input);
   const createWorktree = deps.createWorktree ?? ((c: string) => createGrokWorktree(c));
 
   // Validate opt-in CLI strengths before any worktree/spawn side effects.

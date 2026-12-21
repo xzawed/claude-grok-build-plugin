@@ -339,11 +339,37 @@ describe('runDelegate', () => {
   });
 
   // Failure-mode message text (roadmap Phase 2 done-definition)
-  // Design 2026-12-21 §6.2: it names the budget that ended the run and the next moves — no longer "raise timeout_ms".
+  // Design 2026-12-21 §6.2: it names the budget that ended the run and the next moves. 2026-12-22 (time budget spec):
+  // a delegate's default budget is 600 s.
   it('timeout message includes the seconds, the budget that ended it, and how to go on', async () => {
     const r = await runDelegate('subscription', input, deps({ timedOut: true, code: null }));
-    expect(r.message).toMatch(/180초 예산\(timeout_ms\) 안에 끝나지 않/);
+    expect(r.message).toMatch(/600초 예산\(timeout_ms\) 안에 끝나지 않/);
     expect(r.message).toMatch(/병렬/);
+  });
+
+  // docs/specs/2026-12-22-delegation-time-budget.md — the owner asked to raise the limit (2026-12-21); Claude and Grok agreed
+  // the values in two rounds: at or above each tool's completed-run p95 (delegate 426 s, verify 697 s, plan 846 s and
+  // censored by 900 s budgets). Literals, so a change has to change this test.
+  describe('the default budget per tool, when the caller passes no timeout_ms', () => {
+    const budgetOf = async (extra: Partial<DelegateInput>): Promise<number> => {
+      let seen = -1;
+      await runDelegate('subscription', { ...input, ...extra }, {
+        ...deps({}),
+        spawn: async (_args, _cwd, _env, timeoutMs) => {
+          seen = timeoutMs;
+          return { code: 0, stdout: okJson(), stderr: '', timedOut: false };
+        },
+      });
+      return seen;
+    };
+    it('delegate 600000, verify 900000, plan 1200000', async () => {
+      expect(await budgetOf({})).toBe(600_000);
+      expect(await budgetOf({ check: true })).toBe(900_000);
+      expect(await budgetOf({ plan: true })).toBe(1_200_000);
+    });
+    it("the caller's timeout_ms wins on every tool", async () => {
+      for (const extra of [{}, { check: true }, { plan: true }]) expect(await budgetOf({ ...extra, timeoutMs: 45_000 })).toBe(45_000);
+    });
   });
   it('auth_error (subscription) message tells the user to run grok login', async () => {
     const r = await runDelegate('subscription', input, deps({ stdout: '', stderr: 'not authenticated' }));
@@ -5949,10 +5975,11 @@ describe('a timed-out run returns what grok had done, read from its session reco
     expect(r.filesChanged).toEqual([]);
   });
 
-  it('says what happened, that partial is there, and the next moves in order — not "raise timeout_ms"', async () => {
+  // 2026-12-22 time budget spec: at the default budget the message offers no further raise — split, write up, paths.
+  it('says what happened, that partial is there, and the next moves in order — at the default budget, no raise', async () => {
     const { r } = await run(RUN_LINES, CUT);
     const m = r.message ?? '';
-    expect(m).toMatch(/180초/);
+    expect(m).toMatch(/600초/);
     expect(m).toMatch(/아직 일하는 중/);
     expect(m).toMatch(/partial/);
     expect(m).toMatch(/미완료/);
@@ -5960,11 +5987,32 @@ describe('a timed-out run returns what grok had done, read from its session reco
     expect(one).toBeGreaterThan(0);
     expect(two).toBeGreaterThan(one);
     expect(three).toBeGreaterThan(two);
-    expect(m.slice(one, two)).toMatch(/sessionId/);
-    expect(m.slice(one, two)).toMatch(/정리/);
-    expect(m.slice(two, three)).toMatch(/병렬/);
+    expect(m.slice(one, two)).toMatch(/병렬/);
+    expect(m.slice(one, two)).toMatch(/428초/);
+    expect(m.slice(two, three)).toMatch(/sessionId/);
+    expect(m.slice(two, three)).toMatch(/정리/);
     expect(m.slice(three)).toMatch(/경로/);
-    expect(m).not.toMatch(/timeout_ms를 늘려/);
+    expect(m).not.toMatch(/④/);
+    expect(m).not.toMatch(/이상으로/);
+    expect(m).not.toMatch(/늘리기보다/);
+  });
+
+  it('below the default budget, the first move is to resume the one task with at least the default', async () => {
+    const { r } = await run(RUN_LINES, CUT, { timeoutMs: 30_000 });
+    const m = r.message ?? '';
+    expect(m).toMatch(/30초 예산/);
+    const [one, two, three, four] = ['①', '②', '③', '④'].map((s) => m.indexOf(s));
+    expect(one).toBeGreaterThan(0);
+    expect(two).toBeGreaterThan(one);
+    expect(three).toBeGreaterThan(two);
+    expect(four).toBeGreaterThan(three);
+    expect(m.slice(one, two)).toMatch(/한 작업/);
+    expect(m.slice(one, two)).toMatch(/sessionId/);
+    expect(m.slice(one, two)).toMatch(/timeout_ms를 600000\(600초\) 이상으로/);
+    expect(m.slice(two, three)).toMatch(/병렬/);
+    expect(m.slice(three, four)).toMatch(/정리/);
+    expect(m.slice(four)).toMatch(/경로/);
+    expect(m).not.toMatch(/늘리기보다/);
   });
 
   it('keeps the END of a long reasoning and the start of a long message, each under its cap', async () => {
@@ -6037,7 +6085,7 @@ describe('a timed-out run returns what grok had done, read from its session reco
     const fork = { resumeSessionId: ORIGINAL, forkSession: true };
     const made = await run(RUN_LINES, CUT, fork, { before: (h) => appendFileSync(updatesIn(h, ORIGINAL), `${message('x')}\n`) });
     expect(made.r.sessionId).toBe(made.minted);
-    expect(made.r.message).toMatch(/① sessionId로 이어서/);
+    expect(made.r.message).toMatch(/② 또는 sessionId로 이어서/);
     const never = await run(null, CUT, fork, { mkFolder: false, before: (h) => appendFileSync(updatesIn(h, ORIGINAL), `${message('x')}\n`) });
     expect(never.r.sessionId).toBeUndefined();
     expect(never.r.message).toMatch(/이어갈 세션이 없습니다/);
@@ -6255,12 +6303,37 @@ describe('a timed-out run returns what grok had done, read from its session reco
   });
 
   it('the timeout message for each handle: a minted session, a resumed one, and none', () => {
-    expect(timeoutMessage(30_000, 'session', true)).toMatch(/① sessionId/);
-    expect(timeoutMessage(30_000, 'resume', true)).toMatch(/① resume한 세션/);
-    expect(timeoutMessage(30_000, 'continue', true)).toMatch(/① continue/);
-    const none = timeoutMessage(30_000, 'none', false);
+    expect(timeoutMessage(30_000, 'session', true, 900_000)).toMatch(/① 한 작업이었다면 sessionId/);
+    expect(timeoutMessage(30_000, 'resume', true, 900_000)).toMatch(/① 한 작업이었다면 resume한 세션/);
+    expect(timeoutMessage(30_000, 'continue', true, 900_000)).toMatch(/① 한 작업이었다면 continue/);
+    const none = timeoutMessage(30_000, 'none', false, 900_000);
     expect(none).not.toMatch(/①/);
     expect(none).toMatch(/이어갈 세션이 없/);
     expect(none).toMatch(/병렬/);
+    expect(none).toMatch(/timeout_ms를 900000\(900초\) 이상으로/);
+  });
+
+  // 2026-12-22 time budget spec: the raise line rides only on a budget below that tool's default — no ladder past it.
+  it('offers the raise only below the default, naming that default, for any handle', () => {
+    for (const next of ['session', 'resume', 'continue', 'none'] as const) {
+      for (const [fired, dflt] of [[600_000, 600_000], [900_000, 900_000], [1_500_000, 1_200_000]] as const) {
+        const m = timeoutMessage(fired, next, true, dflt);
+        expect(m, `${next} ${fired}/${dflt}`).not.toMatch(/이상으로/);
+        expect(m, `${next} ${fired}/${dflt}`).not.toMatch(/늘리기보다/);
+        expect(m, `${next} ${fired}/${dflt}`).toMatch(/병렬/);
+      }
+      expect(timeoutMessage(1_199_999, next, true, 1_200_000), next).toMatch(/timeout_ms를 1200000\(1200초\) 이상으로/);
+      expect(timeoutMessage(599_999, next, true, 600_000), next).toMatch(/timeout_ms를 600000\(600초\) 이상으로/);
+    }
+  });
+
+  // The wiring: the default the message names is the tool's own.
+  it('a timed-out verify and plan name their own defaults', async () => {
+    const verify = await runDelegate('subscription', { ...input, check: true, timeoutMs: 30_000 }, deps({ timedOut: true, code: null }));
+    expect(verify.message).toMatch(/timeout_ms를 900000\(900초\) 이상으로/);
+    const plan = await runDelegate('subscription', { ...input, plan: true, timeoutMs: 30_000 }, deps({ timedOut: true, code: null }));
+    expect(plan.message).toMatch(/timeout_ms를 1200000\(1200초\) 이상으로/);
+    const delegate = await runDelegate('subscription', { ...input, timeoutMs: 30_000 }, deps({ timedOut: true, code: null }));
+    expect(delegate.message).toMatch(/timeout_ms를 600000\(600초\) 이상으로/);
   });
 });

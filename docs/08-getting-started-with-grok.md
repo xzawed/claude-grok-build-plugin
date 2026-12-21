@@ -120,7 +120,7 @@ Once the path is muscle memory, you can still use full Grok CLI power via `/grok
 | `billing: metered_api` unexpectedly | The server is in `api` mode — unset `GROK_BUILD_AUTH_MODE` (default is subscription) |
 | `billingCaveat` beside `billing` | grok's `config.toml` gives some model its own key or one inherited from `[model_providers.<id>]`, or could not be checked — see the README's Troubleshooting row |
 | Huge / scary diff | Next time `worktree: true`; use `/grok:worktree` to apply/remove |
-| Timeout | Narrow prompt; raise `timeout_ms` |
+| Timeout | Follow the result's `message`: below the tool's default budget (delegate 600 s, verify 900 s, plan 1200 s), resume one task with at least the default; split a many-part request |
 
 ## Next depth (optional)
 

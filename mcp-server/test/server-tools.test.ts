@@ -173,8 +173,16 @@ describe('served sizing guidance and the session-record fields (design 2026-12-2
         'an absent filesWritten means the record could not be read, not "no files"',
       ]) expect(description, `${name}: ${phrase}`).toContain(phrase);
       const timeout = JSON.stringify((tool.inputSchema as { properties: Record<string, unknown> }).properties.timeout_ms);
-      for (const phrase of ['verify p50 about 220 s, 60% over 180 s', 'plan p50 about 300 s', 'delegate p50 about 140 s',
-        'Split a many-part request rather than raise this']) expect(timeout, `${name}: ${phrase}`).toContain(phrase);
+      // docs/specs/2026-12-22-delegation-time-budget.md — the per-tool defaults and what to give one task.
+      for (const phrase of ['Default per tool: delegate 600000, verify 900000, plan 1200000',
+        'delegate p50 140 s, p95 430 s', 'verify p50 220 s, p95 700 s', 'plan p50 300 s, p95 850 s',
+        'Give one task at least the default', 'moves a call past 120 s to the background',
+        'Split a many-part request into parallel calls']) expect(timeout, `${name}: ${phrase}`).toContain(phrase);
+      expect(timeout, name).not.toContain('rather than raise');
+      expect(description, name).toContain('resume the session with at least that default');
+      expect(description, name).not.toContain('where raising timeout_ms did not');
+      // v0.2.64 served "…what it has.In subscription mode" / "…has.May carry": the sizing text ran into the next sentence.
+      expect(description, name).not.toMatch(/\.(In|May) /);
     }
     expect(tools.find((t) => t.name === 'grok_build_verify')!.description).toContain('message warns that the item is unconfirmed');
   });

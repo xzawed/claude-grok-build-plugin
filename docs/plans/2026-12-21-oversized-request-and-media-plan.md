@@ -19,7 +19,8 @@
 - 절대 원칙 1~4. 스냅샷·`filesWritten`·`mediaFiles`는 응답에만 — `history.jsonl`(`buildHistoryEntry`는 화이트리스트)에 싣지 않는다.
 - grok 세션 기록은 grok 내부 형식(계약 아님). 못 알아보면 `undefined` — 빈 목록을 쓰지 않는다.
 - 기록 읽기: 정규 파일만(`lstat` 뒤 `O_NOFOLLOW|O_NONBLOCK` 열기, win32는 플래그 없음), 덧붙은 부분 상한 32 MiB(넘으면 `undefined`), 끝부분만 읽기 금지.
-- 요청을 크기·개수로 거절하지 않는다. 마감 연장·기본 `timeout_ms` 변경 없음.
+- 요청을 크기·개수로 거절하지 않는다. 마감 연장·기본 `timeout_ms` 변경 없음(기본값 쪽은 2026-12-21 오너가 뒤집었다 —
+  `docs/specs/2026-12-22-delegation-time-budget.md`).
 - `--disallowed-tools` 미디어 철자는 `delegate.test.ts` 리터럴 비교로 지킨다. 영상 둘은 이번 범위 밖(언제나 뺀다).
 - 소스 변경 → 번들 변경 → 버전 범프·머지 직후 태그. 다음 버전 번호는 범프 전에 `CLAUDE.md`·`CHANGELOG.md`·`docs/09`에 쓰지 않는다.
 - 파일 내용은 Edit/Write로만 만든다(셸 heredoc·`node -e` 금지).

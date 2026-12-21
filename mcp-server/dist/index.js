@@ -24597,14 +24597,25 @@ var PLAN_WROTE_MESSAGE = "\u26A0\uFE0F plan\uC740 \uC77D\uAE30 \uC804\uC6A9\uC77
 var PARTIAL_MESSAGE_MAX_CHARS = 2e3;
 var PARTIAL_REASONING_MAX_CHARS = 4e3;
 var REASONING_LABEL = "[Grok\uC758 \uCD94\uB860 \uC694\uC57D \u2014 \uAC80\uC99D\uB41C \uD310\uC815\uC774 \uC544\uB2D8] ";
-function timeoutMessage(timeoutMs, next, recordRead) {
+var DEFAULT_TIMEOUT_MS = { delegate: 6e5, verify: 9e5, plan: 12e5 };
+function defaultTimeoutMs(input) {
+  return input.plan ? DEFAULT_TIMEOUT_MS.plan : input.check ? DEFAULT_TIMEOUT_MS.verify : DEFAULT_TIMEOUT_MS.delegate;
+}
+function timeoutMessage(timeoutMs, next, recordRead, defaultMs) {
   const happened = `Grok Build \uC791\uC5C5\uC774 ${Math.round(timeoutMs / 1e3)}\uCD08 \uC608\uC0B0(timeout_ms) \uC548\uC5D0 \uB05D\uB098\uC9C0 \uC54A\uC544 \uB798\uD37C\uAC00 \uBA48\uCDC4\uC2B5\uB2C8\uB2E4 \u2014 \uADF8\uB54C grok\uC740 \uC544\uC9C1 \uC77C\uD558\uB294 \uC911\uC774\uC5C8\uC2B5\uB2C8\uB2E4.`;
   const kept = recordRead ? " \uADF8\uB54C\uAE4C\uC9C0 grok\uC774 \uD55C \uC77C\uC740 partial(\uB3C4\uAD6C \uD638\uCD9C \uC218, \uB9C8\uC9C0\uB9C9 \uBA54\uC2DC\uC9C0, \uCD94\uB860 \uC694\uC57D\uC758 \uB05D)\uC5D0, \uC4F4 \uD30C\uC77C\uC740 filesWritten\uC5D0 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uB05D\uB09C \uD310\uC815\uC774 \uC544\uB2C8\uB77C \uBBF8\uC644\uB8CC \uC2A4\uB0C5\uC0F7\uC785\uB2C8\uB2E4." : " \uADF8\uB54C\uAE4C\uC9C0 grok\uC774 \uD55C \uC77C\uC740 grok\uC758 \uC138\uC158 \uAE30\uB85D\uC5D0\uC11C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 \u2014 \uD55C \uC77C\uC774 \uC5C6\uC5C8\uB2E4\uB294 \uB73B\uC774 \uC544\uB2D9\uB2C8\uB2E4.";
   const resume = next === "session" ? "sessionId\uB85C \uC774\uC5B4\uC11C(`/grok:resume`)" : next === "resume" ? "resume\uD55C \uC138\uC158\uC744 \uB2E4\uC2DC resume\uD574" : next === "continue" ? "continue\uB85C \uC774\uC5B4\uC11C" : void 0;
-  const split = "\uC11C\uB85C \uB3C5\uB9BD\uC778 \uBD80\uBD84\uC740 \uB098\uB220 \uBCD1\uB82C \uD638\uCD9C\uB85C \uBCF4\uB0B4\uACE0";
-  const paths = "\uD30C\uC77C \uBCF8\uBB38\uC744 \uBD99\uC774\uC9C0 \uB9D0\uACE0 \uACBD\uB85C\uB97C \uC8FC\uC138\uC694";
-  const steps = resume ? ` \uB2E4\uC74C \uC218: \u2460 ${resume} "\uC870\uC0AC\uB97C \uBA48\uCD94\uACE0 \uC9C0\uAE08\uAE4C\uC9C0 \uC54C\uC544\uB0B8 \uAC83\uC744 \uC815\uB9AC\uD558\uB77C"\uACE0 \uC694\uCCAD\uD558\uC138\uC694. \u2461 ${split}, \u2462 ${paths}.` : ` \uC774\uC5B4\uAC08 \uC138\uC158\uC774 \uC5C6\uC2B5\uB2C8\uB2E4(grok\uC774 \uC138\uC158\uC744 \uB9CC\uB4E4\uAE30 \uC804\uC5D0 \uBA48\uCDC4\uAC70\uB098 \uC138\uC158\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4). \uB2E4\uC2DC \uBCF4\uB0BC \uB54C\uB294 ${split}, ${paths}.`;
-  return `${happened}${kept}${steps} \uC5EC\uB7EC \uAC08\uB798 \uC694\uCCAD\uC740 \uC608\uC0B0\uC744 \uB298\uB9AC\uAE30\uBCF4\uB2E4 \uB098\uB204\uB294 \uD3B8\uC774 \uC2E4\uCE21\uC5D0\uC11C \uBE68\uB790\uC2B5\uB2C8\uB2E4(\uC8FC\uC7A5 \uB137\uC744 \uD55C \uD638\uCD9C\uB85C 428\uCD08, \uD558\uB098\uC529 \uBCD1\uB82C\uB85C 170\uCD08).`;
+  const atLeast = `timeout_ms\uB97C ${defaultMs}(${Math.round(defaultMs / 1e3)}\uCD08) \uC774\uC0C1\uC73C\uB85C`;
+  const below = timeoutMs < defaultMs;
+  const split = "\uC11C\uB85C \uB3C5\uB9BD\uC778 \uBD80\uBD84\uC774 \uC5EC\uB7FF\uC774\uC5C8\uB2E4\uBA74 \uB098\uB220 \uBCD1\uB82C \uD638\uCD9C\uB85C \uBCF4\uB0B4\uC138\uC694(\uC8FC\uC7A5 \uB137\uC744 \uD55C \uD638\uCD9C\uB85C 428\uCD08, \uD558\uB098\uC529 \uBCD1\uB82C\uB85C \uCD5C\uB300 170\uCD08)";
+  const paths = "\uB2E4\uC74C \uC694\uCCAD\uC5D0\uB294 \uD30C\uC77C \uBCF8\uBB38\uC744 \uBD99\uC774\uC9C0 \uB9D0\uACE0 \uACBD\uB85C\uB97C \uC8FC\uC138\uC694";
+  if (!resume) {
+    return `${happened}${kept} \uC774\uC5B4\uAC08 \uC138\uC158\uC774 \uC5C6\uC2B5\uB2C8\uB2E4(grok\uC774 \uC138\uC158\uC744 \uB9CC\uB4E4\uAE30 \uC804\uC5D0 \uBA48\uCDC4\uAC70\uB098 \uC138\uC158\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4). \uB2E4\uC2DC \uBCF4\uB0BC \uB54C\uB294 \uC11C\uB85C \uB3C5\uB9BD\uC778 \uBD80\uBD84\uC740 \uB098\uB220 \uBCD1\uB82C \uD638\uCD9C\uB85C \uBCF4\uB0B4\uACE0, \uD30C\uC77C \uBCF8\uBB38\uC744 \uBD99\uC774\uC9C0 \uB9D0\uACE0 \uACBD\uB85C\uB97C \uC8FC\uC138\uC694${below ? `. \uD55C \uC791\uC5C5\uC774\uBA74 ${atLeast} \uC8FC\uC138\uC694` : ""}.`;
+  }
+  const writeUp = `\uB610\uB294 ${resume} "\uC870\uC0AC\uB97C \uBA48\uCD94\uACE0 \uC9C0\uAE08\uAE4C\uC9C0 \uC54C\uC544\uB0B8 \uAC83\uC744 \uC815\uB9AC\uD558\uB77C"\uACE0 \uC694\uCCAD\uD558\uC138\uC694`;
+  const moves = below ? [`\uD55C \uC791\uC5C5\uC774\uC5C8\uB2E4\uBA74 ${resume} ${atLeast} \uC8FC\uC138\uC694 \u2014 \uC774\uC5B4\uAC00\uBA74 grok\uC774 \uD55C \uC77C\uACFC \uB9E5\uB77D\uC774 \uB0A8\uC2B5\uB2C8\uB2E4`, split, writeUp, paths] : [split, writeUp, paths];
+  const marks = ["\u2460", "\u2461", "\u2462", "\u2463"];
+  return `${happened}${kept} \uB2E4\uC74C \uC218: ${moves.map((m, i) => `${marks[i]} ${m}.`).join(" ")}`;
 }
 function tailText(s, max) {
   if (s.length <= max) return s;
@@ -24685,7 +24696,7 @@ function classifySpawnResult(r, input, ctx) {
       status: "timeout",
       mode,
       billing,
-      message: timeoutMessage(timeoutMs, next, ctx.record !== void 0),
+      message: timeoutMessage(timeoutMs, next, ctx.record !== void 0, defaultTimeoutMs(input)),
       filesChanged,
       worktreePath,
       ...ctx.record ? { partial: partialOf(ctx.record) } : {}
@@ -25564,7 +25575,7 @@ async function runDelegate(mode, input, deps = {}) {
   if (!dirExists(input.cwd)) {
     return { status: "grok_error", mode, billing, message: "cwd \uB514\uB809\uD1A0\uB9AC\uAC00 \uC874\uC7AC\uD558\uC9C0 \uC54A\uAC70\uB098 \uB514\uB809\uD1A0\uB9AC\uAC00 \uC544\uB2D9\uB2C8\uB2E4." };
   }
-  const timeoutMs = input.timeoutMs ?? 18e4;
+  const timeoutMs = input.timeoutMs ?? defaultTimeoutMs(input);
   const createWorktree = deps.createWorktree ?? ((c) => createGrokWorktree(c));
   const options = validateDelegateOptions(input);
   if (!options.ok) {
@@ -27518,8 +27529,8 @@ var INSIDE_WORKER_REFUSAL = {
 };
 var COMMIT_SIGNALS = 'committed:true means grok made a git commit (this wrapper never does) \u2014 its files are then missing from filesChanged, and message names the folder and the commit to inspect or undo from; absent means it could not be checked, not "no commit". resumedCwd names the folder a resume/continue ran in instead of cwd \u2014 review there (a timed-out run may have stopped before doing anything; a run grok refused before starting has none). Show message whenever a result carries one, completed included: it can also say that the prompt, with any files it @-mentions or skill it invokes, was too long for grok \u2014 its request to the model left out part of the prompt or of what grok added to it \u2014 so the result may not reflect the whole prompt.';
 var RECORD_SIGNALS = `A timeout carries partial \u2014 incomplete: true, toolCalls, lastMessage and reasoningTail (the end of grok's reasoning summary, not a verified verdict) \u2014 when grok's session record could be read. Every result but an auth_error may carry filesWritten: the files grok's own write/edit tools wrote, by grok's session record, also outside a git repository where filesChanged is empty; files a shell command, an MCP tool or a sub-agent wrote are not in it, and an absent filesWritten means the record could not be read, not "no files".`;
-var SIZING_GUIDANCE = "Sizing (measured 2026-12-21, grok 1.0.116): one claim or task per call, and independent ones as separate calls in parallel \u2014 four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to read rather than pasting file bodies into the prompt: pasted bodies were slower and used more tokens, and one such run reported a file write it never made. After a timeout, resume its session and ask grok to stop and write up what it has, or split the request \u2014 for a many-part request that worked where raising timeout_ms did not.";
-var TIMEOUT_MS_DESCRIPTION = "Default 180000 (3 min). Measured completed runs (2026-11/12): verify p50 about 220 s, 60% over 180 s; plan p50 about 300 s; delegate p50 about 140 s. Split a many-part request rather than raise this. At most 2147483647 (a longer timer fires at once \u2014 A46).";
+var SIZING_GUIDANCE = "Sizing (measured 2026-12-21, grok 1.0.116): one claim or task per call, and independent ones as separate calls in parallel \u2014 four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to read rather than pasting file bodies into the prompt: pasted bodies were slower and used more tokens, and one such run reported a file write it never made. After a timeout, its message gives the next moves: a single task cut short below the tool's default budget can resume the session with at least that default; a many-part request is split (a larger budget alone did not finish those); or resume and ask grok to stop and write up what it has. ";
+var TIMEOUT_MS_DESCRIPTION = `Default per tool: delegate ${DEFAULT_TIMEOUT_MS.delegate}, verify ${DEFAULT_TIMEOUT_MS.verify}, plan ${DEFAULT_TIMEOUT_MS.plan}. Measured completed runs (2026-11/12): delegate p50 140 s, p95 430 s; verify p50 220 s, p95 700 s; plan p50 300 s, p95 850 s. Give one task at least the default; a long verify can pass 1200000. A long budget does not block: Claude Code moves a call past 120 s to the background. Split a many-part request into parallel calls \u2014 a larger budget alone did not finish those. At most 2147483647 (a longer timer fires at once \u2014 A46).`;
 function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   const server = new McpServer({ name: "grok-build", version: getServerVersion() });
   if (opts.insideWorker) {

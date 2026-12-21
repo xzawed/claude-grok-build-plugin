@@ -445,6 +445,52 @@ grep -rlnE "FOUND BY GROK|AUDITED BY GROK" mcp-server/src/
 않으면 사라진다**(v0.2.30에서 그 결함을 내가 직접 만들었다). ③ Grok의 답이 **참이면서 결함이
 아닐 수 있다** — `auth.ts`가 그랬고, 구분하지 못하면 없는 일을 만든다.
 
+### 실행 기록 — v0.2.66 (2026-12-22) · 미디어 도구 기본 끔·`allow_media`(§4 J — 오너 승인 설계), 변이 바닥·Grok 반증 둘 뒤
+
+| 단계 | 결과 |
+|---|---|
+| 머지 내용 검증 | 오너가 같은 날 머지·릴리스 권한을 줬다("머지및 릴리즈 권한을 승인합니다."). PR #261은 #260 위에 쌓여 있었다. #260이 머지된 뒤 `git rebase --onto`로 `main` 위에 옮겼는데, 트리는 옮기기 전 머리(`d805355`)와 같았다(`git diff`가 비었다). 그다음 base를 `main`으로 바꾸고 `--force-with-lease`로 올렸다. 머리 `c100f12`에 고정해(`--match-head-commit`, 전체 SHA) squash-merge했다(`71c7374`, 2026-12-22 07:44:51 KST — PR의 `mergedAt`). `71c7374`의 트리 `f545d9f1…`은 `c100f12`의 트리와 같다. git으로도, GitHub REST(`commits/main`의 `commit.tree.sha`)로도 같다. squash 커밋의 본문은 준비한 파일(`--body-file`)이다 |
+| CI | `c100f12`에서 세 작업이 green이다(ubuntu·windows와, 필수가 아닌 Node 20). CI는 `main`으로 가는 PR에서만 돌아서 쌓여 있던 동안은 돌지 않았다. Cursor Bugbot과 Security Reviewer는 첫 머리 `eb45d4b`에서 pass였고 지적은 없었다. 옮긴 머리에서 Bugbot은 skipping이었다. 머지 커밋 `71c7374`도 세 작업 green이다 |
+| 태그·릴리스 | 머지 25초 뒤 `v0.2.66` 태그를 달았다(annotated — tagger 시각 07:45:16 KST, → `71c7374`). GitHub 릴리스는 머지 38초 뒤 올라갔다(Latest — `releases/latest`가 `v0.2.66`, draft·prerelease 아님, `published_at` 07:45:29 KST). 본문은 태그 안의 LF 원본을 임시 파일로 꺼내 올렸다. REST 응답의 본문은 태그 파일과 문자 단위로 같다(4,951자, CR 0, 맨 `#숫자` 0). `scripts/check-release-tag.mjs`의 답은 "*0.2.66 is tagged and released*"다. `release tag check` 워크플로를 손으로 돌려 success였고(run 50918386843), 머지 커밋에 "*declared version is tagged and released*" check가 success다 |
+| 산출물 동일성 | 태그·`origin/main`·PR 머리의 dist blob이 같다: `index.js` `bf6f7ff`, `hook.js` `f180c65`, `THIRD_PARTY_NOTICES.md` `4f8df65`(바뀌지 않았다). 범프 커밋이 dist에서 바꾼 것은 버전 폴백 한 줄뿐이다 |
+| 설치본 갱신 | Claude Code 2.1.354·grok 1.0.116(최신 — `update --check`). `claude plugin marketplace update grok-marketplace`가 클론의 HEAD를 태그 커밋 `71c7374`로 올렸다. 이어서 `claude plugin update grok@grok-marketplace`가 **0.2.65 → 0.2.66**이라고 알렸다. 캐시 `0.2.66/` 폴더 시각은 07:46:24 KST다 |
+| 캐시 바이트 신원 | 캐시 dist는 **태그 blob**과 같다. `git hash-object --path`로도, 따로 짠 blob-id 계산(CRLF를 LF로 바꾼 뒤 git blob sha1)으로도 세 파일 모두 위 blob이다. 원바이트는 CR 수만큼 길다: `index.js` 1,155,641(CR 27,972), `hook.js` 17,012(CR 346), `THIRD_PARTY_NOTICES.md` 35,790(CR 663) |
+| 5a 헤드리스 | `accept-release` 레포 **29/29**(머지 전 마지막 빌드), 캐시 **29/29**(`serverVersion=0.2.66`, 두 프로토콜 계열, 채점한 번들은 `…\grok\0.2.66`) |
+| 배포 번들 재현 | `npm run probe:media`를 캐시의 `mcpcall.mjs`로 돌려(`--mcpcall`, 진짜 grok 1.0.116, 버릴 홈, 합성 인증, 첫 턴에 `image_gen`을 지시하는 루프백 가짜 모델, 쿼터 0) 종료 0이었다. 결과:<br>• delegate·verify — 도구 23개 제시, 미디어 0개, 강제한 `image_gen`은 "*Tool not found*".<br>• plan — 19개 제시, 미디어·예약 도구 0개.<br>• `allow_media` delegate·verify — 25개 제시, `image_gen`·`image_edit` 둘만. `image_gen`은 실행을 시도했고("*No API key is set for <루프백>*"), `mediaFiles` []와 이미지 문장이 실렸다.<br>머지 전 마지막 빌드의 결과와 같다. v0.2.64 번들은 같은 프로브에서 종료 1이었다(릴리스 노트). v0.2.65의 timeout 경우도 이 캐시 번들에서 다시 쳤다: verify 25초 → `timeout`, "*timeout_ms를 900000(900초) 이상으로*", 모델 POST 둘은 답을 받지 못했다 |
+| 독립 재도출 | 머지·트리는 git과 GitHub REST 둘로, 바이트는 `git hash-object`와 따로 짠 blob 계산 둘로, 버전은 도구의 응답과 Claude Code 자신의 디버그 로그 둘로 확인했다. 머지 전 검토는 세 가지였다: 변이 바닥(19개 모두 잡힘), Grok 반증 둘(정적 분석, `effort: low`, argv·결과 모두 HOLDS — 각 1회차는 내 발췌가 모자라 UNDETERMINED·FAILS였다), 실제 쿼터의 이미지 한 장(⑧). 처분은 릴리스 노트의 검증 절과 PR #261 본문에 있다 |
+
+**마지막 칸 — 2026-12-22, 헤드리스 새 세션이 닫았다(`serverVersion`·§5b의 두 조건, 그리고 접속 계열).** 갱신(0.2.66 캐시 폴더 07:46:24 KST) 뒤 새 세션을
+`claude -p`로 띄웠다(Claude Code 2.1.354, 모델 haiku — init 기록은 `claude-haiku-5-5`). 띄우는 방법은 v0.2.64 수락과 같다:
+- 부모 세션이 넣은 변수(`CLAUDE_CODE_*` 열·`CLAUDECODE`·`CLAUDE_PID`·`CLAUDE_EFFORT`)를 지웠다.
+- 자동 갱신을 껐다(`DISABLE_AUTOUPDATER=1`).
+- 버릴 git 저장소(빈 커밋 하나)에서 띄웠다.
+- 허용한 도구는 `grok_build_status` 하나였고, 세션은 그것을 한 번 불렀다.
+
+그 세션에서 잰 것:
+- 도구의 원래 결과(stream-json): `serverVersion: 0.2.66`·`ready: true`·`billing: subscription`. 세션의 답도 "0.2.66"이었다.
+- init 기록은 `plugin:grok:grok-build`를 `connected`로 적었다.
+- Claude Code 자신의 디버그 로그(`--debug-file`)는 그 연결을 `"serverVersion":{"name":"grok-build","version":"0.2.66"}`·`"protocolEra":"modern"`·`"negotiatedProtocolVersion":"2026-07-28"`로 적었다.
+- 세션 자신(claude.exe, pid 50988)의 시작 시각은 `Win32_Process`의 `CreationDate` 07:47:34.438998 KST다. 세션이 도는 동안 두 번 폴링했고 두 번 다 같은 값이었다.
+- 그 세션의 직계 MCP 자식(pid 38052, 07:47:35.428914 시작)의 명령줄은 `node …/.claude/plugins/cache/grok-marketplace/grok/0.2.66/mcp-server/dist/index.js`였다(홈 경로는 줄였다).
+- 세션이 끝난 뒤 세션과 그 자식은 하나도 남지 않았다. Claude 비용은 USD 0.0074다.
+
+감시 스크립트는 이 세션이 짰다(세션 스크래치). 이 기록을 쓴 세션은 갱신 전에 시작했다.
+
+### 실행 기록 — v0.2.65 (2026-12-22) · 위임의 시간 예산(§4 J — 오너 목표), 변이 바닥·Grok 반증 둘 뒤
+
+| 단계 | 결과 |
+|---|---|
+| 머지 내용 검증 | 오너가 시간제한을 늘리라는 목표를 준 뒤(2026-12-21), 2026-12-22에 머지·릴리스 권한을 줬다("머지및 릴리즈 권한을 승인합니다."). PR #260 머리 `79f8252`에 고정해(`--match-head-commit`, 전체 SHA) squash-merge했다(`e0b1877`, 2026-12-22 07:40:05 KST — PR의 `mergedAt`). `e0b1877`의 트리 `68076f20…`은 `79f8252`의 트리와 같다. git으로도, GitHub REST(`commits/e0b1877`의 `commit.tree.sha`)로도 같다. squash 커밋의 본문은 준비한 파일이다 |
+| CI | `79f8252`에서 세 작업이 green이다(ubuntu·windows와, 필수가 아닌 Node 20). Cursor Bugbot과 Security Reviewer는 pass였고 리뷰 지적은 없었다. 머지 커밋 `e0b1877`도 세 작업 green이다 |
+| 태그·릴리스 | 머지 29초 뒤 `v0.2.65` 태그를 달았다(annotated — tagger 시각 07:40:34 KST, → `e0b1877`). GitHub 릴리스는 머지 42초 뒤 올라갔다(`published_at` 07:40:47 KST, draft·prerelease 아님, 그때 Latest). 본문은 태그 안의 LF 원본이다. REST 응답의 본문은 태그 파일과 문자 단위로 같다(3,535자, CR 0, 맨 `#숫자` 0). `scripts/check-release-tag.mjs`의 답은 "*0.2.65 is tagged and released*"다 |
+| 산출물 동일성 | 태그·`origin/main`·PR 머리의 dist blob이 같다: `index.js` `73d34fb`, `hook.js` `cd02141`, `THIRD_PARTY_NOTICES.md` `4f8df65` |
+| 설치본 갱신 | Claude Code 2.1.354·grok 1.0.116. 마켓플레이스 갱신이 클론의 HEAD를 `e0b1877`로 올렸다. 이어서 `claude plugin update`가 **0.2.64 → 0.2.65**라고 알렸다. 캐시 `0.2.65/` 폴더 시각은 07:42:15 KST다 |
+| 캐시 바이트 신원 | 캐시 dist는 **태그 blob**과 같다. `git hash-object --path`로도, 따로 짠 blob-id 계산으로도 세 파일 모두 위 blob이다. `index.js`는 1,150,633바이트(CR 27,934)다 |
+| 5a 헤드리스 | `accept-release` 레포 **29/29**(머지 전 마지막 빌드), 캐시 **29/29**(`serverVersion=0.2.65`, 채점한 번들은 `…\grok\0.2.65`) |
+| 배포 번들 재현 | 캐시의 `mcpcall.mjs`로 캐시 번들을 몰았다(진짜 grok 1.0.116, 버릴 홈, 합성 인증, POST에 답하지 않는 루프백, 쿼터 0). 결과:<br>• verify 25초 → `timeout`, "*① … timeout_ms를 900000(900초) 이상으로 …*".<br>• plan 25초 → `timeout`, 1200000.<br>• 두 응답 모두 "늘리기보다"는 0이다.<br>PR 머리의 같은 경우와 같다. v0.2.64 번들은 같은 경우에 "*예산을 늘리기보다 나누는 편이*"라고 했다 |
+| 마지막 칸 | 따로 재지 않았다. 4분 뒤 v0.2.66으로 갱신했고(캐시 폴더 07:46:24 KST), 새 세션 검사는 위 v0.2.66 기록이 했다 |
+| 독립 재도출 | 머지·트리는 git과 REST 둘로, 바이트는 두 blob 계산으로 확인했다. 머지 전 검토는 둘이었다: 변이 바닥(13개 모두 잡힘), Grok 반증 둘(연결 여섯 경로, 문장 분기와 경계 — 모두 HOLDS). 처분은 릴리스 노트와 PR #260 본문에 있다 |
+
 ### 실행 기록 — v0.2.64 (2026-12-21) · timeout의 `partial`·`filesWritten`과 크기 안내(§4 J — 오너 승인 설계), 변이 바닥·Grok 반증·PR 리뷰 두 차례 뒤
 
 | 단계 | 결과 |

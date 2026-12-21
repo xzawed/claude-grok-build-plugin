@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.61";
+  return "0.2.62";
 }
 
 // src/auth.ts
@@ -25484,7 +25484,7 @@ var KNOWN_SUBCOMMANDS = /* @__PURE__ */ new Set([
   "worktree",
   "wrap"
 ]);
-var OPTIONAL_VALUE_FLAGS = /* @__PURE__ */ new Set(["-r", "--resume", "-w", "--worktree"]);
+var OPTIONAL_VALUE_FLAGS = /* @__PURE__ */ new Set(["-r", "--resume", "-w", "--worktree", "--fork"]);
 var BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
   "--always-approve",
   "-c",

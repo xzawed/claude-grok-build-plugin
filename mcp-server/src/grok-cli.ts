@@ -52,8 +52,8 @@ const MISSING_SUBCOMMANDS = new Set(['import']);
 // value became optional — yet a following token is still taken as it (MEASURED 2026-11-28, synthetic
 // session, 404 loopback: `-p sessions` and `--single sessions` sent the prompt "sessions", not the
 // subcommand); with nothing after it the prompt is read from stdin, and grok_cli gives none (`grok: -p -:
-// prompt is empty`, exit 1). So skipping the token after them stays right. `-r/--resume`
-// and `-w/--worktree` take an OPTIONAL value and are not here: for the DENYLIST below, leaving them
+// prompt is empty`, exit 1). So skipping the token after them stays right. `-r/--resume`,
+// `-w/--worktree` and `--fork` take an OPTIONAL value and are not here: for the DENYLIST below, leaving them
 // out makes the parse uncertain, and an uncertain parse scans every positional — that fails closed.
 // The prompt rule reads them from OPTIONAL_VALUE_FLAGS instead (A52). This snapshot tracks a CLI
 // this repo does not ship, so assume it is ALWAYS one release from being stale. The DENYLIST does not
@@ -215,7 +215,13 @@ const KNOWN_SUBCOMMANDS = new Set([
 // clap gives it the next token that does not start with "-" — a lone "-" counts — even when that token
 // names a subcommand: `-w worktree create` is a worktree called "worktree" plus the prompt "create"
 // (contract §15), and `-w - sessions list` runs `sessions list` (measured 2026-10-09).
-const OPTIONAL_VALUE_FLAGS = new Set(['-r', '--resume', '-w', '--worktree']);
+//
+// `--fork [<SESSION_ID_OR_TITLE>]` is new in 1.0.116 ("Fork a session by ID or title into a new session, or the most recent
+// if omitted") and reads its value the same way. MEASURED 2026-12-21 on 1.0.116 (contract §16 "1.0.116 재측정"): clap
+// passed `--fork --version` and `--fork=x --version`; `--fork sessions --help` printed the top-level page and `--fork -
+// sessions --help` the `sessions` page; `--fork nosuch sessions list` ran only `sessions list`, as `--resume` beside it did;
+// and a prompt run sent "hi there" for `-p hi --fork <id> there`. Its value is a session, never a prompt word.
+const OPTIONAL_VALUE_FLAGS = new Set(['-r', '--resume', '-w', '--worktree', '--fork']);
 const BOOLEAN_FLAGS = new Set([
   '--always-approve', '-c', '--continue', '--debug', '--disable-web-search', '--fork-session',
   '--fullscreen', '-h', '--help', '--include-partial-messages', '--minimal', '--no-alt-screen',

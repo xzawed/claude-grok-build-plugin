@@ -17,6 +17,8 @@ jobs:
   declared-version-is-shipped:
     name: declared version is tagged and released
     runs-on: ubuntu-latest
+    # Scheduled runs through 2026-12-12 finish in under a minute. 5 is the floor.
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
         with:

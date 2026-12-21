@@ -6,26 +6,7 @@ import {
   parseSessionRecord, readSessionRecord, updatesSize, UPDATES_FILE, UPDATES_READ_MAX_BYTES,
 } from '../src/session-record.js';
 
-/*
- * Lines in the shape grok 1.0.116 writes to a session's updates.jsonl (MEASURED 2026-12-21: 407 local sessions, 60,090
- * lines, and a run against a loopback fake model — docs/specs/grok-cli-contract.md §23). Built here rather than copied,
- * because the real files carry the maintainer's paths.
- */
-const SID = '11111111-2222-4333-8444-555555555555';
-const line = (update: Record<string, unknown>, method = 'session/update') =>
-  JSON.stringify({ timestamp: 1797855185, timestamp_us: 1797855185288296, method, params: { sessionId: SID, update, _meta: { totalTokens: 15 } } });
-const meta = (name: string, kind: string, readOnly: boolean) =>
-  ({ 'x.ai/tool': { version: 1, name, kind, namespace: 'grok_build', label: name, read_only: readOnly } });
-const toolCall = (id: string, name: string, kind: string, readOnly: boolean, rawInput: Record<string, unknown>) =>
-  line({ sessionUpdate: 'tool_call', toolCallId: id, title: name, rawInput, _meta: meta(name, kind, readOnly) });
-const progress = (id: string, path: string) =>
-  line({ sessionUpdate: 'tool_call_update', toolCallId: id, kind: 'edit', title: `Write \`${path}\``, locations: [{ path }] });
-const finished = (id: string, status: 'completed' | 'failed', rawOutput: Record<string, unknown> = { type: 'SearchReplace' }) =>
-  line({ sessionUpdate: 'tool_call_update', toolCallId: id, status, rawOutput });
-const thought = (text: string) => line({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text } });
-const message = (text: string) => line({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
-const user = (text: string) => line({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text } });
-const hook = () => line({ sessionUpdate: 'hook_annotation', message: 'Hooks loaded with 1 error.', kind: 'load_errors' }, '_x.ai/session/update');
+import { line, meta, toolCall, progress, finished, thought, message, user, hook } from './session-record-fixtures.js';
 
 const A = 'C:\\work\\proj\\notes.md';
 const B = 'C:\\work\\proj\\verdict.md';

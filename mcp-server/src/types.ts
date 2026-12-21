@@ -100,6 +100,25 @@ export interface DelegateInput {
 
 export type DelegateStatus = 'completed' | 'auth_error' | 'timeout' | 'grok_error';
 
+/**
+ * A timed-out run's snapshot of what grok had done when the caller's budget ended it — read from grok's own session record
+ * (session-record.ts), so it is unfinished work, never a verdict (docs/specs/2026-12-21-oversized-request-and-media-design.md
+ * §6.2). The files grok wrote are in the result's `filesWritten`, as on every other ending.
+ */
+export interface TimeoutPartial {
+  /** Always true: grok was still working when it was stopped. */
+  incomplete: true;
+  /** Tool calls grok had started in this run. */
+  toolCalls: number;
+  /** The last message the model wrote, cut to PARTIAL_MESSAGE_MAX_CHARS. Absent when it wrote none. */
+  lastMessage?: string;
+  /**
+   * The end of grok's reasoning summaries, at most PARTIAL_REASONING_MAX_CHARS, after REASONING_LABEL — measured, the run's
+   * intermediate conclusions were there rather than in its messages (p50 243 characters). Absent when there was none.
+   */
+  reasoningTail?: string;
+}
+
 export interface DelegateResult {
   status: DelegateStatus;
   mode: AuthMode;
@@ -177,6 +196,14 @@ export interface DelegateResult {
    * JSON, or broke the schema), or the wrapper's note that the structured output did not have the expected shape.
    */
   verificationError?: string;
+  /** A timed-out run whose session record could be read: what grok had done when the budget ran out (TimeoutPartial). */
+  partial?: TimeoutPartial;
+  /**
+   * The files grok's own write and edit tools wrote in this run, from grok's session record — reported outside a git
+   * repository too, where `filesChanged` cannot see. Files written by a shell command, an MCP tool or a sub-agent are not
+   * in it. Absent (not empty) when the record could not be read; never on an auth_error.
+   */
+  filesWritten?: string[];
   /**
    * Internal — never in a tool response or a history row. Set on an auth_error whose evidence was grok's "invalid or
    * expired credentials" (delegate.ts `saysCredentialRefused`, A85). runAndRecord (server.ts) reads it for

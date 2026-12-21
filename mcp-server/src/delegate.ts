@@ -11,7 +11,10 @@ import { isSuccessfulStopReason, parseGrokResult } from './grok-result.js';
 import { createGrokWorktree } from './worktree.js';
 import { parsePorcelain, untrackedPaths } from './git-porcelain.js';
 import { startSignInWatch, signInLogForRun } from './sign-in-watch.js';
-import type { AuthMode, Billing, DelegateInput, DelegateResult, GrokResult, VerifyChecklistItem, VerifyReport } from './types.js';
+import { readSessionRecord, updatesSize, type SessionRecord } from './session-record.js';
+import type {
+  AuthMode, Billing, DelegateInput, DelegateResult, GrokResult, TimeoutPartial, VerifyChecklistItem, VerifyReport,
+} from './types.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -1113,6 +1116,8 @@ interface ClassifyCtx {
   mintedSession: () => string | undefined;
   /** A54: where a sandbox profile can have come from, for the refusal messages. */
   sandbox: SandboxSources;
+  /** What this run appended to its session record (session-record.ts) — undefined when it could not be read. */
+  record: SessionRecord | undefined;
 }
 
 // Safe tokens for opt-in CLI flags (model / effort / session id / sandbox profile).
@@ -1508,13 +1513,59 @@ const PLAN_WROTE_MESSAGE =
   + '`grok_build_delegate`를 `worktree: true`로 쓰세요.';
 
 /**
- * The session id comes back only when this wrapper minted it (a fresh run — B1); a timed-out resume/continue printed
- * none, and the sentence used to promise one anyway (v0.2.37 pre-merge review). A53: and only once grok made that session —
- * a cap before grok began left no folder, and the promise sent /grok:resume to a session that was never there.
+ * How a timed-out run can be picked up: by the session id it returns (the wrapper minted it and grok made that session —
+ * B1, A53), by the session the caller resumed, by `continue`, or not at all (a cap before grok began left no session).
  */
-function timeoutMessage(timeoutMs: number, mintedSessionId: string | undefined): string {
-  const base = `Grok Build 작업이 ${Math.round(timeoutMs / 1000)}초 내에 끝나지 않았습니다. 범위를 줄이거나 timeout_ms를 늘려 다시 시도하세요.`;
-  return mintedSessionId ? `${base} 이 실행의 세션 id가 sessionId로 함께 반환되므로, \`/grok:resume\`으로 이어갈 수 있습니다.` : base;
+export type TimeoutNext = 'session' | 'resume' | 'continue' | 'none';
+
+/** The most of a timed-out run's last message `partial` carries — measured, the longest was 1,302 characters. */
+export const PARTIAL_MESSAGE_MAX_CHARS = 2_000;
+/** The most of the END of a timed-out run's reasoning summaries `partial` carries (measured p50 79,183 characters whole). */
+export const PARTIAL_REASONING_MAX_CHARS = 4_000;
+/** What `partial.reasoningTail` is, stated in the value itself: a reader may see the text without the field's documentation. */
+export const REASONING_LABEL = '[Grok의 추론 요약 — 검증된 판정이 아님] ';
+
+/**
+ * The timeout sentence (design 2026-12-21 §6.2). MEASURED: every one of 101 recorded timeouts ended at the caller's
+ * timeout_ms with grok still working, and raising the budget did not rescue many-part requests (600 s and 900 s timed out
+ * again) — so it no longer says "raise timeout_ms"; it says what happened, where grok's work is, and the next moves in
+ * order: have the session write up what it has, split independent parts into parallel calls, pass paths not bodies.
+ * The session handle is offered only where one exists (v0.2.37 pre-merge review; A53).
+ */
+export function timeoutMessage(timeoutMs: number, next: TimeoutNext, recordRead: boolean): string {
+  const happened = `Grok Build 작업이 ${Math.round(timeoutMs / 1000)}초 예산(timeout_ms) 안에 끝나지 않아 래퍼가 멈췄습니다 — `
+    + '그때 grok은 아직 일하는 중이었습니다.';
+  const kept = recordRead
+    ? ' 그때까지 grok이 한 일은 partial(도구 호출 수, 마지막 메시지, 추론 요약의 끝)에, 쓴 파일은 filesWritten에 있습니다 — '
+      + '끝난 판정이 아니라 미완료 스냅샷입니다.'
+    : ' 그때까지 grok이 한 일은 grok의 세션 기록에서 읽지 못했습니다 — 한 일이 없었다는 뜻이 아닙니다.';
+  const resume = next === 'session' ? 'sessionId로 이어서(`/grok:resume`)'
+    : next === 'resume' ? 'resume한 세션을 다시 resume해'
+      : next === 'continue' ? 'continue로 이어서' : undefined;
+  const split = '서로 독립인 부분은 나눠 병렬 호출로 보내고';
+  const paths = '파일 본문을 붙이지 말고 경로를 주세요';
+  const steps = resume
+    ? ` 다음 수: ① ${resume} "조사를 멈추고 지금까지 알아낸 것을 정리하라"고 요청하세요. ② ${split}, ③ ${paths}.`
+    : ` 이어갈 세션이 없습니다(grok이 세션을 만들기 전에 멈췄거나 세션을 찾지 못했습니다). 다시 보낼 때는 ${split}, ${paths}.`;
+  return `${happened}${kept}${steps} 여러 갈래 요청은 예산을 늘리기보다 나누는 편이 실측에서 빨랐습니다`
+    + '(주장 넷을 한 호출로 428초, 하나씩 병렬로 170초).';
+}
+
+/** The last `max` characters, after "…" when cut — never starting on the second half of a surrogate pair. */
+function tailText(s: string, max: number): string {
+  if (s.length <= max) return s;
+  let cut = s.slice(s.length - max);
+  const first = cut.charCodeAt(0);
+  if (first >= 0xdc00 && first <= 0xdfff) cut = cut.slice(1);
+  return `…${cut}`;
+}
+
+/** A timed-out run's snapshot from its session record — capped, and its reasoning labelled as unverified. */
+function partialOf(record: SessionRecord): TimeoutPartial {
+  const partial: TimeoutPartial = { incomplete: true, toolCalls: record.toolCalls };
+  if (record.lastMessage !== undefined) partial.lastMessage = capText(record.lastMessage, PARTIAL_MESSAGE_MAX_CHARS);
+  if (record.reasoning !== undefined) partial.reasoningTail = REASONING_LABEL + tailText(record.reasoning, PARTIAL_REASONING_MAX_CHARS);
+  return partial;
 }
 
 /** A folder whose HEAD moved across the run, and the commit it moved from. */
@@ -1616,10 +1667,15 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
         rawStderrTail: (r.stderr || '').slice(-500), filesChanged, worktreePath,
       });
     }
+    // Design 2026-12-21 §6.2: what grok had done when the budget ran out, from its own record — status stays timeout.
+    const next: TimeoutNext = mintedSession() !== undefined ? 'session'
+      : input.forkSession === true ? 'none'
+        : input.resumeSessionId !== undefined ? 'resume' : input.continueSession ? 'continue' : 'none';
     return handle({
       status: 'timeout', mode, billing,
-      message: timeoutMessage(timeoutMs, mintedSession()),
+      message: timeoutMessage(timeoutMs, next, ctx.record !== undefined),
       filesChanged, worktreePath,
+      ...(ctx.record ? { partial: partialOf(ctx.record) } : {}),
     });
   }
 
@@ -2323,6 +2379,46 @@ function sessionFolderOf(sessionId: string | undefined, index: SessionsIndex): s
   return dir === undefined || !index.sessionFolder ? undefined : index.sessionFolder(dir, sessionId);
 }
 
+/**
+ * Where this run's part of its session record starts, settled before the spawn (design 2026-12-21 §6.1) — undefined where
+ * it cannot be: a `continue` names its session only after the run. A fresh run reads its minted session from byte 0; a
+ * resume reads its session's folder from the record's size now. A fork runs under the minted id, and MEASURED on grok
+ * 1.0.116 (2026-12-21, quota 0) its record begins with the original's lines rewritten to the fork's id — same length, so
+ * it starts at the original's size (as A59 reads a fork's chat_history.jsonl); a start that is no line boundary there is
+ * unread (session-record.ts), never guessed.
+ */
+interface RecordStart { fromByte: number; folder?: string }
+function recordStartFor(
+  mintedSessionId: string | undefined, input: DelegateInput, index: SessionsIndex,
+): RecordStart | undefined {
+  if (input.forkSession === true) {
+    const original = sessionFolderOf(input.resumeSessionId, index);
+    return mintedSessionId === undefined || original === undefined ? undefined : { fromByte: updatesSize(original) };
+  }
+  if (mintedSessionId !== undefined) return { fromByte: 0 };
+  const folder = sessionFolderOf(input.resumeSessionId, index);
+  return folder === undefined ? undefined : { fromByte: updatesSize(folder), folder };
+}
+
+/**
+ * This run's part of its session record, after the spawn. The minted session's folder is the one grok made during the run,
+ * found through `mintedDir` (the lookup the minted handle shares — asked once, A53); an index that cannot name folders is
+ * not listed at all.
+ */
+async function readRunRecord(
+  start: RecordStart | undefined, mintedSessionId: string | undefined, index: SessionsIndex,
+  mintedDir: () => string | undefined,
+): Promise<SessionRecord | undefined> {
+  if (start === undefined) return undefined;
+  let folder = start.folder;
+  if (folder === undefined) {
+    if (mintedSessionId === undefined || !index.sessionFolder) return undefined;
+    const dir = mintedDir();
+    folder = dir === undefined ? undefined : index.sessionFolder(dir, mintedSessionId);
+  }
+  return folder === undefined ? undefined : readSessionRecord(folder, start.fromByte);
+}
+
 function promptFileNames(folder: string): string[] {
   try { return readdirSync(join(folder, 'prompts')).filter((name) => PROMPT_FILE.test(name)); } catch { return []; }
 }
@@ -2903,6 +2999,10 @@ export async function runDelegate(
     ...options.extraArgs,
   ];
 
+  // Design 2026-12-21 §6.1: where this run's part of its session record will start — the sizes are read now, before grok
+  // appends.
+  const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
+
   const spawnedAt = Date.now();
   const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir);
 
@@ -2942,15 +3042,19 @@ export async function runDelegate(
   // was never there. A capped run that had started kept its folder (B1, 1.0.30 and 1.0.70), and so did one whose model id
   // grok rejected (1.0.70 — that session resumed). So the folder decides, looked for in every encoded directory with no
   // decoding (`findSessionDir` — A69's long names included), after the run (grok makes it during the run), once.
-  let mintedFound: { id: string | undefined } | undefined;
-  const mintedSession = (): string | undefined => {
-    mintedFound ??= { id: findSessionDir(mintedSessionId, sessionsIndex) !== undefined ? mintedSessionId : undefined };
-    return mintedFound.id;
-  };
+  let mintedFound: { dir: string | undefined } | undefined;
+  const mintedDir = (): string | undefined => (mintedFound ??= { dir: findSessionDir(mintedSessionId, sessionsIndex) }).dir;
+  const mintedSession = (): string | undefined => (mintedDir() !== undefined ? mintedSessionId : undefined);
+  // Design 2026-12-21 §6.1–6.3: what grok's own record says this run did. Not after a sign-in grok began (A68 — no session,
+  // no model request).
+  const record = r.signInStarted ? undefined : await readRunRecord(recordStart, mintedSessionId, sessionsIndex, mintedDir);
   const sandbox = sandboxSourcesFor(input, env, effectiveCwd);
-  const result = noteMeasurements(classifySpawnResult(r, input, {
-    mode, billing, timeoutMs, filesChanged, worktreePath, planWroteFiles, committed, moved, mintedSession, sandbox,
+  const classified = noteMeasurements(classifySpawnResult(r, input, {
+    mode, billing, timeoutMs, filesChanged, worktreePath, planWroteFiles, committed, moved, mintedSession, sandbox, record,
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
+  // §6.3: the files grok wrote, by its own record, on every ending but an auth_error — beside filesChanged, never merged:
+  // the two come from different sources and miss different files.
+  const result = record && classified.status !== 'auth_error' ? { ...classified, filesWritten: record.writes } : classified;
   // A68: grok worked nowhere and sent no model request (1.0.52's record in contract §1 ③; 1.0.70's log, 2026-10-27) — so no
   // "it worked in that folder" note for a resume, and no note about what a model request left out. The minted id is on
   // only when grok did create that session (A53, above).

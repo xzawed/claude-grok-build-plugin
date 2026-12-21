@@ -18,8 +18,10 @@ import {
   refusedBeforeStart, resumeProfileMismatch, resumeProfileMessage, sandboxRefusalMessage, sandboxSourcesFor,
   win32RenamedCwdMessage, paymentRequiredReason, paymentRequiredMessage, PAYMENT_CAVEAT_NOTE,
   rateLimitedReason, rateLimitedMessage, RATE_LIMIT_CAVEAT_NOTE, modelRefusal,
+  timeoutMessage, REASONING_LABEL, PARTIAL_MESSAGE_MAX_CHARS, PARTIAL_REASONING_MAX_CHARS,
   type SpawnFn, type SpawnResult, type DelegateDeps,
 } from '../src/delegate.js';
+import { SID, user, thought, message, toolCall, wrote } from './session-record-fixtures.js';
 import {
   CAPACITY_WORDS, ENVELOPE_429_CAPACITY, STDERR_429_CAPACITY, REAL_STDERR_429, REQUEST_FAILED_429, ENVELOPE_429_PLAIN,
   STDERR_429_PLAIN, TOO_MANY_WORDS, ENVELOPE_429_TOO_MANY, STDERR_429_TOO_MANY, RATE_LIMIT_LINE,
@@ -335,10 +337,11 @@ describe('runDelegate', () => {
   });
 
   // Failure-mode message text (roadmap Phase 2 done-definition)
-  it('timeout message includes the seconds and how to retry', async () => {
+  // Design 2026-12-21 §6.2: it names the budget that ended the run and the next moves — no longer "raise timeout_ms".
+  it('timeout message includes the seconds, the budget that ended it, and how to go on', async () => {
     const r = await runDelegate('subscription', input, deps({ timedOut: true, code: null }));
-    expect(r.message).toMatch(/초 내에 끝나지 않/);
-    expect(r.message).toContain('timeout_ms');
+    expect(r.message).toMatch(/180초 예산\(timeout_ms\) 안에 끝나지 않/);
+    expect(r.message).toMatch(/병렬/);
   });
   it('auth_error (subscription) message tells the user to run grok login', async () => {
     const r = await runDelegate('subscription', input, deps({ stdout: '', stderr: 'not authenticated' }));
@@ -5861,5 +5864,178 @@ describe('rateLimitedReason', () => {
     // Neutral between a capacity refusal and an account limit: capacity is not an account limit (pre-merge review, NIT).
     expect(RATE_LIMIT_CAVEAT_NOTE).toMatch(/이 거절이 구독 세션이 아니라 그 키로 보낸 요청에 대한 것이었을 수 있습니다/);
     expect(RATE_LIMIT_CAVEAT_NOTE).not.toMatch(/계정 한도/);
+  });
+});
+
+// docs/specs/2026-12-21-oversized-request-and-media-design.md §6.2 — MEASURED on the v0.2.63 bundle with a loopback fake model
+// (quota 0): a verify that wrote notes.md, said two findings and then waited on the model past timeout_ms came back
+// `timeout` with `filesChanged: []` (no git there), no word of what grok had done, and "범위를 줄이거나 timeout_ms를 늘려".
+describe('a timed-out run returns what grok had done, read from its session record (design 2026-12-21 §6.2)', () => {
+  const homes: string[] = [];
+  afterAll(() => { for (const h of homes) rmSync(h, { recursive: true, force: true }); });
+  const ENC = encodeURIComponent('/tmp/proj');
+  const NOTES = '/tmp/proj/notes.md';
+  const OLD = '/tmp/proj/earlier.md';
+  const newHome = () => { const h = mkdtempSync(join(tmpdir(), 'rec-home-')); homes.push(h); return h; };
+  const folderIn = (h: string, id: string) => { const f = join(h, 'sessions', ENC, id); mkdirSync(f, { recursive: true }); return f; };
+  const updatesIn = (h: string, id: string) => join(folderIn(h, id), 'updates.jsonl');
+  const CUT: Partial<SpawnResult> = { code: null, stdout: '', stderr: '', timedOut: true };
+  const RUN_LINES = [
+    user('Check the claim.'),
+    thought('Thought 1: reading the first file.'),
+    message('FINDING 1: the first file supports the claim.'),
+    wrote('call_1', NOTES),
+    thought('Thought 2: reading the second file.'),
+    message('FINDING 2: still reading the second file.'),
+    toolCall('call_2', 'list_dir', 'list', true, { target_directory: '/tmp/proj' }),
+  ].join('\n');
+  /**
+   * A run whose grok — like the real one — makes the session it was handed (the minted id, or the resumed one) and appends
+   * `lines` to its record, then ends as `ending`. `h` is the grok home; `before` runs ahead of the spawn.
+   */
+  const run = async (
+    lines: string | null, ending: Partial<SpawnResult>, extra: Partial<DelegateInput> = {},
+    opts: { h?: string; before?: (h: string) => void; mkFolder?: boolean } = {},
+  ) => {
+    const h = opts.h ?? newHome();
+    opts.before?.(h);
+    let minted = '';
+    const r = await runDelegate('subscription', { ...input, ...extra }, {
+      ...deps({}),
+      env: { GROK_HOME: h },
+      gitHead: async () => 'a'.repeat(40),
+      spawn: async (args) => {
+        const at = args.indexOf('--session-id');
+        minted = at >= 0 ? args[at + 1] : '';
+        const id = minted || extra.resumeSessionId || '';
+        if (id && opts.mkFolder !== false) {
+          const folder = folderIn(h, id);
+          if (lines !== null) appendFileSync(join(folder, 'updates.jsonl'), `${lines}\n`);
+        }
+        return { code: 0, stdout: '', stderr: '', timedOut: false, ...ending };
+      },
+    });
+    return { r, minted, h };
+  };
+
+  it('carries partial — incomplete, the tool calls, the last message, the end of the reasoning — and filesWritten', async () => {
+    const { r, minted } = await run(RUN_LINES, CUT);
+    expect(r.status).toBe('timeout');
+    expect(r.sessionId).toBe(minted);
+    expect(r.partial).toEqual({
+      incomplete: true,
+      toolCalls: 2,
+      lastMessage: 'FINDING 2: still reading the second file.',
+      reasoningTail: `${REASONING_LABEL}Thought 1: reading the first file.\n\nThought 2: reading the second file.`,
+    });
+    expect(r.filesWritten).toEqual([NOTES]);
+    expect(r.filesChanged).toEqual([]);
+  });
+
+  it('says what happened, that partial is there, and the next moves in order — not "raise timeout_ms"', async () => {
+    const { r } = await run(RUN_LINES, CUT);
+    const m = r.message ?? '';
+    expect(m).toMatch(/180초/);
+    expect(m).toMatch(/아직 일하는 중/);
+    expect(m).toMatch(/partial/);
+    expect(m).toMatch(/미완료/);
+    const [one, two, three] = ['①', '②', '③'].map((s) => m.indexOf(s));
+    expect(one).toBeGreaterThan(0);
+    expect(two).toBeGreaterThan(one);
+    expect(three).toBeGreaterThan(two);
+    expect(m.slice(one, two)).toMatch(/sessionId/);
+    expect(m.slice(one, two)).toMatch(/정리/);
+    expect(m.slice(two, three)).toMatch(/병렬/);
+    expect(m.slice(three)).toMatch(/경로/);
+    expect(m).not.toMatch(/timeout_ms를 늘려/);
+  });
+
+  it('keeps the END of a long reasoning and the start of a long message, each under its cap', async () => {
+    const thoughts = Array.from({ length: 40 }, (_v, i) => thought(`T${String(i).padStart(2, '0')} ${'r'.repeat(300)}`)).join('\n');
+    const { r } = await run(`${thoughts}\n${message(`M${'m'.repeat(5000)}`)}`, CUT);
+    const tail = r.partial?.reasoningTail ?? '';
+    expect(tail.startsWith(REASONING_LABEL)).toBe(true);
+    expect(tail.length).toBeLessThanOrEqual(REASONING_LABEL.length + PARTIAL_REASONING_MAX_CHARS + 1);
+    expect(tail).toContain('T39');
+    expect(tail).not.toContain('T00');
+    const msg = r.partial?.lastMessage ?? '';
+    expect(msg.startsWith('Mmm')).toBe(true);
+    expect(msg.length).toBeLessThanOrEqual(PARTIAL_MESSAGE_MAX_CHARS + 1);
+    expect(PARTIAL_REASONING_MAX_CHARS).toBe(4_000);
+    expect(PARTIAL_MESSAGE_MAX_CHARS).toBe(2_000);
+  });
+
+  it.each([
+    ['no record file in the session folder', null, {}],
+    ['a record with no line it knows', '{"hello":"world"}\nnot json', {}],
+    ['no session folder at all (a cap before grok began)', RUN_LINES, { mkFolder: false }],
+  ] as const)('%s: no partial, no filesWritten, and the message says it could not read', async (_l, lines, opts) => {
+    const { r } = await run(lines, CUT, {}, opts);
+    expect(r.status).toBe('timeout');
+    expect(r.partial).toBeUndefined();
+    expect(r.filesWritten).toBeUndefined();
+    expect(r.message).toMatch(/읽지 못했습니다/);
+    expect(r.message).toMatch(/한 일이 없었다는 뜻이 아닙니다/);
+  });
+
+  it('a record over the cap is unread, not its end alone', async () => {
+    const big = message('m'.repeat(1024));
+    const { r } = await run(Array.from({ length: 33 * 1024 }, () => big).join('\n'), CUT);
+    expect(r.partial).toBeUndefined();
+    expect(r.message).toMatch(/읽지 못했습니다/);
+  }, 60_000);
+
+  it('a resume reads only what this run appended — the earlier turns of that session are not this run\'s', async () => {
+    const RESUMED = '22222222-3333-4444-8555-666666666666';
+    const { r } = await run(RUN_LINES, CUT, { resumeSessionId: RESUMED }, {
+      before: (h) => appendFileSync(updatesIn(h, RESUMED), `${wrote('old_1', OLD)}\n${message('an earlier answer')}\n`),
+    });
+    expect(r.partial).toMatchObject({ toolCalls: 2, lastMessage: 'FINDING 2: still reading the second file.' });
+    expect(r.filesWritten).toEqual([NOTES]);
+    expect(r.message).toMatch(/resume한 세션/);
+  });
+
+  it('a resume whose session is not found reads nothing', async () => {
+    const { r } = await run(RUN_LINES, CUT, { resumeSessionId: '33333333-3333-4444-8555-666666666666' }, { mkFolder: false });
+    expect(r.partial).toBeUndefined();
+    expect(r.message).toMatch(/읽지 못했습니다/);
+  });
+
+  it('a fork reads its own folder from the size of the original\'s record — the fork starts with a same-length copy (measured)', async () => {
+    const ORIGINAL = '44444444-3333-4444-8555-666666666666';
+    const copied = `${wrote('old_1', OLD)}\n${message('an earlier answer')}\n`;
+    const h = newHome();
+    appendFileSync(updatesIn(h, ORIGINAL), copied);
+    // grok 1.0.116 writes the original's lines into the fork's record with the fork's id (same length), then this run's.
+    const { r } = await run(`${copied.replaceAll(SID, SID.replace('1111', '9999')).trimEnd()}\n${RUN_LINES}`, CUT,
+      { resumeSessionId: ORIGINAL, forkSession: true }, { h });
+    expect(r.partial).toMatchObject({ toolCalls: 2 });
+    expect(r.filesWritten).toEqual([NOTES]);
+  });
+
+  it('a continue names its session only after the run, so its record is not read', async () => {
+    const { r } = await run(RUN_LINES, CUT, { continueSession: true }, { mkFolder: false });
+    expect(r.partial).toBeUndefined();
+    expect(r.message).toMatch(/읽지 못했습니다/);
+  });
+
+  it('a completed run carries filesWritten and no partial; an auth_error carries neither', async () => {
+    const done = await run(`${wrote('c1', NOTES)}\n${message('done')}`, { code: 0, stdout: okJson({ stopReason: 'end_turn' }) });
+    expect(done.r.status).toBe('completed');
+    expect(done.r.filesWritten).toEqual([NOTES]);
+    expect(done.r.partial).toBeUndefined();
+    const refused = await run(`${message('x')}`, { code: 1, stdout: '', stderr: 'not authenticated' });
+    expect(refused.r.status).toBe('auth_error');
+    expect(refused.r.filesWritten).toBeUndefined();
+  });
+
+  it('the timeout message for each handle: a minted session, a resumed one, and none', () => {
+    expect(timeoutMessage(30_000, 'session', true)).toMatch(/① sessionId/);
+    expect(timeoutMessage(30_000, 'resume', true)).toMatch(/① resume한 세션/);
+    expect(timeoutMessage(30_000, 'continue', true)).toMatch(/① continue/);
+    const none = timeoutMessage(30_000, 'none', false);
+    expect(none).not.toMatch(/①/);
+    expect(none).toMatch(/이어갈 세션이 없/);
+    expect(none).toMatch(/병렬/);
   });
 });

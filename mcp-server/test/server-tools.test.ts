@@ -181,7 +181,8 @@ describe('served sizing guidance and the session-record fields (design 2026-12-2
       expect(timeout, name).not.toContain('rather than raise');
       expect(description, name).toContain('resume the session with at least that default');
       expect(description, name).not.toContain('where raising timeout_ms did not');
-      // v0.2.64 served "…what it has.In subscription mode" / "…has.May carry": the sizing text ran into the next sentence.
+      // v0.2.64 served "…where raising timeout_ms did not.In subscription mode" (delegate) and "…did not.May carry" (plan,
+      // verify — read from its bundle): the sizing text had no trailing space and ran into the next sentence.
       expect(description, name).not.toMatch(/\.(In|May) /);
     }
     expect(tools.find((t) => t.name === 'grok_build_verify')!.description).toContain('message warns that the item is unconfirmed');

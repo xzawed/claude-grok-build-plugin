@@ -26,6 +26,10 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 지금 상태는 루트 `CLAUDE.md`, 제품 본질은 `docs/00-product-vision.md`. 이 머리말과 파일의 모양은
 `mcp-server/test/changelog-shape.test.ts`가 지킨다.
 
+## 2026-12-22
+
+- v0.2.65 — 오너 목표: 위임 도구별 기본 `timeout_ms`(delegate 600초·verify 900초·plan 1200초, 전에는 180초), 설명이 잰 p50·p95를 싣고, timeout 문장은 기본값보다 짧은 예산에서만 기본값 이상으로 이어가기를 권한다 — Claude·Grok 합의, `docs/09` §4 J. 원천 `docs/releases/v0.2.65.md`.
+
 ## 2026-12-21
 
 - v0.2.64 수락 — 머지 트리 `43b5a0c7` = 검토 머리, 태그·릴리스 Latest(본문 = 태그 파일, CR 0), dist = 태그 = 캐시(blob `5df4098`·`3766016`·`4f8df65`), `accept-release` 레포·캐시 29/29, 캐시 번들의 경우 넷이 릴리스 노트와 같다, 새 세션의 `serverVersion` 0.2.64. 원천 `docs/09` §5.

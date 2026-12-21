@@ -28,6 +28,8 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 
 ## 2026-12-21
 
+- CI(#250, 오너가 Cursor로 연 PR): PR의 지난 실행은 새 커밋이 취소하고(main 실행은 커밋마다 따로), job마다 시간 한도(8·5·5분, 최근 40회 최대 181 s)를 둔다. 옛 커밋의 재실행이 최신 커밋의 필수 검사를 취소한 것을 Grok이 짚고 이 PR에서 재현했다 — 첫 시도만 취소한다(Grok 2회차 HOLDS). 근거는 `ci.yml` 주석.
+- `vite` 8.4.4로 올려 Dependabot 경보 58(치명, 개발 범위)을 닫았다 — 바뀐 락 항목 23개가 모두 dev이고 다시 빌드해도 번들은 그대로라 릴리스는 없다, Grok 반증 HOLDS(#253). 같은 날의 "후속 작업 점검"은 열린 PR을 보지 않아 이 둘을 놓쳤다 — `repo-scope` 1단계에 넣었다.
 - v0.2.63 수락 — 머지 트리 `dd921f06` = 검토 머리, 태그·릴리스 Latest(본문 = 태그 파일, CR 0), dist = 태그 = 캐시(blob `d6fbccc`·`0fb4403`·`4f8df65`), `accept-release` 레포·캐시 29/29, 캐시 번들의 429 재현 13번이 머지 전 빌드와 같다, 새 세션의 `serverVersion` 0.2.63. 원천 `docs/09` §5.
 - v0.2.63 — 새 안내 하나: xAI가 요청 한도·용량 초과(HTTP 429, `resource-exhausted`)로 거절한 턴을 위임·plan·verify·`grok_cli`가 알아보고 `rateLimited: true`와 기다렸다 다시 시도하라는 안내를 싣는다 — 그날의 실제 사례, 오너 결정 `docs/09` §4 J, 계약 §22. 원천 `docs/releases/v0.2.63.md`.
 - 후속 작업 점검(Grok과 각자 판정) — grok 1.0.116 최신·`probe:contract` 드리프트 없음, `docs/10` A 0건, 보류 항목의 재검토 조건(실시간 진행·mods·ACP)은 Claude Code 2.1.353까지의 changelog에서 발동하지 않았고 B8은 ProjFS가 없다. 둘 다 `AGENT_WORK_NOW: NONE`(grok 세션 `7bd9ec77`). 그 상담이 처음 두 번 429로 끝난 것이 위 줄의 사례다.

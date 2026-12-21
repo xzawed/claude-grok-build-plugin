@@ -168,9 +168,10 @@ Windows에서는 grok이 **여는** 이름으로 찾는다 — grok의 파일 �
 {
   prompt: string;          // grok에게 전달할 작업 지시문 (영어 권장 — 토큰 효율)
   cwd: string;              // 작업 대상 디렉토리 (절대경로)
-  timeout_ms?: number;      // 기본값 180000 (3분). 최대 2147483647 — 더 긴 타이머는 즉시 터지므로 거절(A46).
-                            // v0.2.64: 설명이 잰 중앙값(verify 약 220초·60%가 180초 초과, plan 약 300초, delegate 약 140초)과
-                            // "늘리기보다 나눈다"를 싣는다(아래 "세션 기록에서 읽는 것")
+  timeout_ms?: number;      // 기본값은 도구별 — delegate 600000 · verify 900000 · plan 1200000(`DEFAULT_TIMEOUT_MS`;
+                            // 2026-12-22 전에는 셋 다 180000). 최대 2147483647 — 더 긴 타이머는 즉시 터지므로 거절(A46).
+                            // 설명은 도구별 기본값, 잰 p50·p95, "한 작업에는 적어도 기본값", "여러 갈래는 병렬로 나눈다"를 싣는다
+                            // (docs/specs/2026-12-22-delegation-time-budget.md)
   worktree?: boolean;       // opt-in: 격리 worktree에서 실행 (아래 "격리" 참고)
   sandbox?: string;         // opt-in: grok --sandbox <profile> (safe token만)
   // Phase 3.5 Slice B — opt-in CLI strengths (invalid → no spawn, grok_error)
@@ -355,10 +356,13 @@ resume한 두 실행에서 grok이 앞 실행의 턴 줄까지 기록에서 잃�
   읽혔고(예외 0, 한 건 최대 38.5 ms), 80건이 도구 호출 1개 이상, 76건이 추론 요약 2,000자 이상이었다. 나머지 12건은 모델의 첫 응답을
   기다리다 끝난 실행이다(기록 2~10 KB).
 - **timeout 문장.** 무엇이 실행을 멈췄는지(래퍼의 예산 — grok은 아직 일하는 중이었다), grok이 한 일이 어디 있는지(읽지 못했으면 "읽지
-  못했습니다 — 한 일이 없었다는 뜻이 아닙니다"), 그리고 다음 수를 순서대로: ① 이어갈 세션이 있으면(붙인 id → `/grok:resume`, resume →
-  그 세션을 다시 resume, continue → continue로) "조사를 멈추고 지금까지 알아낸 것을 정리하라"고 요청, ② 독립인 부분은 나눠 병렬로,
-  ③ 파일 본문 대신 경로를. 이을 세션이 없으면(시작 전에 멈췄거나 포크·세션을 못 찾은 resume) 그렇게 말하고 ②·③만. "timeout_ms를 늘려"는
-  권하지 않는다 — 주장 넷을 한 verify로 428초, 하나씩 병렬로 최대 170초가 걸렸다.
+  못했습니다 — 한 일이 없었다는 뜻이 아닙니다"), 그리고 다음 수 — 멈춘 예산을 그 도구의 기본값과 견줘 가른다
+  (`docs/specs/2026-12-22-delegation-time-budget.md`). 이어갈 세션이 있으면(붙인 id → `/grok:resume`, resume → 그 세션을 다시
+  resume, continue → continue로): 예산이 기본값보다 짧았으면 ① 한 작업이었다면 그 세션을 이어 `timeout_ms`를 기본값 이상으로(값을
+  댄다) ② 독립인 부분이 여럿이었다면 나눠 병렬로(주장 넷을 한 verify로 428초, 하나씩 병렬로 최대 170초) ③ 또는 이어서 "조사를 멈추고
+  지금까지 알아낸 것을 정리하라" ④ 다음 요청에는 본문 대신 경로. 기본값 이상이었으면 늘리라는 줄 없이 ①②③(나누기·정리·경로) — 멈출
+  때마다 올리는 사다리를 열지 않는다. 이을 세션이 없으면(시작 전에 멈췄거나 포크·세션을 못 찾은 resume) 그렇게 말하고 나누기와 경로,
+  기본값보다 짧았으면 기본값 이상으로. v0.2.64의 "여러 갈래 요청은 예산을 늘리기보다 나누는 편이 빨랐다"는 없앴다.
 - **git으로 읽지 못한 폴더.** HEAD를 읽지 못한 폴더가 있고(`committed`가 없다 — 저장소가 아니거나 커밋이 없거나 git이 실패했다) 기록을
   읽었으면, timeout이 아닌 결말의 `message`가 `filesWritten`을 가리킨다(쓰기가 없으면 "기록에 grok의 쓰기·편집 도구 호출이 없었다") —
   기록이 보지 못하는 것(셸·MCP·하위 에이전트)도 함께 말한다. 기록을 읽지 못했으면 문장을 붙이지 않는다(가리킬 `filesWritten`이 없다).
@@ -467,7 +471,7 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   하지 않는다** — Claude/사람이 diff를 검토한 뒤에만 커밋(`docs/05-routing-policy.md`).
 - 실행 전 `checkAuth(mode, ...)`로 인증을 선행 확인 — 실패 시 subprocess를 아예
   띄우지 않고 `isError: true`로 안내 메시지만 반환.
-- `r.timedOut`이면 기본 `status: "timeout"`(설정 가능한 타임아웃, 기본 180초, 초과 시
+- `r.timedOut`이면 기본 `status: "timeout"`(설정 가능한 타임아웃, 기본 delegate 600초·verify 900초·plan 1200초, 초과 시
   SIGKILL). 단, 타임아웃 런의 stderr에 device-OAuth 플로우 마커(`DEVICE_AUTH_SIGNALS`)가
   보이면 `timeout`이 아니라 `auth_error`로 분류한다(아래 "분류 순서" 참고). grok이 끝난(또는 캡이
   터진) 뒤에는 자손이 파이프를 쥐고 있어도 호출이 `EXIT_GRACE_MS` 안에 끝난다(A41 — 전에는 그 자손이 사는 동안).
@@ -896,7 +900,7 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
   규칙과는 겹치지 않는다(그쪽은 위치 인자가 있어야 한다). 거부 목록과는 겹칠 수 있다 — 거부 목록은 `-w`·`-r`·`--fork`나 숨은 플래그의
   값을 위치 인자로 읽으므로(`["-w","dashboard"]`) 먼저 도는 거부 목록의 메시지를 받는다.
 - **timeout(`status: "timeout"`):** `timeout_ms` 초과 시 프로세스를 종료하고 안내 반환.
-  기본 60초 — 대개 짧은 조회성 명령이라 delegate(180초)보다 짧게 잡았다.
+  기본 60초 — 대개 짧은 조회성 명령이라 위임 도구들(600–1200초)보다 짧게 잡았다.
 - 항상 `--no-auto-update`를 앞에 붙여 실행한다(절대 원칙 #3). grok stdout/stderr는
   끝부분만 잘라 반환한다(토큰 절약, 코딩 컨벤션 — raw 덤프 금지).
 
@@ -918,7 +922,7 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
   유효한지 확인하세요."
 - 타임아웃(v0.2.64, `delegate.ts`의 `timeoutMessage`): "Grok Build 작업이 {N}초 예산(timeout_ms) 안에 끝나지 않아 래퍼가
   멈췄습니다 — 그때 grok은 아직 일하는 중이었습니다." 뒤에 grok이 한 일이 있는 곳(`partial`·`filesWritten`, 또는 읽지 못했다는 것)과
-  다음 수 ①②③ — 위 "세션 기록에서 읽는 것".
+  다음 수 — 멈춘 예산이 그 도구의 기본값보다 짧았으면 기본값 이상으로 이어가기가 첫 수다. 위 "세션 기록에서 읽는 것".
 - CLI 미설치/PATH 누락: `GROK_NOT_INSTALLED_MESSAGE` — POSIX는 `curl … install.sh`,
   Windows는 `irm https://x.ai/cli/install.ps1 | iex` (`auth.ts` `grokNotInstalledMessage`).
 - cwd 오류: "cwd는 절대 경로여야 합니다." / "cwd 디렉토리가 존재하지 않거나

@@ -17,7 +17,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { checkAuth, defaultAuthDeps } from './auth.js';
-import { runDelegate, defaultSpawn, MAX_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE } from './delegate.js';
+import { runDelegate, defaultSpawn, MAX_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE } from './delegate.js';
 import { runGrokCli, promptGrokSends } from './grok-cli.js';
 import { recordDelegation } from './history.js';
 import { readHistory, summarizeHistory } from './usage.js';
@@ -164,11 +164,17 @@ const SIZING_GUIDANCE = 'Sizing (measured 2026-12-21, grok 1.0.116): one claim o
   + 'separate calls in parallel — four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code '
   + 'moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to '
   + 'read rather than pasting file bodies into the prompt: pasted bodies were slower and used more tokens, and one such run '
-  + 'reported a file write it never made. After a timeout, resume its session and ask grok to stop and write up what it '
-  + 'has, or split the request — for a many-part request that worked where raising timeout_ms did not.';
-const TIMEOUT_MS_DESCRIPTION = 'Default 180000 (3 min). Measured completed runs (2026-11/12): verify p50 about 220 s, 60% '
-  + 'over 180 s; plan p50 about 300 s; delegate p50 about 140 s. Split a many-part request rather than raise this. At most '
-  + '2147483647 (a longer timer fires at once — A46).';
+  + 'reported a file write it never made. After a timeout, its message gives the next moves: a single task cut short '
+  + 'below the tool\'s default budget can resume the session with at least that default; a many-part request is split '
+  + '(a larger budget alone did not finish those); or resume and ask grok to stop and write up what it has. ';
+// docs/specs/2026-12-22-delegation-time-budget.md — the owner asked to raise the limit; Claude and Grok agreed this text
+// (Grok's round-2 edit). The defaults are delegate.ts DEFAULT_TIMEOUT_MS; callers chose timeout_ms on 647 of 650 recorded
+// calls, so this sentence is what moves the budget a caller gives.
+const TIMEOUT_MS_DESCRIPTION = `Default per tool: delegate ${DEFAULT_TIMEOUT_MS.delegate}, verify ${DEFAULT_TIMEOUT_MS.verify}, `
+  + `plan ${DEFAULT_TIMEOUT_MS.plan}. Measured completed runs (2026-11/12): delegate p50 140 s, p95 430 s; verify p50 220 s, `
+  + 'p95 700 s; plan p50 300 s, p95 850 s. Give one task at least the default; a long verify can pass 1200000. A long '
+  + 'budget does not block: Claude Code moves a call past 120 s to the background. Split a many-part request into parallel '
+  + 'calls — a larger budget alone did not finish those. At most 2147483647 (a longer timer fires at once — A46).';
 
 export function buildServer(
   mode: AuthMode,

@@ -48,8 +48,10 @@ trust with bad-fit delegations.
 12. Size each call: one claim or task per call, and give file paths rather than pasting file bodies. If a result is a
     **`timeout`**, grok was still working when its budget ran out. Return its `message`, `partial` (an unfinished
     snapshot, not a verdict) and **`filesWritten`** to your caller, and say which files grok wrote. Do not raise
-    `timeout_ms` and retry: your caller decides whether to resume the session to have grok write up what it found, or
-    to split the work. Every result except `auth_error` can carry `filesWritten`. That is the files grok's own
+    `timeout_ms` and retry on your own: another budget is your caller's to spend. Your caller decides. It can resume
+    one task with at least the tool's default `timeout_ms` (delegate 600000, verify 900000, plan 1200000) when the
+    budget that ran out was below it. It can split independent parts into parallel calls. Or it can resume the session
+    to have grok write up what it found. Every result except `auth_error` can carry `filesWritten`. That is the files grok's own
     write/edit tools wrote, also outside a git repository where `filesChanged` stays empty. An absent `filesWritten`
     means the record could not be read, not that no files were written.
 

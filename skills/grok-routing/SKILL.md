@@ -64,8 +64,10 @@ budget while grok was still working):
 - **Give paths, not file bodies.** Let grok read the files. A run with a file pasted into the prompt was slower and used
   more tokens, and one such run reported writing a file it never wrote. A request over 20,000 characters still runs, but
   its result's `message` ends with a note about this.
-- **Budget (`timeout_ms`, default 180 s).** Completed runs took a median of about 220 s for verify (60% ran over 180 s),
-  300 s for plan and 140 s for delegate. For a many-part request, split it rather than raise the budget.
+- **Budget (`timeout_ms`).** The default is per tool: delegate 600 s, verify 900 s, plan 1200 s. Completed runs took a
+  median of about 140 s for delegate, 220 s for verify and 300 s for plan, and 95% finished within about 430 s, 700 s
+  and 850 s. Give one task at least the default; a long verify can take 1200 s. A long budget does not block this
+  session. A larger budget alone did not finish many-part requests, so split those.
 
 **Do not make coding edits through `grok_cli` / `/grok:cli`.** A passthrough that carries a
 prompt is a real grok turn: the pre-delegate auth hook gates it and delegation history records it
@@ -105,8 +107,9 @@ External orchestrators: copy the loop in `examples/orchestrator-consumer.md` and
    `message` and stop — do not report the run as done. A `timeout` stopped grok mid-work. When grok's session record
    could be read, the result carries **`partial`**: the tool calls made, the last message, and the end of grok's
    reasoning summary in `reasoningTail` (an unfinished snapshot, not a verdict — never report it as one). It also carries
-   **`filesWritten`**. Review those files before anything else, then follow the steps the message lists: resume the
-   session to have grok write up what it found, or split the request. Every result except `auth_error` can carry
+   **`filesWritten`**. Review those files before anything else, then follow the steps the message lists. If the budget
+   was below the tool's default, a single task can resume the session with at least that default. A many-part request
+   is split, or the session resumed to have grok write up what it found. Every result except `auth_error` can carry
    `filesWritten` — the files grok's own write/edit tools wrote, even outside a git repository, where `filesChanged` stays
    empty. Files written by shell commands, MCP tools or sub-agents are not in it, and an absent `filesWritten` means the
    record could not be read, not that no files were written. When `status` is `completed`, show `summary`,

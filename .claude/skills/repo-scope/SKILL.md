@@ -23,7 +23,9 @@ opening a PR — having a queue is not standing authorization to work through it
 ## Before answering "what's next"
 
 1. Read the `현재 상태` block in root `CLAUDE.md`, then `docs/10-service-audit-queue.md`
-   (open defects), then `docs/09-scope-and-residuals.md` (scope).
+   (open defects), then `docs/09-scope-and-residuals.md` (scope). Then list open PRs (`gh pr list`): a
+   Dependabot PR is agent work (root `CLAUDE.md`), and any other open PR belongs in the answer by number. The
+   2026-12-21 check answered "nothing" while two were open, one of them a critical Dependabot alert.
 2. Classify every residual before mentioning it. Never present an unclassified list:
 
 | Class | Meaning | May you open a PR? |

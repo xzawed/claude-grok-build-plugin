@@ -25482,7 +25482,7 @@ var FILE_EXTENSIONS = /* @__PURE__ */ new Set([
 ]);
 var CLAIMS_WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|creat(?:e|ed|es|ing)|sav(?:e|ed|es|ing))\b/i;
 var URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
-var NAMED_FILE = /[\w.\\/-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
+var NAMED_FILE = /(?:\b[A-Za-z]:(?=[\\/]))?[\w.\\/~-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
 function claimedWrites(report) {
   const names = [];
   for (const c of report.checklist) {
@@ -25501,7 +25501,7 @@ function shownWritten(name, written, dirs, platform) {
     const s = p.split("\\").join("/");
     return platform === "win32" ? s.toLowerCase() : s;
   };
-  const n = norm(name).replace(/^\.\//, "");
+  const n = norm(name).replace(/^~(?=\/)/, "").replace(/^(?:\.?\/)+/, "");
   if (written.some((w) => {
     const x = norm(w);
     return x === n || x.endsWith(`/${n}`);

@@ -6161,6 +6161,20 @@ describe('a timed-out run returns what grok had done, read from its session reco
       expect(r.message).toMatch(/`dict\.md`/);
     });
 
+    // PR review (Cursor Bugbot): the name pattern stopped at a drive's colon, so `C:\…\verdict.md` was claimed as
+    // `\…\verdict.md` — a rooted name no written path ends in after a `/` — and warned though grok's record showed the write.
+    // A name cut at a `~` had the same leading separator.
+    it('no warning for a drive-qualified or home-relative name the record shows', async () => {
+      const drive = 'C:\\work\\proj\\out\\verdict.md';
+      const r = await verify([{ item: `Wrote ${drive} with the verdict` }], `${wrote('c1', drive)}`);
+      expect(r.message ?? '').not.toMatch(SELF);
+      const home = await verify([{ item: 'Saved ~/out/report.json' }], `${wrote('c1', '/home/u/out/report.json')}`);
+      expect(home.message ?? '').not.toMatch(SELF);
+      // The drive is part of the name: another drive's file is not this one.
+      const other = await verify([{ item: `Wrote ${drive}` }], `${wrote('c1', 'D:\\work\\proj\\out\\verdict.md')}`);
+      expect(other.message).toMatch(SELF);
+    });
+
     it('no warning when the file is on disk (a shell command wrote it)', async () => {
       const r = await verify([{ item: 'Created verdict.md via the shell' }], message('done'), ['verdict.md']);
       expect(r.message ?? '').not.toMatch(SELF);
@@ -6197,7 +6211,12 @@ describe('a timed-out run returns what grok had done, read from its session reco
       // Dotted code names: no listed extension, or a listed spelling of code.
       ['Wrote tests using expect.toEqual, path.join, JSON.parse and console.log', 'pass', 'res.json too'],
       ['Saved README.MD', 'pass', ''],
-    ]))).toEqual(['verdict.md', 'out/report.json', 'docs/notes.txt', 'README.MD']);
+      // A drive before a separator, and a home `~`, are part of the name the warning shows (PR review); a letter before a
+      // colon with no separator after it is not a drive.
+      ['Wrote C:\\work\\a.ts', 'pass', 'Note:b.md, item A:c.md, then ~/notes/d.md'],
+    ]))).toEqual([
+      'verdict.md', 'out/report.json', 'docs/notes.txt', 'README.MD', 'C:\\work\\a.ts', 'b.md', 'c.md', '~/notes/d.md',
+    ]);
   });
 
   // §6.4: a request over 20,000 characters gets one sentence of advice at the end of its message — never a refusal.

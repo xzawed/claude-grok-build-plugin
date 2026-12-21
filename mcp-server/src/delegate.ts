@@ -2879,8 +2879,12 @@ const FILE_EXTENSIONS: ReadonlySet<string> = new Set([
 ]);
 const CLAIMS_WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|creat(?:e|ed|es|ing)|sav(?:e|ed|es|ing))\b/i;
 const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
-/** A name with an extension (a letter, then up to seven more), optionally inside a path; the extension is checked after. */
-const NAMED_FILE = /[\w.\\/-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
+/**
+ * A name with an extension (a letter, then up to seven more), optionally inside a path; the extension is checked after. A
+ * drive (`C:` before a separator) and a home `~` stay part of the name — cut there, `C:\…\verdict.md` was claimed as the
+ * rooted `\…\verdict.md` (PR review, Cursor Bugbot). A word before a colon is not a drive: `Note:b.md` names `b.md`.
+ */
+const NAMED_FILE = /(?:\b[A-Za-z]:(?=[\\/]))?[\w.\\/~-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
 
 /** The files a verify run's self-check says it wrote: `pass` items that name a write and a file. */
 export function claimedWrites(report: VerifyReport): string[] {
@@ -2897,10 +2901,16 @@ export function claimedWrites(report: VerifyReport): string[] {
   return names;
 }
 
-/** Whether a claimed name is one grok's record says it wrote (the path ends in it) or is on disk in a folder it worked in. */
+/**
+ * Whether a claimed name is one grok's record says it wrote (the path ends in it, at a segment boundary) or is on disk in a
+ * folder it worked in. A leading `~`, `./` or separator is dropped before the record comparison: whatever the pattern could
+ * not take in front of a name (`$HOME/`, `%USERPROFILE%\`) leaves a separator, and a rooted name no written path ends in
+ * after a `/` would warn about a write the record shows. That makes the comparison looser — a missed warning leaves the
+ * message as it was before this check, a false one tells the caller to doubt a write grok made.
+ */
 function shownWritten(name: string, written: readonly string[], dirs: readonly string[], platform: NodeJS.Platform): boolean {
   const norm = (p: string) => { const s = p.split('\\').join('/'); return platform === 'win32' ? s.toLowerCase() : s; };
-  const n = norm(name).replace(/^\.\//, '');
+  const n = norm(name).replace(/^~(?=\/)/, '').replace(/^(?:\.?\/)+/, '');
   if (written.some((w) => { const x = norm(w); return x === n || x.endsWith(`/${n}`); })) return true;
   try {
     return isAbsolute(name) ? existsSync(name) : dirs.some((d) => existsSync(join(d, name)));

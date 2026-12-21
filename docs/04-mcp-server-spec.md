@@ -364,7 +364,8 @@ resume한 두 실행에서 grok이 앞 실행의 턴 줄까지 기록에서 잃�
   기록이 보지 못하는 것(셸·MCP·하위 에이전트)도 함께 말한다. 기록을 읽지 못했으면 문장을 붙이지 않는다(가리킬 `filesWritten`이 없다).
 - **verify 자기점검 경고.** 끝난 verify에서, 기록을 읽었고 `verification.checklist`의 `pass` 항목이(항목과 note) 쓰기 동사(write·wrote·
   written·create·created·save·saved 등)와 파일 이름(알려진 확장자 — 코드 이름 `path.join`·`expect.toEqual`과 `console.log` 따위는
-  빼고, URL은 지운다)을 함께 담았는데 그 이름이 `filesWritten`의 어느 경로의 끝(구분자 무관, win32는 대소문자 무관)도 아니고 작업
+  빼고, URL은 지운다. 구분자 앞의 드라이브 `C:`와 `~`는 이름에 든다)을 함께 담았는데 그 이름이 `filesWritten`의 어느 경로의 끝(경로 마디
+  경계에서, 구분자 무관, win32는 대소문자 무관, 이름 앞의 `~`·`./`·구분자는 떼고)도 아니고 작업
   폴더(또는 절대 경로)에도 없으면, `message`가 그 이름(셋까지)을 대며 확인되지 않았다고 경고한다. status는 `completed` 그대로다.
   근거: 실제 verify에서 파일 본문을 붙인 요청이 쓰기 호출도 파일도 없이 verdict.md를 썼다고 `pass`했다(2026-12-21, 변형 C).
 - **20,000자를 넘는 요청.** 그대로 실행하고, 결과의 `message` 맨 끝에 붙여 넣기에 대해 잰 것 한 문장을 덧붙인다(auth_error에는 없다).

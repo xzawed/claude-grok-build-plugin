@@ -10,10 +10,13 @@ on:
     branches: [main]
 
 # A new commit on a pull request cancels that pull request's in-progress run.
+# A re-run (run_attempt above 1) never cancels: it joins the same group even for an older commit, and without this
+# check it cancelled the newest commit's run and failed its required checks (measured on PR 250, 2026-12-21). It
+# waits for that run instead.
 # A push to main is grouped by commit SHA, so each main run finishes.
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' && github.run_attempt == '1' }}
 
 jobs:
   mcp-server:

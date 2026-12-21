@@ -6029,6 +6029,113 @@ describe('a timed-out run returns what grok had done, read from its session reco
     expect(refused.r.filesWritten).toBeUndefined();
   });
 
+  // §6.3: outside a git repository `filesChanged` is [] whatever grok did (measured on the v0.2.63 bundle: notes.md written,
+  // filesChanged []). The record names what grok's tools wrote; the message points at it, and says how far it reaches.
+  describe('outside git', () => {
+    const noGit = async (lines: string | null, ending: Partial<SpawnResult>, mkFolder = true) => {
+      const h = newHome();
+      let minted = '';
+      const r = await runDelegate('subscription', input, {
+        ...deps({}),
+        env: { GROK_HOME: h },
+        gitHead: async () => null,
+        spawn: async (args) => {
+          minted = args[args.indexOf('--session-id') + 1];
+          if (mkFolder) {
+            const folder = folderIn(h, minted);
+            if (lines !== null) appendFileSync(join(folder, 'updates.jsonl'), `${lines}\n`);
+          }
+          return { code: 0, stdout: '', stderr: '', timedOut: false, ...ending };
+        },
+      });
+      return r;
+    };
+    const DONE = { code: 0, stdout: okJson({ stopReason: 'end_turn' }) };
+
+    it('names the files grok wrote and points at filesWritten', async () => {
+      const r = await noGit(`${wrote('c1', NOTES)}\n${message('done')}`, DONE);
+      expect(r.status).toBe('completed');
+      expect([r.filesChanged, r.filesWritten]).toEqual([[], [NOTES]]);
+      expect(r.message).toMatch(/git으로 읽지 못해/);
+      expect(r.message).toMatch(/filesWritten/);
+      expect(r.message).toMatch(/셸 명령/);
+    });
+
+    it('with no write on record, says the record shows none — and what it cannot see', async () => {
+      const r = await noGit(message('done'), DONE);
+      expect(r.filesWritten).toEqual([]);
+      expect(r.message).toMatch(/쓰기·편집 도구 호출이 없었습니다/);
+      expect(r.message).toMatch(/셸 명령/);
+    });
+
+    // Unread, filesWritten is absent — "could not read" by docs/04 — and nothing claims the run wrote no file.
+    it('with the record unread too, claims nothing: no filesWritten, no "no writes"', async () => {
+      const r = await noGit(null, DONE);
+      expect(r.filesWritten).toBeUndefined();
+      expect(r.message ?? '').not.toMatch(/호출이 없었습니다|filesWritten/);
+    });
+
+    it('inside a repository the note is not added', async () => {
+      const { r } = await run(`${wrote('c1', NOTES)}\n${message('done')}`, DONE);
+      expect(r.filesWritten).toEqual([NOTES]);
+      expect(r.message ?? '').not.toMatch(/git으로 읽지 못해/);
+    });
+  });
+
+  // §6.3, measured as variant C (2026-12-21, a real verify run): the self-check said `pass` for writing verdict.md, and no
+  // write call and no file existed. The warning rides in the message; `status` stays `completed` (grok did finish).
+  describe('a self-check that claims a write the record and the disk do not show', () => {
+    const roots: string[] = [];
+    afterAll(() => { for (const d of roots) rmSync(d, { recursive: true, force: true }); });
+    const verify = async (items: Array<{ item: string; note?: string; result?: string }>, lines: string | null, onDisk: string[] = []) => {
+      const cwd = mkdtempSync(join(tmpdir(), 'selfcheck-'));
+      roots.push(cwd);
+      for (const f of onDisk) writeFileSync(join(cwd, f), 'x');
+      const report = {
+        summary: 'Checked the claim.',
+        checklist: items.map((i) => ({ item: i.item, result: i.result ?? 'pass', note: i.note ?? '' })),
+        remainingRisks: [],
+      };
+      const { r } = await run(lines, { code: 0, stdout: okJson({ stopReason: 'end_turn', structuredOutput: report }) },
+        { cwd, check: true });
+      return r;
+    };
+    const SELF = /자기점검/;
+
+    it('warns, names the file, and keeps status completed', async () => {
+      const r = await verify([{ item: 'Wrote verdict.md with the verdict' }], message('done'));
+      expect(r.status).toBe('completed');
+      expect(r.message).toMatch(SELF);
+      expect(r.message).toMatch(/verdict\.md/);
+    });
+
+    it('no warning when the record shows the write', async () => {
+      const r = await verify([{ item: 'Write verdict.md with the verdict' }], `${wrote('c1', '/tmp/proj/out/verdict.md')}`);
+      expect(r.message ?? '').not.toMatch(SELF);
+    });
+
+    it('no warning when the file is on disk (a shell command wrote it)', async () => {
+      const r = await verify([{ item: 'Created verdict.md via the shell' }], message('done'), ['verdict.md']);
+      expect(r.message ?? '').not.toMatch(SELF);
+    });
+
+    it('no warning for an item that is not a pass, names no file, or names no write', async () => {
+      const r = await verify([
+        { item: 'Wrote verdict.md', result: 'fail' },
+        { item: 'Saved the results, e.g. in memory' },
+        { item: 'Created the tests with Node.js' },
+        { item: 'Read verdict.md and checked it' },
+        { item: 'Wrote a summary', note: 'see https://x.ai/docs.html' },
+      ], message('done'));
+      expect(r.message ?? '').not.toMatch(SELF);
+    });
+
+    it('no warning when the record could not be read — it cannot tell', async () => {
+      const r = await verify([{ item: 'Wrote verdict.md' }], null);
+      expect(r.message ?? '').not.toMatch(SELF);
+    });
+  });
+
   it('the timeout message for each handle: a minted session, a resumed one, and none', () => {
     expect(timeoutMessage(30_000, 'session', true)).toMatch(/① sessionId/);
     expect(timeoutMessage(30_000, 'resume', true)).toMatch(/① resume한 세션/);

@@ -2829,6 +2829,87 @@ async function noteOffload(
 }
 
 /**
+ * Design 2026-12-21 §6.3: where git could not read a folder grok may have worked in, `filesChanged` is [] whatever grok did
+ * (measured on the v0.2.63 bundle — notes.md written outside a repository, filesChanged []). Say where grok's own record
+ * puts its writes, and how far that record reaches. Only when the record was read: unread, `filesWritten` is absent, which
+ * docs/04 defines as "could not read" — a sentence then would point at nothing (and fired on every unread run outside git).
+ */
+function gitUnreadNote(record: SessionRecord): string {
+  const why = '(저장소가 아니거나, 커밋이 없거나, git이 실패했을 수 있습니다)';
+  const reach = '셸 명령·MCP 도구·하위 에이전트가 쓴 파일은 그 기록에 잡히지 않습니다';
+  return record.writes.length > 0
+    ? `이 폴더는 git으로 읽지 못해${why} filesChanged가 비어 있을 수 있습니다 — grok 자신의 기록에 따른 이 실행의 쓰기는 `
+      + `filesWritten에 있습니다(${reach}).`
+    : `이 폴더는 git으로 읽지 못해${why} filesChanged로는 확인되지 않습니다 — grok 자신의 기록에는 grok의 쓰기·편집 도구 `
+      + `호출이 없었습니다(${reach}).`;
+}
+
+/** Spelled like files, and never a file a self-check wrote: abbreviations and product names. */
+const NOT_FILE_NAMES: ReadonlySet<string> = new Set([
+  'e.g', 'i.e', 'node.js', 'next.js', 'vue.js', 'nuxt.js', 'express.js', 'three.js', 'd3.js', 'chart.js', 'socket.io', 'asp.net',
+]);
+const CLAIMS_WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|creat(?:e|ed|es|ing)|sav(?:e|ed|es|ing))\b/i;
+const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+/** A name with an extension (a letter, then up to seven more), optionally inside a path. */
+const NAMED_FILE = /[\w.\\/-]*\w\.[A-Za-z][A-Za-z0-9]{0,7}\b/g;
+
+/** The files a verify run's self-check says it wrote: `pass` items that name a write and a file. */
+export function claimedWrites(report: VerifyReport): string[] {
+  const names: string[] = [];
+  for (const c of report.checklist) {
+    const text = `${c.item} ${c.note}`;
+    if (c.result !== 'pass' || !CLAIMS_WRITE.test(text)) continue;
+    for (const m of text.replace(URL_TOKEN, ' ').matchAll(NAMED_FILE)) {
+      const name = m[0];
+      if (!NOT_FILE_NAMES.has(name.toLowerCase()) && !names.includes(name)) names.push(name);
+    }
+  }
+  return names;
+}
+
+/** Whether a claimed name is one grok's record says it wrote (the path ends in it) or is on disk in a folder it worked in. */
+function shownWritten(name: string, written: readonly string[], dirs: readonly string[], platform: NodeJS.Platform): boolean {
+  const norm = (p: string) => { const s = p.split('\\').join('/'); return platform === 'win32' ? s.toLowerCase() : s; };
+  const n = norm(name).replace(/^\.\//, '');
+  if (written.some((w) => { const x = norm(w); return x === n || x.endsWith(`/${n}`); })) return true;
+  try {
+    return isAbsolute(name) ? existsSync(name) : dirs.some((d) => existsSync(join(d, name)));
+  } catch {
+    return true; // a name the file system refuses is no evidence either way
+  }
+}
+
+/**
+ * Design 2026-12-21 §6.2–6.3 on the result: where git could not read, the pointer to `filesWritten`; on a completed verify
+ * whose record was read, a warning for a `pass` that claims a file neither the record nor the disk shows — measured once
+ * (variant C, a real verify with the file pasted in): no write call, no file, and the self-check said it wrote and re-read
+ * it. `status` stays `completed`: grok finished, and the message is enough for the caller to notice.
+ */
+function noteSessionRecord(
+  result: DelegateResult, record: SessionRecord | undefined,
+  o: { gitUnread: boolean; dirs: string[]; platform: NodeJS.Platform },
+): DelegateResult {
+  if (result.status === 'auth_error') return result;
+  let out = result;
+  // A timeout's own sentence already says where grok's work is, or that it could not be read.
+  if (o.gitUnread && record !== undefined && result.status !== 'timeout') {
+    out = { ...out, message: joinMessage(out.message, gitUnreadNote(record)) };
+  }
+  if (record !== undefined && result.status === 'completed' && result.verification !== undefined) {
+    const missing = claimedWrites(result.verification).filter((name) => !shownWritten(name, record.writes, o.dirs, o.platform));
+    if (missing.length > 0) {
+      const names = missing.slice(0, NAMED_FILES_MAX).map((name) => `\`${name}\``).join(', ');
+      out = {
+        ...out,
+        message: joinMessage(out.message, `⚠️ grok의 자기점검은 파일을 썼다고(pass) 했지만, grok의 세션 기록에 그 쓰기 호출이 없고 `
+          + `작업 폴더에도 그 파일이 없습니다: ${names}. 그 항목은 확인되지 않았습니다 — 결과를 쓰기 전에 직접 확인하세요.`),
+      };
+    }
+  }
+  return out;
+}
+
+/**
  * Whether a plan run wrote. undefined (not false) when the cwd is not a git repo: nothing was verified,
  * and saying "nothing changed" there would be the same silent lie this field exists to end. A42: a plan
  * that COMMITTED wrote files too — its edits left the porcelain listing and `git diff HEAD` exactly as they
@@ -3062,8 +3143,10 @@ export async function runDelegate(
   // A55: a resume grok refused before it began worked in no folder, so it gets no "it worked in that folder" note — the
   // moved session's folder stays named only by a run that may have started (a cap included, said as "may have").
   const started = result.status === 'completed' || !refusedBeforeStart(r);
-  const annotated = annotateResumedCwd(result, input, effectiveCwd,
-    { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true }, sessionsIndex);
+  const annotated = noteSessionRecord(annotateResumedCwd(result, input, effectiveCwd,
+    { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true }, sessionsIndex), record,
+  // `committed` as measured — undefined where a folder's HEAD could not be read (no repository, no commit, git failed).
+  { gitUnread: committed === undefined, dirs: workFolders, platform: deps.platform ?? process.platform });
   // A fork leaves the original session's folder untouched (measured — contract §19), so that folder is not searched for
   // this run's prompt file: its turns and files are an earlier run's, and the fork's folder holds this run's.
   return noteOffload(annotated, prompt, sessionsIndex,

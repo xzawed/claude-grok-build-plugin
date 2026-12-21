@@ -330,14 +330,14 @@ function promiseAllObject(promisesObj) {
 }
 function randomString(length = 10) {
   const chars = "abcdefghijklmnopqrstuvwxyz";
-  let str2 = "";
+  let str3 = "";
   for (let i = 0; i < length; i++) {
-    str2 += chars[Math.floor(Math.random() * chars.length)];
+    str3 += chars[Math.floor(Math.random() * chars.length)];
   }
-  return str2;
+  return str3;
 }
-function esc(str2) {
-  return JSON.stringify(str2);
+function esc(str3) {
+  return JSON.stringify(str3);
 }
 function slugify(input) {
   return input.toLowerCase().trim().replace(/[^\w\s-]/g, "").replace(/[\s_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -451,8 +451,8 @@ var primitiveTypes = /* @__PURE__ */ new Set([
   "symbol",
   "undefined"
 ]);
-function escapeRegex(str2) {
-  return str2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escapeRegex(str3) {
+  return str3.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function clone(inst, def, params) {
   const cl = new inst._zod.constr(def ?? inst._zod.def);
@@ -718,13 +718,13 @@ function getSizableOrigin(input) {
   return "unknown";
 }
 var highSurrogate = /[\uD800-\uDBFF]/;
-function codePointLength(str2) {
-  const units = str2.length;
-  if (!highSurrogate.test(str2))
+function codePointLength(str3) {
+  const units = str3.length;
+  if (!highSurrogate.test(str3))
     return units;
   let count = units;
   for (let i = 0; i < units - 1; i++) {
-    if ((str2.charCodeAt(i) & 64512) === 55296 && (str2.charCodeAt(i + 1) & 64512) === 56320) {
+    if ((str3.charCodeAt(i) & 64512) === 55296 && (str3.charCodeAt(i + 1) & 64512) === 56320) {
       count--;
       i++;
     }
@@ -12591,7 +12591,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   exports._ = _;
   const plus = new _Code("+");
-  function str2(strs, ...args) {
+  function str3(strs, ...args) {
     const expr = [safeStringify(strs[0])];
     let i = 0;
     while (i < args.length) {
@@ -12602,7 +12602,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
     optimize(expr);
     return new _Code(expr);
   }
-  exports.str = str2;
+  exports.str = str3;
   function addCodeArg(code, arg) {
     if (arg instanceof _Code) code.push(...arg._items);
     else if (arg instanceof Name) code.push(arg);
@@ -12635,7 +12635,7 @@ var require_code$1 = /* @__PURE__ */ __commonJSMin(((exports) => {
     if (typeof b == "string" && b[0] === '"' && !(a instanceof Name)) return `"${a}${b.slice(1)}`;
   }
   function strConcat(c1, c2) {
-    return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str2`${c1}${c2}`;
+    return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str3`${c1}${c2}`;
   }
   exports.strConcat = strConcat;
   function interpolate(x) {
@@ -12909,9 +12909,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       const rhs = this.rhs === void 0 ? "" : ` = ${this.rhs}`;
       return `${varKind} ${this.name}${rhs};` + _n;
     }
-    optimizeNames(names, constants3) {
+    optimizeNames(names, constants4) {
       if (!names[this.name.str]) return;
-      if (this.rhs) this.rhs = optimizeExpr(this.rhs, names, constants3);
+      if (this.rhs) this.rhs = optimizeExpr(this.rhs, names, constants4);
       return this;
     }
     get names() {
@@ -12928,9 +12928,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render({ _n }) {
       return `${this.lhs} = ${this.rhs};` + _n;
     }
-    optimizeNames(names, constants3) {
+    optimizeNames(names, constants4) {
       if (this.lhs instanceof code_1.Name && !names[this.lhs.str] && !this.sideEffects) return;
-      this.rhs = optimizeExpr(this.rhs, names, constants3);
+      this.rhs = optimizeExpr(this.rhs, names, constants4);
       return this;
     }
     get names() {
@@ -12989,8 +12989,8 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     optimizeNodes() {
       return `${this.code}` ? this : void 0;
     }
-    optimizeNames(names, constants3) {
-      this.code = optimizeExpr(this.code, names, constants3);
+    optimizeNames(names, constants4) {
+      this.code = optimizeExpr(this.code, names, constants4);
       return this;
     }
     get names() {
@@ -13016,12 +13016,12 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       }
       return nodes.length > 0 ? this : void 0;
     }
-    optimizeNames(names, constants3) {
+    optimizeNames(names, constants4) {
       const { nodes } = this;
       let i = nodes.length;
       while (i--) {
         const n = nodes[i];
-        if (n.optimizeNames(names, constants3)) continue;
+        if (n.optimizeNames(names, constants4)) continue;
         subtractNames(names, n.names);
         nodes.splice(i, 1);
       }
@@ -13068,11 +13068,11 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       if (cond === false || !this.nodes.length) return void 0;
       return this;
     }
-    optimizeNames(names, constants3) {
+    optimizeNames(names, constants4) {
       var _a3;
-      this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants3);
-      if (!(super.optimizeNames(names, constants3) || this.else)) return;
-      this.condition = optimizeExpr(this.condition, names, constants3);
+      this.else = (_a3 = this.else) === null || _a3 === void 0 ? void 0 : _a3.optimizeNames(names, constants4);
+      if (!(super.optimizeNames(names, constants4) || this.else)) return;
+      this.condition = optimizeExpr(this.condition, names, constants4);
       return this;
     }
     get names() {
@@ -13094,9 +13094,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render(opts) {
       return `for(${this.iteration})` + super.render(opts);
     }
-    optimizeNames(names, constants3) {
-      if (!super.optimizeNames(names, constants3)) return;
-      this.iteration = optimizeExpr(this.iteration, names, constants3);
+    optimizeNames(names, constants4) {
+      if (!super.optimizeNames(names, constants4)) return;
+      this.iteration = optimizeExpr(this.iteration, names, constants4);
       return this;
     }
     get names() {
@@ -13131,9 +13131,9 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
     render(opts) {
       return `for(${this.varKind} ${this.name} ${this.loop} ${this.iterable})` + super.render(opts);
     }
-    optimizeNames(names, constants3) {
-      if (!super.optimizeNames(names, constants3)) return;
-      this.iterable = optimizeExpr(this.iterable, names, constants3);
+    optimizeNames(names, constants4) {
+      if (!super.optimizeNames(names, constants4)) return;
+      this.iterable = optimizeExpr(this.iterable, names, constants4);
       return this;
     }
     get names() {
@@ -13172,11 +13172,11 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       (_b = this.finally) === null || _b === void 0 || _b.optimizeNodes();
       return this;
     }
-    optimizeNames(names, constants3) {
+    optimizeNames(names, constants4) {
       var _a3, _b;
-      super.optimizeNames(names, constants3);
-      (_a3 = this.catch) === null || _a3 === void 0 || _a3.optimizeNames(names, constants3);
-      (_b = this.finally) === null || _b === void 0 || _b.optimizeNames(names, constants3);
+      super.optimizeNames(names, constants4);
+      (_a3 = this.catch) === null || _a3 === void 0 || _a3.optimizeNames(names, constants4);
+      (_b = this.finally) === null || _b === void 0 || _b.optimizeNames(names, constants4);
       return this;
     }
     get names() {
@@ -13425,7 +13425,7 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
   function addExprNames(names, from) {
     return from instanceof code_1._CodeOrName ? addNames(names, from.names) : names;
   }
-  function optimizeExpr(expr, names, constants3) {
+  function optimizeExpr(expr, names, constants4) {
     if (expr instanceof code_1.Name) return replaceName(expr);
     if (!canOptimize(expr)) return expr;
     return new code_1._Code(expr._items.reduce((items, c) => {
@@ -13435,13 +13435,13 @@ var require_codegen = /* @__PURE__ */ __commonJSMin(((exports) => {
       return items;
     }, []));
     function replaceName(n) {
-      const c = constants3[n.str];
+      const c = constants4[n.str];
       if (c === void 0 || names[n.str] !== 1) return n;
       delete names[n.str];
       return c;
     }
     function canOptimize(e) {
-      return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants3[c.str] !== void 0);
+      return e instanceof code_1._Code && e._items.some((c) => c instanceof code_1.Name && names[c.str] === 1 && constants4[c.str] !== void 0);
     }
   }
   function subtractNames(names, from) {
@@ -13514,21 +13514,21 @@ var require_util = /* @__PURE__ */ __commonJSMin(((exports) => {
     return (0, codegen_1._)`${topSchemaRef}${schemaPath}${(0, codegen_1.getProperty)(keyword)}`;
   }
   exports.schemaRefOrVal = schemaRefOrVal;
-  function unescapeFragment(str2) {
-    return unescapeJsonPointer(decodeURIComponent(str2));
+  function unescapeFragment(str3) {
+    return unescapeJsonPointer(decodeURIComponent(str3));
   }
   exports.unescapeFragment = unescapeFragment;
-  function escapeFragment(str2) {
-    return encodeURIComponent(escapeJsonPointer(str2));
+  function escapeFragment(str3) {
+    return encodeURIComponent(escapeJsonPointer(str3));
   }
   exports.escapeFragment = escapeFragment;
-  function escapeJsonPointer(str2) {
-    if (typeof str2 == "number") return `${str2}`;
-    return str2.replace(/~/g, "~0").replace(/\//g, "~1");
+  function escapeJsonPointer(str3) {
+    if (typeof str3 == "number") return `${str3}`;
+    return str3.replace(/~/g, "~0").replace(/\//g, "~1");
   }
   exports.escapeJsonPointer = escapeJsonPointer;
-  function unescapeJsonPointer(str2) {
-    return str2.replace(/~1/g, "/").replace(/~0/g, "~");
+  function unescapeJsonPointer(str3) {
+    return str3.replace(/~1/g, "/").replace(/~0/g, "~");
   }
   exports.unescapeJsonPointer = unescapeJsonPointer;
   function eachItem(xs, f) {
@@ -14414,8 +14414,8 @@ var require_json_schema_traverse = /* @__PURE__ */ __commonJSMin(((exports, modu
       post(schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex);
     }
   }
-  function escapeJsonPtr(str2) {
-    return str2.replace(/~/g, "~0").replace(/\//g, "~1");
+  function escapeJsonPtr(str3) {
+    return str3.replace(/~/g, "~0").replace(/\//g, "~1");
   }
 }));
 var require_resolve = /* @__PURE__ */ __commonJSMin(((exports) => {
@@ -15360,9 +15360,9 @@ var require_utils = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       isIPV6: true
     };
   }
-  function findToken(str2, token) {
+  function findToken(str3, token) {
     let ind = 0;
-    for (let i = 0; i < str2.length; i++) if (str2[i] === token) ind++;
+    for (let i = 0; i < str3.length; i++) if (str3[i] === token) ind++;
     return ind;
   }
   function removeDotSegments(path) {
@@ -16177,7 +16177,7 @@ var require_core$3 = /* @__PURE__ */ __commonJSMin(((exports) => {
   const util_1 = require_util();
   const $dataRefSchema = require_data();
   const uri_1 = require_uri();
-  const defaultRegExp = (str2, flags) => new RegExp(str2, flags);
+  const defaultRegExp = (str3, flags) => new RegExp(str3, flags);
   defaultRegExp.code = "new RegExp";
   const META_IGNORE_OPTIONS = [
     "removeAdditional",
@@ -16883,16 +16883,16 @@ var require_multipleOf = /* @__PURE__ */ __commonJSMin(((exports) => {
 }));
 var require_ucs2length = /* @__PURE__ */ __commonJSMin(((exports) => {
   Object.defineProperty(exports, "__esModule", { value: true });
-  function ucs2length(str2) {
-    const len = str2.length;
+  function ucs2length(str3) {
+    const len = str3.length;
     let length = 0;
     let pos = 0;
     let value;
     while (pos < len) {
       length++;
-      value = str2.charCodeAt(pos++);
+      value = str3.charCodeAt(pos++);
       if (value >= 55296 && value <= 56319 && pos < len) {
-        value = str2.charCodeAt(pos);
+        value = str3.charCodeAt(pos);
         if ((value & 64512) === 56320) pos++;
       }
     }
@@ -19603,8 +19603,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
     30,
     31
   ];
-  function date4(str2) {
-    const matches = DATE.exec(str2);
+  function date4(str3) {
+    const matches = DATE.exec(str3);
     if (!matches) return false;
     const year = +matches[1];
     const month = +matches[2];
@@ -19619,8 +19619,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   const TIME = /^(\d\d):(\d\d):(\d\d(?:\.\d+)?)(z|([+-])(\d\d)(?::?(\d\d))?)?$/i;
   function getTime(strictTimeZone) {
-    return function time3(str2) {
-      const matches = TIME.exec(str2);
+    return function time3(str3) {
+      const matches = TIME.exec(str3);
       if (!matches) return false;
       const hr = +matches[1];
       const min = +matches[2];
@@ -19657,8 +19657,8 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   const DATE_TIME_SEPARATOR = /t|\s/i;
   function getDateTime(strictTimeZone) {
     const time3 = getTime(strictTimeZone);
-    return function date_time(str2) {
-      const dateTime = str2.split(DATE_TIME_SEPARATOR);
+    return function date_time(str3) {
+      const dateTime = str3.split(DATE_TIME_SEPARATOR);
       return dateTime.length === 2 && date4(dateTime[0]) && time3(dateTime[1]);
     };
   }
@@ -19679,13 +19679,13 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
   }
   const NOT_URI_FRAGMENT = /\/|:/;
   const URI = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/?\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
-  function uri(str2) {
-    return NOT_URI_FRAGMENT.test(str2) && URI.test(str2);
+  function uri(str3) {
+    return NOT_URI_FRAGMENT.test(str3) && URI.test(str3);
   }
   const BYTE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/gm;
-  function byte(str2) {
+  function byte(str3) {
     BYTE.lastIndex = 0;
-    return BYTE.test(str2);
+    return BYTE.test(str3);
   }
   const MIN_INT32 = -(2 ** 31);
   const MAX_INT32 = 2 ** 31 - 1;
@@ -19699,10 +19699,10 @@ var require_formats = /* @__PURE__ */ __commonJSMin(((exports) => {
     return true;
   }
   const Z_ANCHOR = /[^\\]\\Z/;
-  function regex(str2) {
-    if (Z_ANCHOR.test(str2)) return false;
+  function regex(str3) {
+    if (Z_ANCHOR.test(str3)) return false;
     try {
-      new RegExp(str2);
+      new RegExp(str3);
       return true;
     } catch (e) {
       return false;
@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.63";
+  return "0.2.64";
 }
 
 // src/auth.ts
@@ -22474,10 +22474,10 @@ function defaultAuthDeps(env = process.env) {
 import { spawn, execFile as execFile2 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { promisify as promisify2 } from "node:util";
-import { constants as constants2, statSync as statSync3, lstatSync, existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync4, mkdtempSync as mkdtempSync2, writeFileSync as writeFileSync2, rmSync as rmSync2 } from "node:fs";
-import { lstat, open as open3, readlink } from "node:fs/promises";
+import { constants as constants3, statSync as statSync3, lstatSync as lstatSync2, existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync4, mkdtempSync as mkdtempSync2, writeFileSync as writeFileSync2, rmSync as rmSync2 } from "node:fs";
+import { lstat as lstat2, open as open4, readlink } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
-import { basename as basename2, isAbsolute as isAbsolute2, join as join7, win32 as win322 } from "node:path";
+import { basename as basename2, isAbsolute as isAbsolute2, join as join8, win32 as win322 } from "node:path";
 
 // src/usage.ts
 import { readFileSync as readFileSync2 } from "node:fs";
@@ -23768,6 +23768,139 @@ function startSignInWatch(logPath, pidOf, onSignIn, pollMs = SIGN_IN_POLL_MS) {
   } };
 }
 
+// src/session-record.ts
+import { constants as constants2 } from "node:fs";
+import { lstatSync } from "node:fs";
+import { lstat, open as open3 } from "node:fs/promises";
+import { join as join7 } from "node:path";
+var UPDATES_FILE = "updates.jsonl";
+var UPDATES_READ_MAX_BYTES = 32 * 1024 * 1024;
+var WRITE_KINDS = /* @__PURE__ */ new Set(["write", "edit"]);
+var MEDIA_OUTPUT = /^Image/;
+var READ_FLAGS = constants2.O_RDONLY | (constants2.O_NONBLOCK ?? 0) | (constants2.O_NOFOLLOW ?? 0);
+var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var str = (v) => typeof v === "string" ? v : void 0;
+function parseSessionRecord(text) {
+  const calls = /* @__PURE__ */ new Map();
+  let anonymous = 0;
+  let recognised = 0;
+  const writes = [];
+  const media = [];
+  const messages = [];
+  const thoughts = [];
+  let previous;
+  const callOf = (id) => {
+    let c = calls.get(id);
+    if (!c) {
+      c = { completed: false, started: false };
+      calls.set(id, c);
+    }
+    return c;
+  };
+  const complete = (c, rawOutput) => {
+    if (c.completed) return;
+    c.completed = true;
+    const tool = c.meta;
+    if (tool && tool.read_only !== true && WRITE_KINDS.has(str(tool.kind) ?? "")) {
+      const path = str(c.rawInput?.file_path) ?? str(c.rawInput?.target_file);
+      if (path !== void 0 && !writes.includes(path)) writes.push(path);
+    }
+    if (isObj(rawOutput) && MEDIA_OUTPUT.test(str(rawOutput.type) ?? "")) {
+      const path = str(rawOutput.path);
+      if (path !== void 0 && !media.some((m) => m.path === path)) {
+        const folder = str(rawOutput.session_folder);
+        const name = str(rawOutput.filename);
+        media.push(folder !== void 0 && name !== void 0 ? { path, sessionPath: `${folder}/${name}` } : { path });
+      }
+    }
+  };
+  for (const raw of text.split("\n")) {
+    const lineText = raw.endsWith("\r") ? raw.slice(0, -1) : raw;
+    if (lineText === "") continue;
+    let update;
+    try {
+      const entry = JSON.parse(lineText);
+      const params = isObj(entry) ? entry.params : void 0;
+      update = isObj(params) && isObj(params.update) ? params.update : void 0;
+    } catch {
+      update = void 0;
+    }
+    const kind = update ? str(update.sessionUpdate) : void 0;
+    if (!update || kind === void 0) {
+      previous = void 0;
+      continue;
+    }
+    recognised += 1;
+    const id = str(update.toolCallId);
+    const toolMeta = isObj(update._meta) && isObj(update._meta["x.ai/tool"]) ? update._meta["x.ai/tool"] : void 0;
+    if (kind === "tool_call") {
+      if (id === void 0) anonymous += 1;
+      const c = id === void 0 ? { completed: false, started: false } : callOf(id);
+      c.started = true;
+      c.meta ??= toolMeta;
+      if (isObj(update.rawInput)) c.rawInput ??= update.rawInput;
+      if (update.status === "completed") complete(c, update.rawOutput);
+    } else if (kind === "tool_call_update" && id !== void 0) {
+      const c = callOf(id);
+      c.meta ??= toolMeta;
+      if (isObj(update.rawInput)) c.rawInput ??= update.rawInput;
+      if (update.status === "completed") complete(c, update.rawOutput);
+    } else if (kind === "agent_message_chunk" || kind === "agent_thought_chunk") {
+      const piece = isObj(update.content) ? str(update.content.text) : void 0;
+      if (piece !== void 0) {
+        const into = kind === "agent_message_chunk" ? messages : thoughts;
+        if (previous === kind && into.length > 0) into[into.length - 1] += piece;
+        else into.push(piece);
+      }
+    }
+    previous = kind;
+  }
+  if (recognised === 0) return void 0;
+  let started = anonymous;
+  for (const c of calls.values()) if (c.started) started += 1;
+  const record2 = { toolCalls: started, writes, media };
+  const last = messages.length > 0 ? messages[messages.length - 1] : "";
+  if (last !== "") record2.lastMessage = last;
+  const reasoning = thoughts.filter((t) => t !== "").join("\n\n");
+  if (reasoning !== "") record2.reasoning = reasoning;
+  return record2;
+}
+function updatesSize(folder) {
+  try {
+    const st = lstatSync(join7(folder, UPDATES_FILE));
+    return st.isFile() ? st.size : 0;
+  } catch {
+    return 0;
+  }
+}
+async function readSessionRecord(folder, fromByte, maxBytes = UPDATES_READ_MAX_BYTES) {
+  const path = join7(folder, UPDATES_FILE);
+  try {
+    if (!(await lstat(path)).isFile()) return void 0;
+    const fh = await open3(path, READ_FLAGS);
+    try {
+      const st = await fh.stat();
+      if (!st.isFile() || st.size <= fromByte || st.size - fromByte > maxBytes) return void 0;
+      const read = async (start, length) => {
+        const buf = Buffer.alloc(length);
+        let got = 0;
+        while (got < length) {
+          const { bytesRead } = await fh.read(buf, got, length - got, start + got);
+          if (bytesRead === 0) break;
+          got += bytesRead;
+        }
+        return buf.subarray(0, got);
+      };
+      if (fromByte > 0 && (await read(fromByte - 1, 1))[0] !== 10) return void 0;
+      return parseSessionRecord((await read(fromByte, st.size - fromByte)).toString("utf8"));
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    return void 0;
+  }
+}
+
 // src/delegate.ts
 var execFileAsync2 = promisify2(execFile2);
 var DEVICE_AUTH_SIGNALS = [
@@ -23801,7 +23934,7 @@ function sandboxSourcesFor(input, env, cwd, platform = process.platform) {
   const fromEnv = key === void 0 ? void 0 : env[key];
   let configPath;
   try {
-    configPath = join7(grokHomeFor(env, cwd, platform), "config.toml");
+    configPath = join8(grokHomeFor(env, cwd, platform), "config.toml");
   } catch {
   }
   return {
@@ -23952,7 +24085,7 @@ var AUTH_CAVEAT_NOTE = '\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB3
 var DOT_CWD_MAX_BYTES = 8192;
 function readLongNameCwdFile(path) {
   try {
-    const st = lstatSync(path);
+    const st = lstatSync2(path);
     if (!st.isFile() || st.size > DOT_CWD_MAX_BYTES) return void 0;
     const cwd = readFileSync4(path, "utf8").replace(/[\r\n]+$/, "");
     return win322.isAbsolute(cwd) ? cwd : void 0;
@@ -23961,7 +24094,7 @@ function readLongNameCwdFile(path) {
   }
 }
 function defaultSessionsIndex(env = process.env, baseDir) {
-  const root = join7(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "sessions");
+  const root = join8(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "sessions");
   return {
     listSessionDirs: () => {
       try {
@@ -23972,13 +24105,13 @@ function defaultSessionsIndex(env = process.env, baseDir) {
     },
     sessionDirHasId: (dir, id) => {
       try {
-        return existsSync3(join7(root, dir, id));
+        return existsSync3(join8(root, dir, id));
       } catch {
         return false;
       }
     },
-    sessionFolder: (dir, id) => join7(root, dir, id),
-    readLongNameCwd: (dir) => readLongNameCwdFile(join7(root, dir, ".cwd"))
+    sessionFolder: (dir, id) => join8(root, dir, id),
+    readLongNameCwd: (dir) => readLongNameCwdFile(join8(root, dir, ".cwd"))
   };
 }
 function findSessionDir(sessionId, index) {
@@ -24194,14 +24327,14 @@ async function untrackedState(root, statusZ, maxFiles) {
   const paths = untrackedPaths(statusZ);
   for (let i = 0; i < paths.length; i += UNTRACKED_READ_BATCH) {
     const batch = paths.slice(i, i + UNTRACKED_READ_BATCH);
-    const stats = await Promise.all(batch.map((rel) => lstat(join7(root, rel)).catch(() => null)));
+    const stats = await Promise.all(batch.map((rel) => lstat2(join8(root, rel)).catch(() => null)));
     const bodies = await Promise.all(batch.map((rel, k) => {
       const st = stats[k];
       if (!st) return null;
-      if (st.isSymbolicLink()) return readlink(join7(root, rel)).catch(() => null);
+      if (st.isSymbolicLink()) return readlink(join8(root, rel)).catch(() => null);
       if (i + k >= maxFiles || !st.isFile() || st.size > budget) return null;
       budget -= st.size;
-      return readExactly(join7(root, rel), st.size);
+      return readExactly(join8(root, rel), st.size);
     }));
     batch.forEach((rel, k) => {
       const st = stats[k];
@@ -24215,10 +24348,10 @@ async function untrackedState(root, statusZ, maxFiles) {
   }
   return hash.digest("hex");
 }
-var READ_FLAGS = constants2.O_RDONLY | (constants2.O_NONBLOCK ?? 0) | (constants2.O_NOFOLLOW ?? 0);
+var READ_FLAGS2 = constants3.O_RDONLY | (constants3.O_NONBLOCK ?? 0) | (constants3.O_NOFOLLOW ?? 0);
 async function readExactly(path, size) {
   try {
-    const fh = await open3(path, READ_FLAGS);
+    const fh = await open4(path, READ_FLAGS2);
     try {
       if (!(await fh.stat()).isFile()) return null;
       const buf = Buffer.alloc(size);
@@ -24461,9 +24594,30 @@ function planMessage(planWroteFiles, committed, moved, worktreePath) {
   return {};
 }
 var PLAN_WROTE_MESSAGE = "\u26A0\uFE0F plan\uC740 \uC77D\uAE30 \uC804\uC6A9\uC774\uC5B4\uC57C \uD558\uC9C0\uB9CC \uC791\uC5C5 \uD2B8\uB9AC\uAC00 \uBCC0\uACBD\uB410\uC2B5\uB2C8\uB2E4. \uCEE4\uBC0B \uC804\uC5D0 `git status`/`git diff`\uB85C \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694. \uACA9\uB9AC\uAC00 \uD544\uC694\uD558\uBA74 `grok_build_delegate`\uB97C `worktree: true`\uB85C \uC4F0\uC138\uC694.";
-function timeoutMessage(timeoutMs, mintedSessionId) {
-  const base = `Grok Build \uC791\uC5C5\uC774 ${Math.round(timeoutMs / 1e3)}\uCD08 \uB0B4\uC5D0 \uB05D\uB098\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uBC94\uC704\uB97C \uC904\uC774\uAC70\uB098 timeout_ms\uB97C \uB298\uB824 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.`;
-  return mintedSessionId ? `${base} \uC774 \uC2E4\uD589\uC758 \uC138\uC158 id\uAC00 sessionId\uB85C \uD568\uAED8 \uBC18\uD658\uB418\uBBC0\uB85C, \`/grok:resume\`\uC73C\uB85C \uC774\uC5B4\uAC08 \uC218 \uC788\uC2B5\uB2C8\uB2E4.` : base;
+var PARTIAL_MESSAGE_MAX_CHARS = 2e3;
+var PARTIAL_REASONING_MAX_CHARS = 4e3;
+var REASONING_LABEL = "[Grok\uC758 \uCD94\uB860 \uC694\uC57D \u2014 \uAC80\uC99D\uB41C \uD310\uC815\uC774 \uC544\uB2D8] ";
+function timeoutMessage(timeoutMs, next, recordRead) {
+  const happened = `Grok Build \uC791\uC5C5\uC774 ${Math.round(timeoutMs / 1e3)}\uCD08 \uC608\uC0B0(timeout_ms) \uC548\uC5D0 \uB05D\uB098\uC9C0 \uC54A\uC544 \uB798\uD37C\uAC00 \uBA48\uCDC4\uC2B5\uB2C8\uB2E4 \u2014 \uADF8\uB54C grok\uC740 \uC544\uC9C1 \uC77C\uD558\uB294 \uC911\uC774\uC5C8\uC2B5\uB2C8\uB2E4.`;
+  const kept = recordRead ? " \uADF8\uB54C\uAE4C\uC9C0 grok\uC774 \uD55C \uC77C\uC740 partial(\uB3C4\uAD6C \uD638\uCD9C \uC218, \uB9C8\uC9C0\uB9C9 \uBA54\uC2DC\uC9C0, \uCD94\uB860 \uC694\uC57D\uC758 \uB05D)\uC5D0, \uC4F4 \uD30C\uC77C\uC740 filesWritten\uC5D0 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uB05D\uB09C \uD310\uC815\uC774 \uC544\uB2C8\uB77C \uBBF8\uC644\uB8CC \uC2A4\uB0C5\uC0F7\uC785\uB2C8\uB2E4." : " \uADF8\uB54C\uAE4C\uC9C0 grok\uC774 \uD55C \uC77C\uC740 grok\uC758 \uC138\uC158 \uAE30\uB85D\uC5D0\uC11C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 \u2014 \uD55C \uC77C\uC774 \uC5C6\uC5C8\uB2E4\uB294 \uB73B\uC774 \uC544\uB2D9\uB2C8\uB2E4.";
+  const resume = next === "session" ? "sessionId\uB85C \uC774\uC5B4\uC11C(`/grok:resume`)" : next === "resume" ? "resume\uD55C \uC138\uC158\uC744 \uB2E4\uC2DC resume\uD574" : next === "continue" ? "continue\uB85C \uC774\uC5B4\uC11C" : void 0;
+  const split = "\uC11C\uB85C \uB3C5\uB9BD\uC778 \uBD80\uBD84\uC740 \uB098\uB220 \uBCD1\uB82C \uD638\uCD9C\uB85C \uBCF4\uB0B4\uACE0";
+  const paths = "\uD30C\uC77C \uBCF8\uBB38\uC744 \uBD99\uC774\uC9C0 \uB9D0\uACE0 \uACBD\uB85C\uB97C \uC8FC\uC138\uC694";
+  const steps = resume ? ` \uB2E4\uC74C \uC218: \u2460 ${resume} "\uC870\uC0AC\uB97C \uBA48\uCD94\uACE0 \uC9C0\uAE08\uAE4C\uC9C0 \uC54C\uC544\uB0B8 \uAC83\uC744 \uC815\uB9AC\uD558\uB77C"\uACE0 \uC694\uCCAD\uD558\uC138\uC694. \u2461 ${split}, \u2462 ${paths}.` : ` \uC774\uC5B4\uAC08 \uC138\uC158\uC774 \uC5C6\uC2B5\uB2C8\uB2E4(grok\uC774 \uC138\uC158\uC744 \uB9CC\uB4E4\uAE30 \uC804\uC5D0 \uBA48\uCDC4\uAC70\uB098 \uC138\uC158\uC744 \uCC3E\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4). \uB2E4\uC2DC \uBCF4\uB0BC \uB54C\uB294 ${split}, ${paths}.`;
+  return `${happened}${kept}${steps} \uC5EC\uB7EC \uAC08\uB798 \uC694\uCCAD\uC740 \uC608\uC0B0\uC744 \uB298\uB9AC\uAE30\uBCF4\uB2E4 \uB098\uB204\uB294 \uD3B8\uC774 \uC2E4\uCE21\uC5D0\uC11C \uBE68\uB790\uC2B5\uB2C8\uB2E4(\uC8FC\uC7A5 \uB137\uC744 \uD55C \uD638\uCD9C\uB85C 428\uCD08, \uD558\uB098\uC529 \uBCD1\uB82C\uB85C 170\uCD08).`;
+}
+function tailText(s, max) {
+  if (s.length <= max) return s;
+  let cut = s.slice(s.length - max);
+  const first = cut.charCodeAt(0);
+  if (first >= 56320 && first <= 57343) cut = cut.slice(1);
+  return `\u2026${cut}`;
+}
+function partialOf(record2) {
+  const partial2 = { incomplete: true, toolCalls: record2.toolCalls };
+  if (record2.lastMessage !== void 0) partial2.lastMessage = capText(record2.lastMessage, PARTIAL_MESSAGE_MAX_CHARS);
+  if (record2.reasoning !== void 0) partial2.reasoningTail = REASONING_LABEL + tailText(record2.reasoning, PARTIAL_REASONING_MAX_CHARS);
+  return partial2;
 }
 function commitNotice(moved, worktreePath, plan) {
   const lead = plan ? "\u26A0\uFE0F plan\uC740 \uC77D\uAE30 \uC804\uC6A9\uC774\uC5B4\uC57C \uD558\uC9C0\uB9CC \uC774 \uC2E4\uD589\uC774 git \uCEE4\uBC0B\uC744 \uB9CC\uB4E4\uC5C8\uC2B5\uB2C8\uB2E4(\uB610\uB294 HEAD\uB97C \uB2E4\uB978 \uCEE4\uBC0B\uC73C\uB85C \uC62E\uACBC\uC2B5\uB2C8\uB2E4). " : "\u26A0\uFE0F \uC774 \uC704\uC784\uC774 git \uCEE4\uBC0B\uC744 \uB9CC\uB4E4\uC5C8\uC2B5\uB2C8\uB2E4(\uB610\uB294 HEAD\uB97C \uB2E4\uB978 \uCEE4\uBC0B\uC73C\uB85C \uC62E\uACBC\uC2B5\uB2C8\uB2E4). ";
@@ -24526,13 +24680,15 @@ function classifySpawnResult(r, input, ctx) {
         worktreePath
       });
     }
+    const next = mintedSession() !== void 0 ? "session" : input.forkSession === true ? "none" : input.resumeSessionId !== void 0 ? "resume" : input.continueSession ? "continue" : "none";
     return handle({
       status: "timeout",
       mode,
       billing,
-      message: timeoutMessage(timeoutMs, mintedSession()),
+      message: timeoutMessage(timeoutMs, next, ctx.record !== void 0),
       filesChanged,
-      worktreePath
+      worktreePath,
+      ...ctx.record ? { partial: partialOf(ctx.record) } : {}
     });
   }
   let parsed;
@@ -24746,8 +24902,8 @@ function promptArgv(prompt) {
   if (promptFitsArgv(prompt)) return { ok: true, args: [`--single=${prompt}`] };
   let dir;
   try {
-    dir = mkdtempSync2(join7(tmpdir2(), "grok-prompt-"));
-    const file = join7(dir, "prompt.txt");
+    dir = mkdtempSync2(join8(tmpdir2(), "grok-prompt-"));
+    const file = join8(dir, "prompt.txt");
     writeFileSync2(file, prompt, { encoding: "utf8", mode: 384 });
     return { ok: true, args: ["--prompt-file", file], dir };
   } catch (e) {
@@ -24914,16 +25070,35 @@ function sessionFolderOf(sessionId, index) {
   const dir = findSessionDir(sessionId, index);
   return dir === void 0 || !index.sessionFolder ? void 0 : index.sessionFolder(dir, sessionId);
 }
+function recordStartFor(mintedSessionId, input, index) {
+  if (input.forkSession === true) {
+    const original = sessionFolderOf(input.resumeSessionId, index);
+    return mintedSessionId === void 0 || original === void 0 ? void 0 : { fromByte: updatesSize(original) };
+  }
+  if (mintedSessionId !== void 0) return { fromByte: 0 };
+  const folder = sessionFolderOf(input.resumeSessionId, index);
+  return folder === void 0 ? void 0 : { fromByte: updatesSize(folder), folder };
+}
+async function readRunRecord(start, mintedSessionId, index, mintedDir) {
+  if (start === void 0) return void 0;
+  let folder = start.folder;
+  if (folder === void 0) {
+    if (mintedSessionId === void 0 || !index.sessionFolder) return void 0;
+    const dir = mintedDir();
+    folder = dir === void 0 ? void 0 : index.sessionFolder(dir, mintedSessionId);
+  }
+  return folder === void 0 ? void 0 : readSessionRecord(folder, start.fromByte);
+}
 function promptFileNames(folder) {
   try {
-    return readdirSync2(join7(folder, "prompts")).filter((name) => PROMPT_FILE.test(name));
+    return readdirSync2(join8(folder, "prompts")).filter((name) => PROMPT_FILE.test(name));
   } catch {
     return [];
   }
 }
 function stampOf(path) {
   try {
-    const st = lstatSync(path);
+    const st = lstatSync2(path);
     return st.isFile() ? { stamp: `${st.size}:${st.mtimeMs}`, mtimeMs: st.mtimeMs } : void 0;
   } catch {
     return void 0;
@@ -24931,7 +25106,7 @@ function stampOf(path) {
 }
 function historySize(folder) {
   try {
-    const st = lstatSync(join7(folder, "chat_history.jsonl"));
+    const st = lstatSync2(join8(folder, "chat_history.jsonl"));
     return st.isFile() ? st.size : 0;
   } catch {
     return 0;
@@ -24948,15 +25123,15 @@ function offloadSnapshot(mintedSessionId, resumeSessionId, index, fork = false) 
   if (folder === void 0 || resumeSessionId === void 0) return void 0;
   const files = /* @__PURE__ */ new Map();
   for (const name of promptFileNames(folder)) {
-    const s = stampOf(join7(folder, "prompts", name));
+    const s = stampOf(join8(folder, "prompts", name));
     if (s) files.set(name, s.stamp);
   }
   return { sessionId: resumeSessionId, minted: false, files, historyBytes: historySize(folder) };
 }
 async function readRegular(path, read) {
   try {
-    if (!(await lstat(path)).isFile()) return null;
-    const fh = await open3(path, READ_FLAGS);
+    if (!(await lstat2(path)).isFile()) return null;
+    const fh = await open4(path, READ_FLAGS2);
     try {
       const st = await fh.stat();
       if (!st.isFile()) return null;
@@ -25048,7 +25223,7 @@ function opensWithReminder(rest) {
   return rest.startsWith(REMINDER_OPEN, i);
 }
 async function recordedTurns(folder, prompt, fromByte) {
-  const text = await readHistory2(join7(folder, "chat_history.jsonl"), fromByte);
+  const text = await readHistory2(join8(folder, "chat_history.jsonl"), fromByte);
   if (text === null) return null;
   const mentions = MENTION.test(prompt);
   const invokes = prompt.startsWith("/");
@@ -25117,7 +25292,7 @@ async function findOffload(index, sessionIds, snapshot, spawnedAtMs, prompt, mos
     }
     const held = [];
     for (const name of promptFileNames(folder)) {
-      const path = join7(folder, "prompts", name);
+      const path = join8(folder, "prompts", name);
       const now = stampOf(path);
       if (now === void 0) continue;
       const n = Number(PROMPT_FILE.exec(name)?.[1]);
@@ -25180,6 +25355,180 @@ async function noteOffload(result, prompt, index, sessionIds, snapshot, spawnedA
   const skill = found.shown ? found.shown.skill : under && invokes;
   const added = under && !files && !skill ? { files: mentions, skill: invokes } : { files, skill };
   return { ...result, message: joinMessage(result.message, offloadNote(promptBytes, found.files, found.told, found.cut, added)) };
+}
+function gitUnreadNote(record2) {
+  const why = "(\uC800\uC7A5\uC18C\uAC00 \uC544\uB2C8\uAC70\uB098, \uCEE4\uBC0B\uC774 \uC5C6\uAC70\uB098, git\uC774 \uC2E4\uD328\uD588\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4)";
+  const reach = "\uC178 \uBA85\uB839\xB7MCP \uB3C4\uAD6C\xB7\uD558\uC704 \uC5D0\uC774\uC804\uD2B8\uAC00 \uC4F4 \uD30C\uC77C\uC740 \uADF8 \uAE30\uB85D\uC5D0 \uC7A1\uD788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4";
+  return record2.writes.length > 0 ? `\uC774 \uD3F4\uB354\uB294 git\uC73C\uB85C \uC77D\uC9C0 \uBABB\uD574${why} filesChanged\uAC00 \uBE44\uC5B4 \uC788\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 grok \uC790\uC2E0\uC758 \uAE30\uB85D\uC5D0 \uB530\uB978 \uC774 \uC2E4\uD589\uC758 \uC4F0\uAE30\uB294 filesWritten\uC5D0 \uC788\uC2B5\uB2C8\uB2E4(${reach}).` : `\uC774 \uD3F4\uB354\uB294 git\uC73C\uB85C \uC77D\uC9C0 \uBABB\uD574${why} filesChanged\uB85C\uB294 \uD655\uC778\uB418\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 grok \uC790\uC2E0\uC758 \uAE30\uB85D\uC5D0\uB294 grok\uC758 \uC4F0\uAE30\xB7\uD3B8\uC9D1 \uB3C4\uAD6C \uD638\uCD9C\uC774 \uC5C6\uC5C8\uC2B5\uB2C8\uB2E4(${reach}).`;
+}
+var LARGE_REQUEST_CHARS = 2e4;
+function largeRequestNote(chars) {
+  return `\uC694\uCCAD\uC774 ${chars.toLocaleString("en-US")}\uC790\uC785\uB2C8\uB2E4 \u2014 \uC2E4\uCE21(2026-12-21)\uC5D0\uC11C \uD30C\uC77C \uBCF8\uBB38\uC744 \uC694\uCCAD\uC5D0 \uBD99\uC778 \uD638\uCD9C\uC740 grok\uC774 \uACBD\uB85C\uB97C \uBC1B\uC544 \uC9C1\uC811 \uC77D\uC740 \uD638\uCD9C\uBCF4\uB2E4 \uB290\uB9AC\uACE0 \uD1A0\uD070\uC774 \uB354 \uB4E4\uC5C8\uC73C\uBA70, \uD55C \uBC88\uC740 \uC4F0\uC9C0 \uC54A\uC740 \uD30C\uC77C\uC744 \uC37C\uB2E4\uACE0 \uBCF4\uACE0\uD588\uC2B5\uB2C8\uB2E4. \uB2E4\uC74C\uC5D0\uB294 \uBCF8\uBB38 \uB300\uC2E0 \uACBD\uB85C\uB97C \uC8FC\uC138\uC694.`;
+}
+var NOT_FILE_NAMES = /* @__PURE__ */ new Set([
+  "node.js",
+  "next.js",
+  "vue.js",
+  "nuxt.js",
+  "express.js",
+  "three.js",
+  "d3.js",
+  "chart.js",
+  "socket.io",
+  "asp.net",
+  "console.log",
+  "res.json",
+  "req.json",
+  "response.json",
+  "request.json"
+]);
+var FILE_EXTENSIONS = /* @__PURE__ */ new Set([
+  "md",
+  "markdown",
+  "mdx",
+  "txt",
+  "rst",
+  "adoc",
+  "tex",
+  "json",
+  "jsonl",
+  "json5",
+  "yaml",
+  "yml",
+  "toml",
+  "ini",
+  "cfg",
+  "conf",
+  "csv",
+  "tsv",
+  "xml",
+  "html",
+  "htm",
+  "css",
+  "scss",
+  "sass",
+  "less",
+  "js",
+  "mjs",
+  "cjs",
+  "jsx",
+  "ts",
+  "mts",
+  "cts",
+  "tsx",
+  "vue",
+  "svelte",
+  "py",
+  "pyi",
+  "ipynb",
+  "rb",
+  "go",
+  "rs",
+  "java",
+  "kt",
+  "kts",
+  "scala",
+  "swift",
+  "c",
+  "h",
+  "cc",
+  "cpp",
+  "cxx",
+  "hpp",
+  "hh",
+  "cs",
+  "fs",
+  "php",
+  "pl",
+  "lua",
+  "sh",
+  "bash",
+  "zsh",
+  "ps1",
+  "bat",
+  "cmd",
+  "sql",
+  "graphql",
+  "gql",
+  "proto",
+  "dart",
+  "ex",
+  "exs",
+  "erl",
+  "hs",
+  "ml",
+  "r",
+  "jl",
+  "clj",
+  "tf",
+  "hcl",
+  "lock",
+  "log",
+  "patch",
+  "diff",
+  "svg",
+  "png",
+  "jpg",
+  "jpeg",
+  "gif",
+  "webp",
+  "pdf",
+  "gradle",
+  "mk",
+  "cmake",
+  "nix",
+  "zig",
+  "sol"
+]);
+var CLAIMS_WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|creat(?:e|ed|es|ing)|sav(?:e|ed|es|ing))\b/i;
+var URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+var NAMED_FILE = /[\w.\\/-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
+function claimedWrites(report) {
+  const names = [];
+  for (const c of report.checklist) {
+    const text = `${c.item} ${c.note}`;
+    if (c.result !== "pass" || !CLAIMS_WRITE.test(text)) continue;
+    for (const m of text.replace(URL_TOKEN, " ").matchAll(NAMED_FILE)) {
+      const name = m[0];
+      if (!FILE_EXTENSIONS.has(m[1].toLowerCase()) || NOT_FILE_NAMES.has(name.toLowerCase())) continue;
+      if (!names.includes(name)) names.push(name);
+    }
+  }
+  return names;
+}
+function shownWritten(name, written, dirs, platform) {
+  const norm = (p) => {
+    const s = p.split("\\").join("/");
+    return platform === "win32" ? s.toLowerCase() : s;
+  };
+  const n = norm(name).replace(/^\.\//, "");
+  if (written.some((w) => {
+    const x = norm(w);
+    return x === n || x.endsWith(`/${n}`);
+  })) return true;
+  try {
+    return isAbsolute2(name) ? existsSync3(name) : dirs.some((d) => existsSync3(join8(d, name)));
+  } catch {
+    return true;
+  }
+}
+function noteSessionRecord(result, record2, o) {
+  if (result.status === "auth_error") return result;
+  let out = result;
+  if (o.gitUnread && record2 !== void 0 && result.status !== "timeout") {
+    out = { ...out, message: joinMessage(out.message, gitUnreadNote(record2)) };
+  }
+  if (record2 !== void 0 && result.status === "completed" && result.verification !== void 0) {
+    const missing = claimedWrites(result.verification).filter((name) => !shownWritten(name, record2.writes, o.dirs, o.platform));
+    if (missing.length > 0) {
+      const names = missing.slice(0, NAMED_FILES_MAX).map((name) => `\`${name}\``).join(", ");
+      out = {
+        ...out,
+        message: joinMessage(out.message, `\u26A0\uFE0F grok\uC758 \uC790\uAE30\uC810\uAC80\uC740 \uD30C\uC77C\uC744 \uC37C\uB2E4\uACE0(pass) \uD588\uC9C0\uB9CC, grok\uC758 \uC138\uC158 \uAE30\uB85D\uC5D0 \uADF8 \uC4F0\uAE30 \uD638\uCD9C\uC774 \uC5C6\uACE0 \uC791\uC5C5 \uD3F4\uB354\uC5D0\uB3C4 \uADF8 \uD30C\uC77C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: ${names}. \uADF8 \uD56D\uBAA9\uC740 \uD655\uC778\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 \uACB0\uACFC\uB97C \uC4F0\uAE30 \uC804\uC5D0 \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694.`)
+      };
+    }
+  }
+  return out;
 }
 function planWrote(committed, filesChanged, prints) {
   if (committed === true || filesChanged.length > 0) return true;
@@ -25266,6 +25615,7 @@ async function runDelegate(mode, input, deps = {}) {
     ...input.sandbox ? ["--sandbox", input.sandbox] : [],
     ...options.extraArgs
   ];
+  const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
   const spawnedAt = Date.now();
   const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir);
   if (r.spawnError) {
@@ -25286,12 +25636,11 @@ async function runDelegate(mode, input, deps = {}) {
   const planWroteFiles = input.plan ? planWrote(committed, filesChanged, before.map((b, i) => [b.print, after[i].print])) : void 0;
   const moved = movedHeads(workFolders, before, after);
   let mintedFound;
-  const mintedSession = () => {
-    mintedFound ??= { id: findSessionDir(mintedSessionId, sessionsIndex) !== void 0 ? mintedSessionId : void 0 };
-    return mintedFound.id;
-  };
+  const mintedDir = () => (mintedFound ??= { dir: findSessionDir(mintedSessionId, sessionsIndex) }).dir;
+  const mintedSession = () => mintedDir() !== void 0 ? mintedSessionId : void 0;
+  const record2 = r.signInStarted ? void 0 : await readRunRecord(recordStart, mintedSessionId, sessionsIndex, mintedDir);
   const sandbox = sandboxSourcesFor(input, env, effectiveCwd);
-  const result = noteMeasurements(classifySpawnResult(r, input, {
+  const classified = noteMeasurements(classifySpawnResult(r, input, {
     mode,
     billing,
     timeoutMs,
@@ -25301,18 +25650,25 @@ async function runDelegate(mode, input, deps = {}) {
     committed,
     moved,
     mintedSession,
-    sandbox
+    sandbox,
+    record: record2
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
+  const result = record2 && classified.status !== "auth_error" ? { ...classified, filesWritten: record2.writes } : classified;
   if (r.signInStarted) return result;
   const started = result.status === "completed" || !refusedBeforeStart(r);
-  const annotated = annotateResumedCwd(
-    result,
-    input,
-    effectiveCwd,
-    { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true },
-    sessionsIndex
+  const annotated = noteSessionRecord(
+    annotateResumedCwd(
+      result,
+      input,
+      effectiveCwd,
+      { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true },
+      sessionsIndex
+    ),
+    record2,
+    // `committed` as measured — undefined where a folder's HEAD could not be read (no repository, no commit, git failed).
+    { gitUnread: committed === void 0, dirs: workFolders, platform: deps.platform ?? process.platform }
   );
-  return noteOffload(
+  const offloaded = await noteOffload(
     annotated,
     prompt,
     sessionsIndex,
@@ -25320,6 +25676,7 @@ async function runDelegate(mode, input, deps = {}) {
     offloadsBefore,
     spawnedAt
   );
+  return offloaded.status !== "auth_error" && input.prompt.length > LARGE_REQUEST_CHARS ? { ...offloaded, message: joinMessage(offloaded.message, largeRequestNote(input.prompt.length)) } : offloaded;
 }
 function movedHeads(folders, before, after) {
   const moved = [];
@@ -26335,7 +26692,7 @@ function buildStatusSnapshot(auth, usage, billingCaveat, grokHomeNote2) {
 
 // src/config-keys.ts
 import { closeSync, openSync, readSync, statSync as statSync4 } from "node:fs";
-import { join as join8 } from "node:path";
+import { join as join9 } from "node:path";
 var CONFIG_READ_LIMIT_BYTES = 1024 * 1024;
 var CAVEAT_MODEL_LIMIT = 20;
 var CAVEAT_NAME_LIMIT = 200;
@@ -26788,7 +27145,7 @@ var credentialLabel = (c) => {
 };
 function configBillingCaveat(mode, env, deps = defaultBillingCaveatDeps, baseDir) {
   if (mode !== "subscription") return void 0;
-  const configPath = join8(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "config.toml");
+  const configPath = join9(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "config.toml");
   try {
     let text;
     try {
@@ -26832,11 +27189,11 @@ import { isAbsolute as isAbsolute4 } from "node:path";
 var OUTPUT_TAIL = 500;
 var SHOWN_MAX = 20;
 var fail = (message, output) => ({ ok: false, message, ...output ? { outputTail: output.slice(-OUTPUT_TAIL) } : {} });
-var isObj = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+var isObj2 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
 var num2 = (v) => typeof v === "number" && Number.isFinite(v) ? v : void 0;
-var str = (v) => typeof v === "string" ? v : void 0;
+var str2 = (v) => typeof v === "string" ? v : void 0;
 var optNum = (v) => v === void 0 || v === null ? void 0 : num2(v) ?? "unreadable";
-var optStr = (v) => v === void 0 || v === null ? void 0 : str(v) ?? "unreadable";
+var optStr = (v) => v === void 0 || v === null ? void 0 : str2(v) ?? "unreadable";
 function parseJson(text) {
   try {
     return JSON.parse(text);
@@ -26852,7 +27209,7 @@ function sessionUsageArgs(sessionId, turn) {
   return ["usage", "--", sessionId, ...turn === void 0 ? [] : [String(turn)]];
 }
 function tokenCounts(o) {
-  if (!isObj(o)) return void 0;
+  if (!isObj2(o)) return void 0;
   const inputTokens = num2(o.inputTokens);
   const outputTokens = num2(o.outputTokens);
   const totalTokens = num2(o.totalTokens);
@@ -26868,7 +27225,7 @@ function tokenCounts(o) {
 }
 function byModel(o) {
   if (o === void 0) return void 0;
-  if (!isObj(o)) return "unreadable";
+  if (!isObj2(o)) return "unreadable";
   const out = {};
   for (const [model, v] of Object.entries(o)) {
     const c = tokenCounts(v);
@@ -26880,18 +27237,18 @@ function byModel(o) {
 var USAGE_SHAPE = "grok usage\uC758 \uCD9C\uB825\uC774 1.0.92\uC5D0\uC11C \uC7B0 JSON \uBAA8\uC591\uC774 \uC544\uB2D9\uB2C8\uB2E4.";
 function parseSessionUsage(stdout, turn) {
   const j = parseJson(stdout);
-  if (!isObj(j) || typeof j.sessionId !== "string") return fail(USAGE_SHAPE, stdout);
+  if (!isObj2(j) || typeof j.sessionId !== "string") return fail(USAGE_SHAPE, stdout);
   let scope = j.session;
   if (turn !== void 0) {
-    scope = (Array.isArray(j.turns) ? j.turns : []).find((t) => isObj(t) && t.turnNumber === turn);
+    scope = (Array.isArray(j.turns) ? j.turns : []).find((t) => isObj2(t) && t.turnNumber === turn);
     if (scope === void 0) return fail(`grok usage\uC758 \uCD9C\uB825\uC5D0 \uD134 ${turn}\uC774 \uC5C6\uC2B5\uB2C8\uB2E4.`, stdout);
   }
   const counts = tokenCounts(scope);
   if (!counts) return fail("grok usage\uC758 \uCD9C\uB825\uC5D0 \uD1A0\uD070 \uC218\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uB4E4\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", stdout);
-  const models = byModel(isObj(scope) ? scope.modelUsage : void 0);
+  const models = byModel(isObj2(scope) ? scope.modelUsage : void 0);
   if (models === "unreadable") return fail("grok usage\uC758 \uCD9C\uB825\uC5D0 \uBAA8\uB378\uBCC4 \uD1A0\uD070 \uC218\uAC00 1.0.92\uC5D0\uC11C \uC7B0 \uBAA8\uC591\uC73C\uB85C \uB4E4\uC5B4 \uC788\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.", stdout);
   const updatedAt = optStr(j.updatedAt);
-  const model = isObj(scope) ? optStr(scope.primaryModelId) : void 0;
+  const model = isObj2(scope) ? optStr(scope.primaryModelId) : void 0;
   if (updatedAt === "unreadable" || model === "unreadable") return fail(USAGE_SHAPE, stdout);
   return {
     ok: true,
@@ -26909,10 +27266,10 @@ function duArgs() {
 var DU_SHAPE = "grok du --json\uC758 \uCD9C\uB825\uC774 1.0.92\uC5D0\uC11C \uC7B0 JSON \uBAA8\uC591\uC774 \uC544\uB2D9\uB2C8\uB2E4.";
 function parseDu(stdout) {
   const j = parseJson(stdout);
-  const totalBytes = isObj(j) ? num2(j.total_bytes) : void 0;
-  if (!isObj(j) || totalBytes === void 0) return fail(DU_SHAPE, stdout);
+  const totalBytes = isObj2(j) ? num2(j.total_bytes) : void 0;
+  if (!isObj2(j) || totalBytes === void 0) return fail(DU_SHAPE, stdout);
   const dirs = j.top_level_dirs;
-  if (dirs !== void 0 && !(Array.isArray(dirs) && dirs.every((d) => isObj(d) && typeof d.name === "string" && num2(d.bytes) !== void 0))) {
+  if (dirs !== void 0 && !(Array.isArray(dirs) && dirs.every((d) => isObj2(d) && typeof d.name === "string" && num2(d.bytes) !== void 0))) {
     return fail(DU_SHAPE, stdout);
   }
   if (j.worktrees !== void 0 && !Array.isArray(j.worktrees)) return fail(DU_SHAPE, stdout);
@@ -27160,6 +27517,9 @@ var INSIDE_WORKER_REFUSAL = {
   message: "\uC774 grok-build \uC11C\uBC84\uB294 \uC774 \uD50C\uB7EC\uADF8\uC778\uC774 \uB744\uC6B4 Grok \uC6CC\uCEE4 \uC548\uC5D0\uC11C \uC2E4\uD589 \uC911\uC774\uB77C \uC5B4\uB5A4 \uB3C4\uAD6C\uB3C4 \uC2E4\uD589\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC5EC\uAE30\uC11C \uB610 \uB2E4\uB978 Grok\uC744 \uB744\uC6B0\uBA74 \uADF8 \uD3B8\uC9D1\uC740 \uC704\uC784\uD55C \uCABD\uC774 \uAC80\uD1A0\uD558\uB294 \uBC94\uC704 \uBC16\uC5D0 \uB0A8\uC744 \uC218 \uC788\uACE0, \uCFFC\uD130\uB3C4 \uB450 \uBC88 \uC501\uB2C8\uB2E4. \uBC1B\uC740 \uC791\uC5C5\uC740 \uC774 \uB3C4\uAD6C \uC5C6\uC774 \uC9C1\uC811 \uC218\uD589\uD558\uC138\uC694."
 };
 var COMMIT_SIGNALS = 'committed:true means grok made a git commit (this wrapper never does) \u2014 its files are then missing from filesChanged, and message names the folder and the commit to inspect or undo from; absent means it could not be checked, not "no commit". resumedCwd names the folder a resume/continue ran in instead of cwd \u2014 review there (a timed-out run may have stopped before doing anything; a run grok refused before starting has none). Show message whenever a result carries one, completed included: it can also say that the prompt, with any files it @-mentions or skill it invokes, was too long for grok \u2014 its request to the model left out part of the prompt or of what grok added to it \u2014 so the result may not reflect the whole prompt.';
+var RECORD_SIGNALS = `A timeout carries partial \u2014 incomplete: true, toolCalls, lastMessage and reasoningTail (the end of grok's reasoning summary, not a verified verdict) \u2014 when grok's session record could be read. Every result but an auth_error may carry filesWritten: the files grok's own write/edit tools wrote, by grok's session record, also outside a git repository where filesChanged is empty; files a shell command, an MCP tool or a sub-agent wrote are not in it, and an absent filesWritten means the record could not be read, not "no files".`;
+var SIZING_GUIDANCE = "Sizing (measured 2026-12-21, grok 1.0.116): one claim or task per call, and independent ones as separate calls in parallel \u2014 four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to read rather than pasting file bodies into the prompt: pasted bodies were slower and used more tokens, and one such run reported a file write it never made. After a timeout, resume its session and ask grok to stop and write up what it has, or split the request \u2014 for a many-part request that worked where raising timeout_ms did not.";
+var TIMEOUT_MS_DESCRIPTION = "Default 180000 (3 min). Measured completed runs (2026-11/12): verify p50 about 220 s, 60% over 180 s; plan p50 about 300 s; delegate p50 about 140 s. Split a many-part request rather than raise this. At most 2147483647 (a longer timer fires at once \u2014 A46).";
 function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   const server = new McpServer({ name: "grok-build", version: getServerVersion() });
   if (opts.insideWorker) {
@@ -27230,11 +27590,11 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_delegate",
     {
-      description: "Delegate a coding task to Grok Build; returns a summary, changed files (new during run), billing mode, and sessionId when present. " + COMMIT_SIGNALS + " In subscription mode the result may also carry billingCaveat: grok's config.toml gives some model its own key, or one it inherits from [model_providers.<id>], which grok uses before the subscription \u2014 or the file could not be checked (advice only \u2014 nothing is blocked). Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
+      description: "Delegate a coding task to Grok Build; returns a summary, changed files (new during run), billing mode, and sessionId when present. " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + "In subscription mode the result may also carry billingCaveat: grok's config.toml gives some model its own key, or one it inherits from [model_providers.<id>], which grok uses before the subscription \u2014 or the file could not be checked (advice only \u2014 nothing is blocked). Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
       inputSchema: object({
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
-        timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe("Default 180000 (3 min). At most 2147483647 (a longer timer fires at once \u2014 A46)."),
+        timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
         worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
         ...strengthFields,
@@ -27274,7 +27634,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_plan",
     {
-      description: "Ask Grok Build for a plan/approach for a task (passes --permission-mode plan with deny rules for the shell, edits, writes and MCP tools, so grok declines those calls even when the user's own allow rules approve them; reading files still works, and read-only shell commands such as git status are declined too. It also removes grok's scheduled and background tools \u2014 scheduler_create, scheduler_delete, scheduler_list, workflow \u2014 which the deny rules did not cover on older grok: a plan there created a recurring task and started a background workflow, measured). Use before grok_build_delegate to preview grok's approach; returns a plan summary. \u26A0\uFE0F NOT guaranteed read-only: grok enforces the rules, not this wrapper, and the CLI self-updates \u2014 the response reports planWroteFiles and filesChanged, and those are facts about THIS run; check them before treating the tree as untouched. " + COMMIT_SIGNALS + " May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
+      description: "Ask Grok Build for a plan/approach for a task (passes --permission-mode plan with deny rules for the shell, edits, writes and MCP tools, so grok declines those calls even when the user's own allow rules approve them; reading files still works, and read-only shell commands such as git status are declined too. It also removes grok's scheduled and background tools \u2014 scheduler_create, scheduler_delete, scheduler_list, workflow \u2014 which the deny rules did not cover on older grok: a plan there created a recurring task and started a background workflow, measured). Use before grok_build_delegate to preview grok's approach; returns a plan summary. \u26A0\uFE0F NOT guaranteed read-only: grok enforces the rules, not this wrapper, and the CLI self-updates \u2014 the response reports planWroteFiles and filesChanged, and those are facts about THIS run; check them before treating the tree as untouched. " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + "May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
       // A14 (docs/10, MEASURED 2026-09-06): plan advertised three fields with
       // additionalProperties:false while delegate advertised ten, and zod STRIPPED the rest
       // rather than rejecting them — a call passing worktree:true and model:"grok-code" came
@@ -27289,7 +27649,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       inputSchema: object({
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
-        timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe("Default 180000 (3 min). At most 2147483647 (a longer timer fires at once \u2014 A46)."),
+        timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
         worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath. It separates edits for review; it is not a sandbox."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
         ...strengthFields
@@ -27327,11 +27687,11 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_verify",
     {
-      description: "Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer's summary and checklist as text; otherwise verificationError with grok's reason (grok asks the model no second time) and summary is grok's own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects \u2014 measured). " + COMMIT_SIGNALS + " May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
+      description: "Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer's summary and checklist as text; otherwise verificationError with grok's reason (grok asks the model no second time) and summary is grok's own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects \u2014 measured). When a checklist item marked pass says grok wrote a file that neither filesWritten nor the disk shows, message warns that the item is unconfirmed (status stays completed). " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + "May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
       inputSchema: object({
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
-        timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe("Default 180000 (3 min). At most 2147483647 (a longer timer fires at once \u2014 A46)."),
+        timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
         worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
         ...strengthFields,

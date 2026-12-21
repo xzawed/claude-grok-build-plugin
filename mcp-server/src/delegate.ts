@@ -2856,14 +2856,31 @@ export function largeRequestNote(chars: number): string {
     + '직접 읽은 호출보다 느리고 토큰이 더 들었으며, 한 번은 쓰지 않은 파일을 썼다고 보고했습니다. 다음에는 본문 대신 경로를 주세요.';
 }
 
-/** Spelled like files, and never a file a self-check wrote: abbreviations and product names. */
+/**
+ * Spelled like files, and never a file a self-check wrote: product names, and code a checklist quotes (`console.log` — a
+ * `.log` file's spelling). Compared lower-cased.
+ */
 const NOT_FILE_NAMES: ReadonlySet<string> = new Set([
-  'e.g', 'i.e', 'node.js', 'next.js', 'vue.js', 'nuxt.js', 'express.js', 'three.js', 'd3.js', 'chart.js', 'socket.io', 'asp.net',
+  'node.js', 'next.js', 'vue.js', 'nuxt.js', 'express.js', 'three.js', 'd3.js', 'chart.js', 'socket.io', 'asp.net',
+  'console.log', 'res.json', 'req.json', 'response.json', 'request.json',
+]);
+/**
+ * The extensions a claimed file may have — a warning names only what reads as a file. A dotted code name (`path.join`,
+ * `expect.toEqual`, `JSON.parse`) has none of them, so "wrote tests using expect.toEqual" names nothing; a file with an
+ * extension not listed is missed, which leaves the message as it was before this check.
+ */
+const FILE_EXTENSIONS: ReadonlySet<string> = new Set([
+  'md', 'markdown', 'mdx', 'txt', 'rst', 'adoc', 'tex', 'json', 'jsonl', 'json5', 'yaml', 'yml', 'toml', 'ini', 'cfg',
+  'conf', 'csv', 'tsv', 'xml', 'html', 'htm', 'css', 'scss', 'sass', 'less', 'js', 'mjs', 'cjs', 'jsx', 'ts', 'mts', 'cts',
+  'tsx', 'vue', 'svelte', 'py', 'pyi', 'ipynb', 'rb', 'go', 'rs', 'java', 'kt', 'kts', 'scala', 'swift', 'c', 'h', 'cc',
+  'cpp', 'cxx', 'hpp', 'hh', 'cs', 'fs', 'php', 'pl', 'lua', 'sh', 'bash', 'zsh', 'ps1', 'bat', 'cmd', 'sql', 'graphql',
+  'gql', 'proto', 'dart', 'ex', 'exs', 'erl', 'hs', 'ml', 'r', 'jl', 'clj', 'tf', 'hcl', 'lock', 'log', 'patch', 'diff',
+  'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'gradle', 'mk', 'cmake', 'nix', 'zig', 'sol',
 ]);
 const CLAIMS_WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|creat(?:e|ed|es|ing)|sav(?:e|ed|es|ing))\b/i;
 const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
-/** A name with an extension (a letter, then up to seven more), optionally inside a path. */
-const NAMED_FILE = /[\w.\\/-]*\w\.[A-Za-z][A-Za-z0-9]{0,7}\b/g;
+/** A name with an extension (a letter, then up to seven more), optionally inside a path; the extension is checked after. */
+const NAMED_FILE = /[\w.\\/-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
 
 /** The files a verify run's self-check says it wrote: `pass` items that name a write and a file. */
 export function claimedWrites(report: VerifyReport): string[] {
@@ -2873,7 +2890,8 @@ export function claimedWrites(report: VerifyReport): string[] {
     if (c.result !== 'pass' || !CLAIMS_WRITE.test(text)) continue;
     for (const m of text.replace(URL_TOKEN, ' ').matchAll(NAMED_FILE)) {
       const name = m[0];
-      if (!NOT_FILE_NAMES.has(name.toLowerCase()) && !names.includes(name)) names.push(name);
+      if (!FILE_EXTENSIONS.has(m[1].toLowerCase()) || NOT_FILE_NAMES.has(name.toLowerCase())) continue;
+      if (!names.includes(name)) names.push(name);
     }
   }
   return names;

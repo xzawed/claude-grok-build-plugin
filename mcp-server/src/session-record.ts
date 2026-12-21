@@ -28,7 +28,11 @@ export const UPDATES_FILE = 'updates.jsonl';
  */
 export const UPDATES_READ_MAX_BYTES = 32 * 1024 * 1024;
 
-/** The tool kinds (`_meta["x.ai/tool"].kind`) that write a file named in `rawInput`: `write` and `search_replace` (`edit`). */
+/**
+ * The tool kinds (`_meta["x.ai/tool"].kind`) that write a file named in `rawInput`: `write` and `search_replace` (`edit`),
+ * both `read_only: false` (measured). The kind decides and only an explicit `read_only: true` vetoes: a grok that dropped the
+ * flag would otherwise turn every write into "the record shows no write" — a claim, where the rule is to say less.
+ */
 const WRITE_KINDS: ReadonlySet<string> = new Set(['write', 'edit']);
 /** `rawOutput.type` of a generated image: `ImageGen` (image_gen, measured); image_edit's success shape was not measured. */
 const MEDIA_OUTPUT = /^Image/;
@@ -85,7 +89,7 @@ export function parseSessionRecord(text: string): SessionRecord | undefined {
     if (c.completed) return;
     c.completed = true;
     const tool = c.meta;
-    if (tool && tool.read_only === false && WRITE_KINDS.has(str(tool.kind) ?? '')) {
+    if (tool && tool.read_only !== true && WRITE_KINDS.has(str(tool.kind) ?? '')) {
       const path = str(c.rawInput?.file_path) ?? str(c.rawInput?.target_file);
       if (path !== undefined && !writes.includes(path)) writes.push(path);
     }

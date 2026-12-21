@@ -74,6 +74,10 @@
 **Interfaces — Consumes:** Task 1. **Produces:** `PARTIAL_MESSAGE_MAX_CHARS = 2_000`, `PARTIAL_REASONING_MAX_CHARS = 4_000`,
 `REASONING_LABEL`, `timeoutMessage(timeoutMs, next: 'minted' | 'resumed' | 'unknown', recordRead: boolean): string`(export).
 
+> **구현에서 바뀐 것(v0.2.64).** `next`는 `'session' | 'resume' | 'continue' | 'none'`이 됐다 — continue에도 제 문구가 있고, 세션을 만들지 못한
+> 포크는 `'none'`이다. 쓰기 규칙은 설계 §6.1의 `read_only === false`가 아니라 "종류(`write`·`edit`)가 정하고 명시된 `read_only: true`만 뺀다"다
+> (변이 바닥에서 짚었다 — grok이 그 표시를 빼면 옛 규칙은 쓰기를 "없음"으로 읽는다). 근거 `docs/releases/v0.2.64.md`.
+
 - 읽을 세션·시작 바이트(spawn 전): 새 실행 → 발급 id, 0. resume(fork 아님) → 찾은 세션 폴더, `updatesSize`. fork → Task 2 안에서
   쿼터 0 실측으로 정한다(원본 `updates.jsonl`을 복사하는지). continue → 읽지 않음. spawn 뒤 `sessionFolderOf`로 폴더를 다시 찾고 읽는다.
   `signInStarted`·`auth_error`에는 싣지 않는다.

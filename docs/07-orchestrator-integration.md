@@ -98,6 +98,11 @@ HIGH를 켜면 LOW 신호보다 항상 우선: `architecture`, `security`, `regu
    `message`가 따옴표로 실은 말이 기다릴 시간을 대면 그만큼. 같은 응답에 `billingCaveat`가 있으면 설정의 모델 자체 키로 보낸
    요청의 거절일 수 있다 — `message`가 그렇게 덧붙인다. 상태는 `grok_error` 그대로다(v0.2.63, `docs/04`). 429인데 grok이 찍은 말에 그 표시가 없으면(서버의 말만 있는 본문)
    이 필드는 없고 `message`는 grok의 원문이다.
+10. `status: "timeout"`이면 grok이 아직 일하는 중에 예산이 끝난 것이다. 세션 기록을 읽었으면 `partial`(그때까지의 도구 호출 수·마지막
+    메시지·추론 요약의 끝 — 판정이 아니다)과 `filesWritten`이 실린다. `filesWritten`부터 검토하고, `timeout_ms`를 올려 같은 작업을 다시
+    넣지 않는다 — 세션을 이어 정리를 요청하거나, 한 호출에 주장·작업 하나로 나눠 독립인 것은 병렬로 넣는다(v0.2.64, `docs/04` "세션 기록에서
+    읽는 것"). `filesWritten`은 auth_error가 아닌 모든 결말에 실릴 수 있다 — git 밖에서도 grok의 쓰기·편집 도구가 쓴 파일이고, 없으면 "읽지
+    못했다"이지 "쓴 파일이 없다"가 아니다.
 
 ## 의사코드 (Task Manager)
 

@@ -6030,6 +6030,20 @@ describe('a timed-out run returns what grok had done, read from its session reco
     expect(r.filesWritten).toEqual([NOTES]);
   });
 
+  // Mutation floor (v0.2.64): a fork runs under the minted id. Made, it is the session to continue; never made, there is none
+  // — the original was not this run's to wrap up, and resuming it would not continue what the fork did.
+  it('a fork that timed out offers its own session when grok made it, and no session when it did not', async () => {
+    const ORIGINAL = '55555555-3333-4444-8555-666666666666';
+    const fork = { resumeSessionId: ORIGINAL, forkSession: true };
+    const made = await run(RUN_LINES, CUT, fork, { before: (h) => appendFileSync(updatesIn(h, ORIGINAL), `${message('x')}\n`) });
+    expect(made.r.sessionId).toBe(made.minted);
+    expect(made.r.message).toMatch(/① sessionId로 이어서/);
+    const never = await run(null, CUT, fork, { mkFolder: false, before: (h) => appendFileSync(updatesIn(h, ORIGINAL), `${message('x')}\n`) });
+    expect(never.r.sessionId).toBeUndefined();
+    expect(never.r.message).toMatch(/이어갈 세션이 없습니다/);
+    expect(never.r.message).not.toMatch(/resume한 세션/);
+  });
+
   it('a continue names its session only after the run, so its record is not read', async () => {
     const { r } = await run(RUN_LINES, CUT, { continueSession: true }, { mkFolder: false });
     expect(r.partial).toBeUndefined();
@@ -6092,6 +6106,15 @@ describe('a timed-out run returns what grok had done, read from its session reco
       expect(r.message ?? '').not.toMatch(/호출이 없었습니다|filesWritten/);
     });
 
+    // Mutation floor (v0.2.64): a timeout's own sentence already says where grok's work is — the note is not added twice.
+    it('a timeout gets its own sentence, not the note', async () => {
+      const r = await noGit(`${wrote('c1', NOTES)}\n${message('still going')}`, { timedOut: true, code: null });
+      expect(r.status).toBe('timeout');
+      expect(r.filesWritten).toEqual([NOTES]);
+      expect(r.message).toMatch(/쓴 파일은 filesWritten에 있습니다/);
+      expect(r.message).not.toMatch(/git으로 읽지 못해/);
+    });
+
     it('inside a repository the note is not added', async () => {
       const { r } = await run(`${wrote('c1', NOTES)}\n${message('done')}`, DONE);
       expect(r.filesWritten).toEqual([NOTES]);
@@ -6131,6 +6154,13 @@ describe('a timed-out run returns what grok had done, read from its session reco
       expect(r.message ?? '').not.toMatch(SELF);
     });
 
+    // Mutation floor (v0.2.64): a written path matches a claimed name only at a segment boundary — verdict.md is not dict.md.
+    it('a written path that only ends in the same letters does not show the claimed file', async () => {
+      const r = await verify([{ item: 'Wrote dict.md with the notes' }], `${wrote('c1', '/tmp/proj/out/verdict.md')}`);
+      expect(r.message).toMatch(SELF);
+      expect(r.message).toMatch(/`dict\.md`/);
+    });
+
     it('no warning when the file is on disk (a shell command wrote it)', async () => {
       const r = await verify([{ item: 'Created verdict.md via the shell' }], message('done'), ['verdict.md']);
       expect(r.message ?? '').not.toMatch(SELF);
@@ -6164,7 +6194,10 @@ describe('a timed-out run returns what grok had done, read from its session reco
       ['Writes nothing, e.g. i.e. Node.js', 'pass', 'https://x.ai/a.html'],
       ['Wrote skipped.md', 'not_run', ''],
       ['Checked verdict.md', 'pass', 'reads only'],
-    ]))).toEqual(['verdict.md', 'out/report.json', 'docs/notes.txt']);
+      // Dotted code names: no listed extension, or a listed spelling of code.
+      ['Wrote tests using expect.toEqual, path.join, JSON.parse and console.log', 'pass', 'res.json too'],
+      ['Saved README.MD', 'pass', ''],
+    ]))).toEqual(['verdict.md', 'out/report.json', 'docs/notes.txt', 'README.MD']);
   });
 
   // §6.4: a request over 20,000 characters gets one sentence of advice at the end of its message — never a refusal.

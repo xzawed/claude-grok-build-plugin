@@ -6,7 +6,7 @@ import {
   parseSessionRecord, readSessionRecord, updatesSize, UPDATES_FILE, UPDATES_READ_MAX_BYTES,
 } from '../src/session-record.js';
 
-import { line, meta, toolCall, progress, finished, thought, message, user, hook } from './session-record-fixtures.js';
+import { line, meta, toolCall, progress, finished, thought, message, user, hook, wrote } from './session-record-fixtures.js';
 
 const A = 'C:\\work\\proj\\notes.md';
 const B = 'C:\\work\\proj\\verdict.md';
@@ -61,6 +61,25 @@ describe('parseSessionRecord — what one run did, from the lines it appended', 
     ].join('\n');
     // The completion of an earlier run's write still names its file: the write completed in this part. It is not a call this run started.
     expect(parseSessionRecord(text)).toMatchObject({ toolCalls: 0, writes: [B] });
+  });
+
+  // Mutation floor (v0.2.64): the kind decides, an explicit read_only: true vetoes, and a file_path on another kind of call
+  // (an MCP tool, a sub-agent, the shell) names no write — grok's record does not say that call wrote it.
+  it('the write/edit kind decides: a missing read_only still writes, read_only: true does not, other kinds never do', () => {
+    const noFlag = { 'x.ai/tool': { version: 1, name: 'write', kind: 'write', namespace: 'grok_build', label: 'write' } };
+    const text = [
+      line({ sessionUpdate: 'tool_call', toolCallId: 'c1', title: 'write', rawInput: { file_path: A }, _meta: noFlag }),
+      finished('c1', 'completed'),
+      toolCall('c2', 'search_replace', 'edit', true, { file_path: B }),
+      finished('c2', 'completed'),
+      toolCall('c3', 'use_tool', 'mcp', false, { file_path: B, tool: 'fs_write' }),
+      finished('c3', 'completed', { type: 'UseTool' }),
+      toolCall('c4', 'spawn_subagent', 'task', false, { file_path: B, prompt: 'write it' }),
+      finished('c4', 'completed', { type: 'Task' }),
+      toolCall('c5', 'run_terminal_command', 'execute', false, { file_path: B, command: 'echo > b' }),
+      finished('c5', 'completed', { type: 'Bash' }),
+    ].join('\n');
+    expect(parseSessionRecord(text)).toMatchObject({ toolCalls: 5, writes: [A] });
   });
 
   it('does not count a write that never completed (the run was cut before it finished)', () => {
@@ -135,6 +154,12 @@ describe('readSessionRecord — only what this run appended, from a regular file
     expect(await readSessionRecord(h, updatesSize(h))).toBeUndefined(); // nothing appended: unknown, not "did nothing"
     expect(await readSessionRecord(h, updatesSize(h) + 10)).toBeUndefined(); // shrank (rewritten) since
     expect(await readSessionRecord(h, 5)).toBeUndefined(); // byte 5 does not start a line
+    // Mutation floor (v0.2.64): with whole lines after the cut one, a start inside a line still reads nothing — the lines
+    // after it would parse, and could be another run's.
+    const k = folder();
+    writeFileSync(join(k, UPDATES_FILE), `${message('earlier')}\n${wrote('c9', A)}\n${message('later')}\n`);
+    expect(await readSessionRecord(k, 0)).toMatchObject({ writes: [A], lastMessage: 'later' });
+    expect(await readSessionRecord(k, 5)).toBeUndefined();
   });
 
   it('a link by that name is not grok\'s file', async (ctx) => {

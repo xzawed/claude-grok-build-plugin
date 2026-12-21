@@ -40,6 +40,7 @@
 | §20 스트리밍 출력 형식 — `streaming-json`·`streaming-messages-json` | 2026-11-29 | 1.0.92 (win32, 쿼터 0 — §19와 같은 방법; 래퍼는 쓰지 않는다) |
 | §21 `grok mcp login` | 2026-12-07 | 1.0.104 (win32, 버릴 홈·가짜 MCP + OAuth 루프백, 쿼터 0 — 배포 번들 v0.2.60과 고친 번들) |
 | §22 HTTP 429 — 요청 한도·용량 초과로 거절된 턴 | 2026-12-21 | 1.0.116 (실제 구독 위임 둘의 응답과 grok 로그 · win32, 버릴 홈·합성 세션, 주 턴에만 429로 답하는 루프백 — 본문 넷, 배포 번들 v0.2.62와 고친 번들) |
+| §23 세션 기록 `updates.jsonl` — 한 실행이 한 일 | 2026-12-21 | 1.0.116 (win32 — 이 머신의 로컬 세션 407개·60,090줄의 모양 스캔(읽기 전용), 가짜 모델·버릴 홈으로 포크 기록·timeout, 배포 번들 v0.2.63과 고친 번들; 실제 timeout 92건 재생(읽기 전용); 실세션 verify 하나) |
 
 > **1.0.41 표면 (2026-09-24, Docker, 쿼터 0):** `probe:contract`를 컨테이너에서 돌린 결과 플래그·
 > 서브커맨드는 1.0.30 스냅샷과 **동일**하고 `--no-auto-update`도 수용된다 — `NON_HEADLESS`/
@@ -1863,3 +1864,36 @@ session.*" 안내와 이 실행의 턴이 **다음** `prompt_index`(1)로 온다
   못한다. grok의 로그는 상태를 적지만 래퍼는 분류에 그 로그를 쓰지 않는다(그 로그는 계약이 아니다 — `sign-in-watch.ts`가 기대는 한 줄 밖은).
 - 재지 않은 것: xAI가 실제로 `{"error":…}`만 보내는 429(요청 수 한도 등), 다른 버전의 출력 모양, grok이 다시 보내는 횟수와 간격이 본문·헤더에 따라
   달라지는지.
+
+## 23. 세션 기록 `updates.jsonl` — 한 실행이 한 일 (2026-12-21, 1.0.116)
+
+grok의 **내부 형식**이다 — 문서화된 계약이 아니고, CLI가 스스로 업데이트되면 바뀔 수 있다. 래퍼(v0.2.64, `session-record.ts`)는 아래 모양만
+알아보고, 모르는 것은 "읽지 못했다"로 친다(추측하지 않는다). 쓰는 곳은 `docs/04` "세션 기록에서 읽는 것".
+
+**스캔(읽기 전용).** 이 머신의 로컬 세션 407개, 60,090줄(`<GROK_HOME>/sessions/<인코딩된 cwd>/<id>/updates.jsonl`; 스캔 시점 grok 1.0.116).
+- **줄.** 한 줄에 JSON 하나: `{ timestamp, timestamp_us, method, params: { sessionId, update: { sessionUpdate, … } } }`. `method`는
+  `session/update` 또는 `_x.ai/session/update`. 줄끝은 LF다(래퍼는 CR도 떼어 낸다).
+- **도구 호출.** `sessionUpdate: "tool_call"` 줄이 `toolCallId`·`title`·`rawInput`과 `_meta["x.ai/tool"]`(`{ name, kind, read_only }`)을
+  싣고, 같은 id의 `tool_call_update` 줄이 `status`(`completed`·`failed`)·`rawOutput`·`locations`를, 때로 `rawInput`·`_meta`도 싣는다.
+  백엔드 웹 검색의 `tool_call`에는 `x.ai/tool` 메타가 없다.
+- **파일 쓰기.** 쓰기 도구는 `write`(`kind: "write"`)와 `search_replace`(`kind: "edit"`), 둘 다 `read_only: false`다(래퍼는 종류로 가리고
+  명시된 `read_only: true`만 뺀다 — 표시가 빠진 grok에서 쓰기를 "없음"으로 읽지 않으려고). `rawInput.file_path`는
+  235건 모두 절대 경로였다. 파일 쓰기로 적히지 않는 것: `run_terminal_command`(`kind: "execute"`), MCP 도구 `use_tool`, 하위 에이전트
+  `spawn_subagent`(`kind: "task"`) — 그것들이 쓴 파일은 이 기록으로 알 수 없다.
+- **이미지.** `image_gen`의 `rawOutput`은 `{ type: "ImageGen", path, filename, session_folder: "images" }`다(미디어는 래퍼가 아직 결과에
+  싣지 않는다 — 설계 §6.5).
+- **메시지·추론.** `agent_message_chunk`·`agent_thought_chunk`는 이 스캔에서 한 줄이 한 조각 전체였다 — 같은 종류가 잇달아 온 줄은 0이었다.
+  래퍼는 잇단 같은 종류를 이어 붙이고, 다른 줄이 끼면 새 조각으로 친다.
+
+**한 실행의 부분.** grok은 기록에 덧붙이기만 했다. 새 세션(`--session-id`)은 실행 동안 파일을 만들고, resume은 기존 파일 끝에 덧붙인다.
+- **포크(쿼터 0, 가짜 모델·버릴 홈).** `--resume <id> --fork-session`의 새 기록은 원래 기록의 줄을 포크의 id로 바꿔 쓴 사본으로 시작한다 —
+  id 길이가 같아 바이트 길이도 같았다(1,913 = 1,913). 그래서 포크의 부분은 원래 기록의 크기에서 시작한다(A59가 `chat_history.jsonl`을
+  읽는 것과 같다 — §19).
+- **continue**는 어느 세션에 붙을지 실행 뒤에야 알아 래퍼가 읽지 않는다.
+
+**잰 결과.** v0.2.63 번들은 git 밖 verify의 timeout에 `filesChanged: []`와 "범위를 줄이거나 timeout_ms를 늘려"만 돌려줬다(가짜 모델 —
+grok은 notes.md를 썼다). 고친 번들은 같은 실행에 `partial`(도구 호출 2, 마지막 메시지, 추론의 끝)과 `filesWritten`(notes.md)을 돌려줬고,
+git 저장소 안에서도 같았다(`filesChanged`에도 notes.md). 실제 timeout 92건(세션 id가 남은 것 전부)을 그 실행의 시간 창까지 자른 기록으로
+재생하니 모두 읽혔고(예외 0, 최대 38.5 ms), 도구 호출 수는 92건 모두 원시 줄의 `"sessionUpdate":"tool_call"` 수와 같았다. 실세션 verify
+하나(git 밖, verdict.md를 쓰라는 요청)는 `filesChanged: []`·`filesWritten: [verdict.md]`였다.
+- 재지 않은 것: 1.0.116이 아닌 버전의 모양, 덧붙은 부분이 32 MiB를 넘는 실행(래퍼는 읽지 않는다), 한 세션에 두 실행이 함께 덧붙일 때.

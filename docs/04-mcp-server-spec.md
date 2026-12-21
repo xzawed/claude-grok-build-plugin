@@ -168,7 +168,9 @@ Windows에서는 grok이 **여는** 이름으로 찾는다 — grok의 파일 �
 {
   prompt: string;          // grok에게 전달할 작업 지시문 (영어 권장 — 토큰 효율)
   cwd: string;              // 작업 대상 디렉토리 (절대경로)
-  timeout_ms?: number;      // 기본값 180000 (3분). 최대 2147483647 — 더 긴 타이머는 즉시 터지므로 거절(A46)
+  timeout_ms?: number;      // 기본값 180000 (3분). 최대 2147483647 — 더 긴 타이머는 즉시 터지므로 거절(A46).
+                            // v0.2.64: 설명이 잰 중앙값(verify 약 220초·60%가 180초 초과, plan 약 300초, delegate 약 140초)과
+                            // "늘리기보다 나눈다"를 싣는다(아래 "세션 기록에서 읽는 것")
   worktree?: boolean;       // opt-in: 격리 worktree에서 실행 (아래 "격리" 참고)
   sandbox?: string;         // opt-in: grok --sandbox <profile> (safe token만)
   // Phase 3.5 Slice B — opt-in CLI strengths (invalid → no spawn, grok_error)
@@ -223,8 +225,14 @@ tool `grok_build_plan`으로 구현돼 있다(아래 §2b 참고 — Phase 3 완
   tokens?: { input?: number; cacheRead?: number; output?: number; reasoning?: number; total?: number }; // 각 칸은 grok이 적었을 때만
   turns?: number;           // B3: grok 봉투가 적은 사용량·턴 수·모델(1.0.30+) — 이 레포가 계산한 값이 아니다
   model?: string;           //     plan 결과에도 실린다(v0.2.36, A42)
+  filesWritten?: string[];  // v0.2.64: grok 자신의 세션 기록에 따라 이 실행에서 grok의 쓰기·편집 도구가 끝낸 파일(grok이 적은 경로 그대로,
+                            // 끝난 순서, 중복 없이). git 밖에서도 실린다 — filesChanged와 합치지 않는다(둘은 출처가 다르고 놓치는 것이
+                            // 다르다). 셸 명령·MCP 도구·하위 에이전트가 쓴 파일은 들어 있지 않다. 없으면 "읽지 못했다"이지 "쓴 파일이
+                            // 없다"가 아니다(아래 "세션 기록에서 읽는 것")
   message?: string;         // 완료에도 실릴 수 있다 — 있으면 보여 준다. 이 순서로 이어 붙는다: 커밋 안내(위 committed), 확인하지 못한
-                            // 폴더(A49), resume 위치(resumedCwd), grok이 요청에서 프롬프트나 붙인 파일, 부른 스킬의 일부를 뺀 일(A59 — 아래)
+                            // 폴더(A49), resume 위치(resumedCwd), git으로 읽지 못한 폴더의 filesWritten 안내와 verify 자기점검 경고
+                            // (v0.2.64 — 아래 "세션 기록에서 읽는 것"), grok이 요청에서 프롬프트나 붙인 파일, 부른 스킬의 일부를 뺀
+                            // 일(A59 — 아래), 20,000자를 넘는 요청의 안내(v0.2.64)
 }
 ```
 
@@ -305,6 +313,13 @@ resume한 두 실행에서 grok이 앞 실행의 턴 줄까지 기록에서 잃�
                             // 있다). resume/continue 실행에는 붙인 id가 없다
   tokens?: {…}; turns?: number; model?: string; // 봉투를 파싱한 실패만(오류 봉투, 성공이 아닌 stopReason,
                             // 빈 plan) — 성공과 같은 모양, grok이 적었을 때만. timeout·파싱 실패에는 없다
+  partial?: {               // v0.2.64: timeout에만, grok의 세션 기록을 읽었을 때만 — 그때까지 grok이 한 일(끝난 판정이 아니다)
+    incomplete: true;
+    toolCalls: number;      // 이 실행에서 시작된 도구 호출 수
+    lastMessage?: string;   // 마지막 메시지(앞 2,000자)
+    reasoningTail?: string; // 추론 요약의 끝 4,000자, 앞에 "[Grok의 추론 요약 — 검증된 판정이 아님] "
+  };
+  filesWritten?: string[];  // v0.2.64: 성공과 같다 — auth_error에는 없다
   paymentRequired?: boolean; // v0.2.57: 모델 API가 이 실행의 요청을 HTTP 402로 거절했을 때만 true로 실린다(status는 grok_error).
                             // message가 무엇이 일어났는지와, 다시 시도해도 같다는 것을 말한다. 구독 모드에서는 env의 종량제 키
                             // (XAI_API_KEY·GROK_CODE_XAI_API_KEY)로 넘어가지 않았다는 것도 말한다. 같은 응답에 billingCaveat가
@@ -317,6 +332,44 @@ resume한 두 실행에서 grok이 앞 실행의 턴 줄까지 기록에서 잃�
                             // "에러 메시지", 계약 §22)
 }
 ```
+
+### 세션 기록에서 읽는 것 — `partial`·`filesWritten` (v0.2.64)
+
+설계 `docs/specs/2026-12-21-oversized-request-and-media-design.md` §6.1~6.4. 기록된 위임 650건 가운데 101건이 호출자의 예산에서
+`timeout`으로 끝났는데 grok은 그때 아직 일하고 있었고, 결과는 "범위를 줄이거나 timeout_ms를 늘려"뿐이었다. 또 git 저장소가 아닌 폴더에서는
+`filesChanged`가 grok이 무엇을 했든 `[]`였다(v0.2.63 번들, 가짜 모델로 잼 — notes.md를 쓰고도 `[]`). 그래서 실행이 끝난 뒤 grok
+자신의 세션 기록 `<GROK_HOME>/sessions/<인코딩된 cwd>/<id>/updates.jsonl`에서 **이 실행이 덧붙인 부분만** 읽는다(`session-record.ts`,
+모양은 계약 §23).
+
+- **어디부터 읽나 — spawn 전에 정한다.** 새 실행은 붙인 id의 기록을 0바이트부터, 색인이 찾은 resume은 그때의 기록 크기부터, 포크는 원래
+  세션 기록의 크기부터(포크의 기록은 원래 기록과 같은 길이의 사본으로 시작한다 — 1.0.116에서 쿼터 0으로 잼). continue는 어느 세션인지
+  실행 뒤에야 알아 읽지 않고, 세션을 찾지 못한 resume도 읽지 않는다. 시작점이 줄 경계가 아니거나, 기록이 정규 파일이 아니거나(링크는
+  따라가지 않는다), 덧붙은 부분이 32 MiB를 넘거나, 알아보는 줄이 하나도 없으면 읽지 못한 것으로 친다 — 추측하지 않는다.
+- **`filesWritten`.** grok의 도구 메타가 쓰기(`kind` `write`·`edit` — 잰 것은 모두 `read_only: false`였다. 종류가 정하고 `read_only: true`만
+  빼므로, grok이 그 표시를 빼도 "쓰기가 없었다"가 되지 않는다)라고 적은 호출 가운데 이 부분에서 `completed`로 끝난
+  것의 `file_path`(없으면 `target_file`). auth_error를 뺀 모든 결말에 싣는다. 셸 명령(`run_terminal_command`)·MCP 도구(`use_tool`)·하위
+  에이전트(`spawn_subagent`)가 쓴 파일은 grok의 기록이 쓰기로 적지 않으므로 들어 있지 않다. **없으면 "읽지 못했다"이고, `[]`면 "기록에
+  그런 호출이 없었다"다.**
+- **`partial`(timeout에만).** `incomplete: true`, 시작된 도구 호출 수, 마지막 메시지(앞 2,000자), 추론 요약의 끝(4,000자, 앞에
+  "[Grok의 추론 요약 — 검증된 판정이 아님] ") — 미완료 스냅샷이지 판정이 아니다. 실측 재생(읽기 전용): 세션 id가 남은 timeout 92건 모두
+  읽혔고(예외 0, 한 건 최대 38.5 ms), 80건이 도구 호출 1개 이상, 76건이 추론 요약 2,000자 이상이었다. 나머지 12건은 모델의 첫 응답을
+  기다리다 끝난 실행이다(기록 2~10 KB).
+- **timeout 문장.** 무엇이 실행을 멈췄는지(래퍼의 예산 — grok은 아직 일하는 중이었다), grok이 한 일이 어디 있는지(읽지 못했으면 "읽지
+  못했습니다 — 한 일이 없었다는 뜻이 아닙니다"), 그리고 다음 수를 순서대로: ① 이어갈 세션이 있으면(붙인 id → `/grok:resume`, resume →
+  그 세션을 다시 resume, continue → continue로) "조사를 멈추고 지금까지 알아낸 것을 정리하라"고 요청, ② 독립인 부분은 나눠 병렬로,
+  ③ 파일 본문 대신 경로를. 이을 세션이 없으면(시작 전에 멈췄거나 포크·세션을 못 찾은 resume) 그렇게 말하고 ②·③만. "timeout_ms를 늘려"는
+  권하지 않는다 — 주장 넷을 한 verify로 428초, 하나씩 병렬로 최대 170초가 걸렸다.
+- **git으로 읽지 못한 폴더.** HEAD를 읽지 못한 폴더가 있고(`committed`가 없다 — 저장소가 아니거나 커밋이 없거나 git이 실패했다) 기록을
+  읽었으면, timeout이 아닌 결말의 `message`가 `filesWritten`을 가리킨다(쓰기가 없으면 "기록에 grok의 쓰기·편집 도구 호출이 없었다") —
+  기록이 보지 못하는 것(셸·MCP·하위 에이전트)도 함께 말한다. 기록을 읽지 못했으면 문장을 붙이지 않는다(가리킬 `filesWritten`이 없다).
+- **verify 자기점검 경고.** 끝난 verify에서, 기록을 읽었고 `verification.checklist`의 `pass` 항목이(항목과 note) 쓰기 동사(write·wrote·
+  written·create·created·save·saved 등)와 파일 이름(알려진 확장자 — 코드 이름 `path.join`·`expect.toEqual`과 `console.log` 따위는
+  빼고, URL은 지운다)을 함께 담았는데 그 이름이 `filesWritten`의 어느 경로의 끝(구분자 무관, win32는 대소문자 무관)도 아니고 작업
+  폴더(또는 절대 경로)에도 없으면, `message`가 그 이름(셋까지)을 대며 확인되지 않았다고 경고한다. status는 `completed` 그대로다.
+  근거: 실제 verify에서 파일 본문을 붙인 요청이 쓰기 호출도 파일도 없이 verdict.md를 썼다고 `pass`했다(2026-12-21, 변형 C).
+- **20,000자를 넘는 요청.** 그대로 실행하고, 결과의 `message` 맨 끝에 붙여 넣기에 대해 잰 것 한 문장을 덧붙인다(auth_error에는 없다).
+  거절하지 않는다. 기록된 위임 650건 가운데 가장 긴 요청은 약 10,000자였다.
+- 위임 이력(`history.jsonl`)에는 둘 다 남지 않는다(`buildHistoryEntry`는 허용 목록이다).
 
 ### `billingCaveat` — config.toml의 모델별 키 (v0.2.33)
 
@@ -587,6 +640,8 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
     메모 둘과 마지막 답, JSON 셋이 이어져 있었다(grok 1.0.92) — 그 글을 그대로 넘기면 `summary`가 JSON 더미가 된다.
   - 읽지 못하면(grok의 `structuredOutputError`, 봉투에 둘 다 없음, 모양이 다른 값) `verification` 없이 `verificationError`와 `message`를
     싣고, `summary`는 grok의 글 그대로다. 실패한 실행(`grok_error`·`timeout`·`auth_error`)에는 둘 다 없다.
+  - v0.2.64: `pass` 항목이 쓴 파일을 대는데 `filesWritten`에도 디스크에도 없으면 `message`가 경고한다(status는 그대로 — 위 "세션
+    기록에서 읽는 것"의 "verify 자기점검 경고").
 - ⚠️ 로드맵 초안의 "독립 `/verify`(샌드박스 빌드/테스트/스크린샷·영상)"와 구 `--check`
   플래그는 1.0 CLI에 **없다**.
 
@@ -860,8 +915,9 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
   뒤 다시 시도하세요."
 - 인증 실패 (API 모드, 위임 중 감지): "API 인증에 실패했습니다. `XAI_API_KEY`가
   유효한지 확인하세요."
-- 타임아웃: "Grok Build 작업이 {N}초 내에 끝나지 않았습니다. 범위를 줄이거나
-  timeout_ms를 늘려 다시 시도하세요."
+- 타임아웃(v0.2.64, `delegate.ts`의 `timeoutMessage`): "Grok Build 작업이 {N}초 예산(timeout_ms) 안에 끝나지 않아 래퍼가
+  멈췄습니다 — 그때 grok은 아직 일하는 중이었습니다." 뒤에 grok이 한 일이 있는 곳(`partial`·`filesWritten`, 또는 읽지 못했다는 것)과
+  다음 수 ①②③ — 위 "세션 기록에서 읽는 것".
 - CLI 미설치/PATH 누락: `GROK_NOT_INSTALLED_MESSAGE` — POSIX는 `curl … install.sh`,
   Windows는 `irm https://x.ai/cli/install.ps1 | iex` (`auth.ts` `grokNotInstalledMessage`).
 - cwd 오류: "cwd는 절대 경로여야 합니다." / "cwd 디렉토리가 존재하지 않거나

@@ -133,11 +133,12 @@
   언제나 MEDIA. delegate·verify: 기본 MEDIA, `allowMedia === true`면 VIDEO. plan 스키마는 `allow_media`를 거절(strict).
 - `allow_media` 실행: `mediaFiles`(판독기 `media`), message에 네 문장(세션 폴더·주간 사용량·직접 확인·실존 인물), `billingCaveat`가
   있으면 미디어가 그 키로 청구될 수 있다는 한 문장(server.ts `runAndRecord`).
-- [ ] argv 리터럴 테스트, `allow_media` 거절(plan)·불리언 검증, `mediaFiles` 테스트 → 구현 → 커밋.
+- [x] argv 리터럴 테스트, `allow_media` 거절(plan)·불리언 검증, `mediaFiles` 테스트 → 구현 → 커밋. 빌더의 선택 하나: plan은 A60의 넷과
+  미디어 넷을 **한** `--disallowed-tools` 인자로 넘긴다(반복 플래그가 합쳐지는 동작에 기대지 않으려고 — 계약 §24).
 
 ### Task 7: 계약 · 프로브 · 문서 · 측정 · 릴리스
 
 - 계약 새 절(미디어 넷의 권한 동작, 반복 플래그 합쳐짐, `--max-turns` 결과, 구독 실이미지), 프로브 스크립트(가짜 모델 — 제시 도구
   목록·plan 거부)를 `mcp-server/scripts/`로, README·docs/04·릴리스 노트에 행동 변화.
 - 측정: ⑦ 설치된 grok, 쿼터 0 — 일반 위임·verify·plan의 미디어 0개, `allow_media`는 `image_gen`·`image_edit` 둘. ⑧ 실제 1장(구독).
-- Grok 반증, preflight, PR, CI, 머지, 태그, 릴리스, 수락.
+- Grok 반증, preflight, PR, CI, 머지, 태그, 릴리스, 수락. (2026-12-22: 측정 ⑦·⑧, Grok 반증 둘 HOLDS, preflight까지 — `docs/releases/v0.2.66.md`.)

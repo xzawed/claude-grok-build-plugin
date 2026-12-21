@@ -22,7 +22,9 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { buildServer, defaultServerDeps, type BuildServerOptions, type ServerDeps } from '../src/server.js';
 import { buildHistoryEntry, recordDelegation } from '../src/history.js';
 import { runGrokCli, type GrokCliDeps } from '../src/grok-cli.js';
-import { PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE, authNeededMessage, signInStartedMessage } from '../src/delegate.js';
+import {
+  PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE, MEDIA_CAVEAT_NOTE, authNeededMessage, signInStartedMessage,
+} from '../src/delegate.js';
 import type { AuthMode, AuthCheckResult } from '../src/types.js';
 
 // Round 19 of the v0.2.36 pre-merge review: a handler that cut the prompt only past some length, or at 1,000
@@ -186,6 +188,24 @@ describe('served sizing guidance and the session-record fields (design 2026-12-2
       expect(description, name).not.toMatch(/\.(In|May) /);
     }
     expect(tools.find((t) => t.name === 'grok_build_verify')!.description).toContain('message warns that the item is unconfirmed');
+  });
+
+  // Design 2026-12-21 §6.5: a behaviour change — before it, an ordinary delegation could run grok's media tools. The
+  // descriptions say they are off, and how to turn the image tools on.
+  it('delegate and verify say the media tools are off unless allow_media; plan says they are removed', async () => {
+    const client = await connect();
+    const tools = (await client.listTools()).tools;
+    const of = (n: string) => tools.find((t) => t.name === n)!;
+    for (const name of ['grok_build_delegate', 'grok_build_verify']) {
+      expect(of(name).description, name).toContain(
+        "grok's media tools (image_gen, image_edit, image_to_video, reference_to_video) are off unless allow_media is true");
+      expect(of(name).description, name).toContain('mediaFiles');
+      const field = JSON.stringify((of(name).inputSchema as { properties: Record<string, unknown> }).properties.allow_media);
+      for (const phrase of ['image_gen and image_edit', 'the two video tools stay off', "grok's session folder",
+        'same weekly usage as coding']) expect(field, `${name}: ${phrase}`).toContain(phrase);
+    }
+    expect(of('grok_build_plan').description).toContain(
+      'removes the media tools (image_gen, image_edit, image_to_video, reference_to_video)');
   });
 });
 
@@ -980,23 +1000,47 @@ describe('grok_build_plan honours the fields its siblings take (A14)', () => {
   // Bundle 6 (docs/specs/2026-11-29-delegate-options-design.md): disable_web_search is delegate's and verify's only — the
   // enhancement backlog leaves it off plan. That is not A14's failure: plan's schema is strict, so the field is refused
   // out loud (A21), never accepted and dropped. Every other field stays shared.
-  it('advertises the same strength fields as verify, all but disable_web_search', async () => {
+  // Design 2026-12-21 §6.5: allow_media is delegate's and verify's only, as disable_web_search is — a plan never runs media
+  // tools (grok refuses them under plan, and the wrapper removes them).
+  it('advertises the same strength fields as verify, all but disable_web_search and allow_media', async () => {
     const client = await connect();
     const tools = (await client.listTools()).tools;
     const props = (n: string) => Object.keys(
       (tools.find((t) => t.name === n)!.inputSchema as { properties: Record<string, unknown> }).properties,
     ).sort();
     expect(props('grok_build_verify')).toContain('disable_web_search');
-    expect(props('grok_build_plan')).toEqual(props('grok_build_verify').filter((p) => p !== 'disable_web_search'));
+    expect(props('grok_build_verify')).toContain('allow_media');
+    expect(props('grok_build_delegate')).toContain('allow_media');
+    expect(props('grok_build_plan')).toEqual(
+      props('grok_build_verify').filter((p) => p !== 'disable_web_search' && p !== 'allow_media'),
+    );
   });
 
-  it('refuses disable_web_search out loud rather than dropping it', async () => {
+  it.each(['disable_web_search', 'allow_media'])('refuses %s out loud rather than dropping it', async (field) => {
     let ran = false;
     const client = await connect({ runDelegate: async () => { ran = true; return completed; } } as unknown as Partial<ServerDeps>);
-    const res = await call(client, 'grok_build_plan', { prompt: 'p', cwd: '/abs', disable_web_search: true });
+    const res = await call(client, 'grok_build_plan', { prompt: 'p', cwd: '/abs', [field]: true });
     expect(res.isError).toBe(true);
-    expect(res.content[0].text).toMatch(/disable_web_search/);
+    expect(res.content[0].text).toMatch(new RegExp(field));
     expect(ran).toBe(false);
+  });
+
+  it('passes allow_media through as allowMedia on delegate and verify, and refuses a value that is not a boolean', async () => {
+    const seen: Record<string, Record<string, unknown>> = {};
+    let current = '';
+    const client = await connect({
+      runDelegate: async (_mode: unknown, input: Record<string, unknown>) => { seen[current] = input; return completed; },
+    } as unknown as Partial<ServerDeps>);
+    for (const tool of ['grok_build_delegate', 'grok_build_verify']) {
+      current = tool;
+      await call(client, tool, { prompt: 'p', cwd: '/abs', allow_media: true });
+      expect(seen[tool]).toMatchObject({ allowMedia: true });
+      current = `${tool}:none`;
+      await call(client, tool, { prompt: 'p', cwd: '/abs' });
+      expect(seen[current].allowMedia).toBeUndefined();
+    }
+    const bad = await call(client, 'grok_build_delegate', { prompt: 'p', cwd: '/abs', allow_media: 'yes' });
+    expect(bad.isError).toBe(true);
   });
 
   it('passes them through to runDelegate instead of dropping them', async () => {
@@ -1349,6 +1393,41 @@ describe('429 × billingCaveat — a rate-limited run on a config that gives a m
     expect(payload(await call(plain, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<429 guidance>');
     const noted = await connect({ runDelegate: async () => limited, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
     expect(payload(await call(noted, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).not.toContain(PAYMENT_CAVEAT_NOTE);
+  });
+});
+
+// Design 2026-12-21 §6.5: which credential grok's image tools use was not measured (a synthetic session's image_gen failed
+// with "No API key is set for <base>", which looks like a per-address key lookup). So an allow_media run beside
+// billingCaveat says an image request may be billed to that key — nothing is blocked, as the caveat itself blocks nothing.
+describe('allow_media × billingCaveat — an image run on a config that gives a model its own key says the images may be billed to it', () => {
+  const caveat = { reason: 'config_model_keys', configPath: '/fake/.grok/config.toml', models: [{ model: 'grok-4.7', via: 'api_key' }], message: '<stub caveat message>' };
+  const made = { status: 'completed', mode: 'subscription', billing: 'subscription', message: '<media sentences>', mediaFiles: [] };
+
+  for (const tool of ['grok_build_delegate', 'grok_build_verify']) {
+    it(`${tool}: the note follows the message, beside the caveat`, async () => {
+      const client = await connect({ runDelegate: async () => made, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+      const res = await call(client, tool, { prompt: 'p', cwd: '/tmp/x', allow_media: true });
+      expect(payload(res)).toMatchObject({ billingCaveat: caveat, message: `<media sentences> ${MEDIA_CAVEAT_NOTE}` });
+    });
+  }
+
+  it('without allow_media, or without a caveat, or on an auth_error: no media note', async () => {
+    const off = await connect({ runDelegate: async () => made, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(off, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x' })).message).toBe('<media sentences>');
+    const plain = await connect({ runDelegate: async () => made, billingCaveat: () => undefined } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(plain, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x', allow_media: true })).message)
+      .toBe('<media sentences>');
+    const refused = { status: 'auth_error', mode: 'subscription', billing: 'subscription', message: '<auth guidance>' };
+    const auth = await connect({ runDelegate: async () => refused, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(auth, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x', allow_media: true })).message)
+      .toBe('<auth guidance>');
+  });
+
+  it('beside another caveat note, both follow the message — the run\'s own note first', async () => {
+    const limited = { ...made, status: 'grok_error', rateLimited: true, message: '<429 guidance>' };
+    const client = await connect({ runDelegate: async () => limited, billingCaveat: () => caveat } as unknown as Partial<ServerDeps>);
+    expect(payload(await call(client, 'grok_build_delegate', { prompt: 'p', cwd: '/tmp/x', allow_media: true })).message)
+      .toBe(`<429 guidance> ${RATE_LIMIT_CAVEAT_NOTE} ${MEDIA_CAVEAT_NOTE}`);
   });
 });
 

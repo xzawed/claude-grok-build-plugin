@@ -1217,6 +1217,33 @@ export const PLAN_DISALLOWED_TOOLS_ARGS: readonly string[] = [
 ];
 
 /**
+ * Design 2026-12-21 §6.5 (owner-approved; MEASURED 2026-12-21, grok 1.0.116, win32, quota 0 — a synthetic session and a fake
+ * model forcing the calls): grok offers a delegation four media tools and runs them, and one real image_gen made an image
+ * under the subscription (design §1.2); under plan it offers them and refuses them ("deny rule on edit"). A removed tool is
+ * not offered, and a call to it by name ends "Tool not found: image_gen". So every run removes them unless the caller passes
+ * allow_media — an image spends the same weekly usage as coding, and the caller did not ask for one; for a plan the four
+ * definitions are 9.7 KB of every request (42,929 B → 33,268 B).
+ *
+ * The names are pinned by literals in delegate.test.ts: grok does not refuse an unknown name (A60), so a renamed tool would
+ * stay in unnoticed — `npm run probe:media` re-measures what the installed grok offers.
+ */
+export const MEDIA_DISALLOWED_TOOLS_ARGS: readonly string[] = [
+  '--disallowed-tools', 'image_gen,image_edit,image_to_video,reference_to_video',
+];
+/** allow_media: video stays out of scope (design §6.5). Removing only these two started a session normally on 1.0.116. */
+export const VIDEO_DISALLOWED_TOOLS_ARGS: readonly string[] = ['--disallowed-tools', 'image_to_video,reference_to_video'];
+
+/**
+ * The tools a run removes — always one `--disallowed-tools` argument. A plan's carries A60's names and the media names
+ * together: a repeated `--disallowed-tools` merged its lists on 1.0.116 (design §6.5), but a grok that kept only the last
+ * one would put the scheduled and background tools back into a plan, and one argument depends on no such behaviour.
+ */
+export function disallowedToolsArgs(input: Pick<DelegateInput, 'plan' | 'allowMedia'>): readonly string[] {
+  if (input.plan) return [PLAN_DISALLOWED_TOOLS_ARGS[0], `${PLAN_DISALLOWED_TOOLS_ARGS[1]},${MEDIA_DISALLOWED_TOOLS_ARGS[1]}`];
+  return input.allowMedia === true ? VIDEO_DISALLOWED_TOOLS_ARGS : MEDIA_DISALLOWED_TOOLS_ARGS;
+}
+
+/**
  * Appended when `input.check` is set. CLI 1.0 removed `--check` (2026-08-14). Since bundle 6 (docs/specs/2026-11-29-delegate-
  * options-design.md) a verify run also passes `--json-schema` with VERIFY_OUTPUT_SCHEMA, so the final reply is asked for in
  * that schema's fields; "Do not commit" stays the last instruction (A32 — check runs carry no other no-commit suffix).
@@ -1447,6 +1474,16 @@ export function validateDelegateOptions(input: DelegateInput): ValidateDelegateO
   }
   if (input.disableWebSearch === true) {
     extraArgs.push('--disable-web-search');
+  }
+  // Design 2026-12-21 §6.5: the argument itself is disallowedToolsArgs (every run carries one). The plan tool does not declare
+  // the field; a direct caller that passes it to a plan is told so rather than ignored.
+  if (input.allowMedia !== undefined) {
+    if (input.plan) {
+      return { ok: false, message: 'allow_media 는 plan 에서 쓸 수 없습니다 — plan 은 미디어 도구를 언제나 뺍니다.' };
+    }
+    if (typeof input.allowMedia !== 'boolean') {
+      return { ok: false, message: 'allow_media 는 true 또는 false 여야 합니다.' };
+    }
   }
   if (input.sandbox !== undefined) {
     if (typeof input.sandbox !== 'string' || !SAFE_CLI_TOKEN.test(input.sandbox)) {
@@ -2884,6 +2921,34 @@ export function largeRequestNote(chars: number): string {
 }
 
 /**
+ * Design 2026-12-21 §6.5: what an allow_media run says about its images, given `mediaFiles` (undefined when grok's record
+ * could not be read). MEASURED (one real image, grok 1.0.116, subscription, no API key in the env): grok saved it in the
+ * session folder as `images/probe.jpg`, and `filesChanged` was empty — the file is not in the working folder. How much of the
+ * weekly usage it took cannot be seen on this machine; xAI's FAQ puts images on the same usage as coding. A run that made
+ * none says only that.
+ */
+export function mediaNote(mode: AuthMode, media: Array<{ path: string }> | undefined): string {
+  if (media !== undefined && media.length === 0) return 'allow_media였지만 이 실행은 이미지를 만들지 않았습니다(grok의 세션 기록).';
+  const where = media === undefined
+    ? '이 실행의 기록을 읽지 못해 mediaFiles가 없습니다 — grok이 만든 이미지는 작업 폴더가 아니라 grok 세션 폴더의 images/에 '
+      + '저장됩니다. 남기려면 작업 폴더로 복사하세요'
+    : `만든 이미지 ${media.length}개는 작업 폴더가 아니라 grok 세션 폴더에 있습니다(mediaFiles) — 남기려면 작업 폴더로 복사하세요`;
+  const usage = mode === 'api'
+    ? 'api 모드에서는 이미지 생성도 그 API 키로 종량 과금됩니다(billing: metered_api)'
+    : '이미지 생성은 코딩과 같은 xAI 구독의 주간 사용량을 씁니다(xAI FAQ — 얼마나 차감됐는지는 여기서 잴 수 없습니다)';
+  return `${where}. ${usage}. 쓰기 전에 이미지를 직접 열어 확인하세요(Claude Code의 Read 도구는 이미지 파일을 보여 줍니다). `
+    + '실존 인물을 그 사람의 동의 없이 닮게 만들지 마세요.';
+}
+
+/**
+ * Design 2026-12-21 §6.5: which credential grok's image tools use was not measured — a synthetic session's image_gen failed
+ * with "No API key is set for <base>", which looks like a lookup by address. So beside billingCaveat an allow_media run says
+ * its images may be billed to that key. Advice only, as the caveat is: nothing is blocked (billingCaveat design 2026-09-24).
+ */
+export const MEDIA_CAVEAT_NOTE = '이 응답의 billingCaveat대로 grok 설정이 어떤 모델에 자체 키를 주거나 그 설정을 확인하지 못했다면, '
+  + '이미지 요청이 그 키로 청구될 수 있습니다 — 이미지 도구가 어느 자격증명을 쓰는지는 재지 않았습니다.';
+
+/**
  * Spelled like files, and never a file a self-check wrote: product names, and code a checklist quotes (`console.log` — a
  * `.log` file's spelling). Compared lower-cased.
  */
@@ -3138,7 +3203,8 @@ export async function runDelegate(
 
   const args = [
     '--no-auto-update',
-    ...(input.plan ? ['--permission-mode', 'plan', ...PLAN_DENY_ARGS, ...PLAN_DISALLOWED_TOOLS_ARGS] : ['--always-approve']),
+    ...(input.plan ? ['--permission-mode', 'plan', ...PLAN_DENY_ARGS] : ['--always-approve']),
+    ...disallowedToolsArgs(input),
     '--cwd', effectiveCwd,
     ...promptArgs.args, '--output-format', 'json',
     // Bundle 6: every verify run asks for its checklist in VERIFY_OUTPUT_SCHEMA (one argument — spawn passes it without a shell).
@@ -3203,7 +3269,10 @@ export async function runDelegate(
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
   // §6.3: the files grok wrote, by its own record, on every ending but an auth_error — beside filesChanged, never merged:
   // the two come from different sources and miss different files.
-  const result = record && classified.status !== 'auth_error' ? { ...classified, filesWritten: record.writes } : classified;
+  // §6.5: an allow_media run's images, from the same record and on the same endings.
+  const result = record && classified.status !== 'auth_error'
+    ? { ...classified, filesWritten: record.writes, ...(input.allowMedia === true ? { mediaFiles: record.media } : {}) }
+    : classified;
   // A68: grok worked nowhere and sent no model request (1.0.52's record in contract §1 ③; 1.0.70's log, 2026-10-27) — so no
   // "it worked in that folder" note for a resume, and no note about what a model request left out. The minted id is on
   // only when grok did create that session (A53, above).
@@ -3220,10 +3289,14 @@ export async function runDelegate(
   const offloaded = await noteOffload(annotated, prompt, sessionsIndex,
     [mintedSessionId, annotated.sessionId, input.forkSession === true ? undefined : input.resumeSessionId],
     offloadsBefore, spawnedAt);
-  // Last, after what happened to this run: advice for the next request, counted on the caller's own prompt.
-  return offloaded.status !== 'auth_error' && input.prompt.length > LARGE_REQUEST_CHARS
-    ? { ...offloaded, message: joinMessage(offloaded.message, largeRequestNote(input.prompt.length)) }
+  // §6.5: what this run's images are and where they are — still about this run, so before the advice for the next request.
+  const pictured = input.allowMedia === true && offloaded.status !== 'auth_error'
+    ? { ...offloaded, message: joinMessage(offloaded.message, mediaNote(mode, offloaded.mediaFiles)) }
     : offloaded;
+  // Last, after what happened to this run: advice for the next request, counted on the caller's own prompt.
+  return pictured.status !== 'auth_error' && input.prompt.length > LARGE_REQUEST_CHARS
+    ? { ...pictured, message: joinMessage(pictured.message, largeRequestNote(input.prompt.length)) }
+    : pictured;
 }
 
 /** The folders whose HEAD was read before and after and changed — what a commit notice names. */

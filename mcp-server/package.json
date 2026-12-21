@@ -1,6 +1,6 @@
 {
   "name": "claude-grok-build-mcp-server",
-  "version": "0.2.65",
+  "version": "0.2.66",
   "license": "MIT",
   "private": true,
   "type": "module",
@@ -16,7 +16,8 @@
     "probe:unauth": "node scripts/probe-unauth-device-flow.mjs",
     "probe:expired": "node scripts/probe-expired-session.mjs",
     "probe:metered": "node scripts/probe-metered-billing.mjs",
-    "probe:home": "node scripts/probe-home-lookup.mjs"
+    "probe:home": "node scripts/probe-home-lookup.mjs",
+    "probe:media": "node scripts/probe-media.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.4.0",

@@ -19,11 +19,11 @@ import {
   win32RenamedCwdMessage, paymentRequiredReason, paymentRequiredMessage, PAYMENT_CAVEAT_NOTE,
   rateLimitedReason, rateLimitedMessage, RATE_LIMIT_CAVEAT_NOTE, modelRefusal,
   timeoutMessage, REASONING_LABEL, PARTIAL_MESSAGE_MAX_CHARS, PARTIAL_REASONING_MAX_CHARS,
-  LARGE_REQUEST_CHARS, largeRequestNote, claimedWrites,
+  LARGE_REQUEST_CHARS, largeRequestNote, claimedWrites, mediaNote, MEDIA_CAVEAT_NOTE,
   type SpawnFn, type SpawnResult, type DelegateDeps,
 } from '../src/delegate.js';
 import type { DelegateResult } from '../src/types.js';
-import { SID, user, thought, message, toolCall, wrote } from './session-record-fixtures.js';
+import { SID, user, thought, message, toolCall, wrote, finished } from './session-record-fixtures.js';
 import {
   CAPACITY_WORDS, ENVELOPE_429_CAPACITY, STDERR_429_CAPACITY, REAL_STDERR_429, REQUEST_FAILED_429, ENVELOPE_429_PLAIN,
   STDERR_429_PLAIN, TOO_MANY_WORDS, ENVELOPE_429_TOO_MANY, STDERR_429_TOO_MANY, RATE_LIMIT_LINE,
@@ -528,6 +528,15 @@ describe('runDelegate', () => {
     // grok does not refuse an unknown name (1.0.70 only warns on stderr, which a completed plan drops), so a
     // typo would leave a tool in unnoticed.
     const DISALLOW = ['--disallowed-tools', 'scheduler_create,scheduler_delete,scheduler_list,workflow'];
+    // Design 2026-12-21 §6.5 (MEASURED 2026-12-21, grok 1.0.116, quota 0, a fake model forcing the calls): a delegation is
+    // offered four media tools and runs them; a plan is offered them too and refuses them. They are off unless the caller
+    // passes allow_media, which keeps only the two video tools off; a plan never gets them. Literals, for A60's reason.
+    const MEDIA = 'image_gen,image_edit,image_to_video,reference_to_video';
+    const VIDEO = 'image_to_video,reference_to_video';
+    const removed = (args: string[]) => {
+      const at = args.indexOf('--disallowed-tools');
+      return at < 0 ? undefined : args[at + 1];
+    };
     const afterDenyRules = (args: string[]) => {
       const i = args.indexOf('--permission-mode');
       return i < 0 ? [] : args.slice(i, i + 2 + DENY.length + DISALLOW.length);
@@ -540,11 +549,13 @@ describe('runDelegate', () => {
       ['a plan in a worktree', { plan: true, worktree: true, cwd: '/abs/repo' }, { createWorktree: async () => '/wt/path' }, '/wt/path'],
       ['a plan whose prompt travels through --prompt-file', { plan: true, prompt: 'y'.repeat(ARGV_PROMPT_LIMIT_POSIX_BYTES + 1) }, {}, '--prompt-file'],
     ] as Array<[string, Record<string, unknown>, Partial<DelegateDeps>, string]>)(
-      'A60: %s also removes the scheduled and background tools, right after the deny rules, once',
+      'A60 · §6.5: %s also removes the scheduled and background tools and the four media tools, right after the deny rules, once',
       async (_name, over, extra, marker) => {
         const args = await capture(over, extra);
         expect(args).toContain(marker);
-        expect(afterDenyRules(args)).toEqual(['--permission-mode', 'plan', ...DENY, ...DISALLOW]);
+        // One argument for both lists: a repeated --disallowed-tools merged on 1.0.116, but a grok that kept only the last
+        // one would put the scheduled tools back into a plan (A60) — one argument depends on no such behaviour.
+        expect(afterDenyRules(args)).toEqual(['--permission-mode', 'plan', ...DENY, DISALLOW[0], `${DISALLOW[1]},${MEDIA}`]);
         // Once, and no other `--disallowed…` argument: `--disallowedTools` is grok's compat alias of `--deny`
         // (`grok --help`), so a removal spelt that way would be a deny rule that matches no tool.
         expect(args.filter((a) => /^--disallowed/i.test(a))).toEqual(['--disallowed-tools']);
@@ -556,12 +567,42 @@ describe('runDelegate', () => {
       ['a verification', { check: true }],
       ['a resumed delegation', { resumeSessionId: 'sess-1' }],
       ['a continued delegation', { continueSession: true }],
-    ])('A60: %s does not remove any tool', async (_name, over) => {
+    ])('A60 · §6.5: %s removes the four media tools and no scheduled tool', async (_name, over) => {
       const args = await capture(over);
-      // No `--disallowed…` argument at all (`--disallowedTools` is grok's alias of `--deny`), and not the tool list either.
-      expect(args.filter((a) => /^--disallowed/i.test(a))).toEqual([]);
+      // One `--disallowed…` argument (`--disallowedTools` is grok's alias of `--deny`), carrying the media tools only.
+      expect(args.filter((a) => /^--disallowed/i.test(a))).toEqual(['--disallowed-tools']);
+      expect(removed(args)).toBe(MEDIA);
       expect(args).not.toContain(DISALLOW[1]);
       expect(args).toContain('--always-approve');
+    });
+
+    it.each([
+      ['a delegation', { allowMedia: true }],
+      ['a verification', { check: true, allowMedia: true }],
+      ['a resumed delegation', { allowMedia: true, resumeSessionId: 'sess-1' }],
+    ])('§6.5: %s with allow_media opens the two image tools and keeps the two video tools off', async (_name, over) => {
+      const args = await capture(over);
+      expect(args.filter((a) => /^--disallowed/i.test(a))).toEqual(['--disallowed-tools']);
+      expect(removed(args)).toBe(VIDEO);
+    });
+
+    it('§6.5: allow_media false is the default — the four stay off', async () => {
+      expect(removed(await capture({ allowMedia: false }))).toBe(MEDIA);
+    });
+
+    it.each([
+      ['a plan with allow_media', { plan: true, allowMedia: true }, /allow_media 는 plan/],
+      ['a plan with allow_media false', { plan: true, allowMedia: false }, /allow_media 는 plan/],
+      ['allow_media that is not a boolean', { allowMedia: 'yes' }, /allow_media 는 true 또는 false/],
+    ])('§6.5: %s is refused before any spawn', async (_name, over, why) => {
+      let spawned = false;
+      const r = await runDelegate('subscription', { prompt: 'x', cwd: '/tmp/proj', ...over } as Parameters<typeof runDelegate>[1], {
+        spawn: async () => { spawned = true; return { code: 0, stdout: '', stderr: '', timedOut: false }; },
+        dirExists: () => true, gitChangedFiles: () => [], sessionsIndex: emptyIndex,
+      });
+      expect(spawned).toBe(false);
+      expect(r.status).toBe('grok_error');
+      expect(r.message).toMatch(why);
     });
   });
 
@@ -6106,6 +6147,72 @@ describe('a timed-out run returns what grok had done, read from its session reco
     const refused = await run(`${message('x')}`, { code: 1, stdout: '', stderr: 'not authenticated' });
     expect(refused.r.status).toBe('auth_error');
     expect(refused.r.filesWritten).toBeUndefined();
+  });
+
+  // Design 2026-12-21 §6.5: an allow_media run lists the images grok made, from its own record (grok 1.0.116 saves one in the
+  // session folder as images/<name> — MEASURED, one real image), and says four things about them.
+  describe('allow_media: mediaFiles and the four sentences (design §6.5)', () => {
+    const IMAGE = '/home/u/.grok/sessions/enc/sid/images/probe.jpg';
+    const MADE = [
+      toolCall('m1', 'image_gen', 'image_gen', false, { prompt: 'a red circle', filename: 'probe.jpg' }),
+      finished('m1', 'completed', { type: 'ImageGen', path: IMAGE, filename: 'probe.jpg', session_folder: 'images' }),
+      message('Made probe.jpg.'),
+    ].join('\n');
+    const DONE: Partial<SpawnResult> = { code: 0, stdout: okJson({ stopReason: 'end_turn' }) };
+    const FOUR = [/grok 세션 폴더/, /주간 사용량/, /직접 열어/, /실존 인물/];
+
+    it('a completed run carries mediaFiles, and its message says where the files are, the usage, to look, and no real person', async () => {
+      const { r } = await run(MADE, DONE, { allowMedia: true });
+      expect(r.status).toBe('completed');
+      expect(r.mediaFiles).toEqual([{ path: IMAGE, sessionPath: 'images/probe.jpg' }]);
+      for (const s of FOUR) expect(r.message).toMatch(s);
+      expect(r.message).toMatch(/이미지 1개/);
+    });
+
+    it('a timed-out run carries them too', async () => {
+      const { r } = await run(MADE, CUT, { allowMedia: true });
+      expect(r.status).toBe('timeout');
+      expect(r.mediaFiles).toEqual([{ path: IMAGE, sessionPath: 'images/probe.jpg' }]);
+      for (const s of FOUR) expect(r.message).toMatch(s);
+    });
+
+    it('a run that made no image carries mediaFiles [] and says only that', async () => {
+      const { r } = await run(message('No image needed.'), DONE, { allowMedia: true });
+      expect(r.mediaFiles).toEqual([]);
+      expect(r.message).toMatch(/이미지를 만들지 않았습니다/);
+      expect(r.message).not.toMatch(/실존 인물/);
+    });
+
+    it('a run whose record could not be read has no mediaFiles, and still says where images go', async () => {
+      const { r } = await run(null, DONE, { allowMedia: true });
+      expect(r.mediaFiles).toBeUndefined();
+      expect(r.message).toMatch(/읽지 못해 mediaFiles가 없습니다/);
+      for (const s of FOUR) expect(r.message).toMatch(s);
+    });
+
+    it('without allow_media there is no mediaFiles and no media sentence, even when the record holds an image', async () => {
+      const { r } = await run(MADE, DONE);
+      expect(r.mediaFiles).toBeUndefined();
+      expect(r.message ?? '').not.toMatch(/실존 인물|주간 사용량|mediaFiles/);
+    });
+
+    it('an auth_error carries neither', async () => {
+      const { r } = await run(MADE, { code: 1, stdout: '', stderr: 'not authenticated' }, { allowMedia: true });
+      expect(r.status).toBe('auth_error');
+      expect(r.mediaFiles).toBeUndefined();
+      expect(r.message).not.toMatch(/실존 인물/);
+    });
+
+    it('api mode says the images are metered on the key, not the subscription usage', () => {
+      expect(mediaNote('api', [{ path: IMAGE }])).toMatch(/API 키로 종량 과금/);
+      expect(mediaNote('api', [{ path: IMAGE }])).not.toMatch(/구독/);
+      expect(mediaNote('subscription', [{ path: IMAGE }])).toMatch(/구독의 주간 사용량/);
+    });
+
+    it('the caveat note says an image request may be billed to that key', () => {
+      expect(MEDIA_CAVEAT_NOTE).toMatch(/billingCaveat/);
+      expect(MEDIA_CAVEAT_NOTE).toMatch(/이미지 요청이 그 키로 청구될 수 있습니다/);
+    });
   });
 
   // §6.3: outside a git repository `filesChanged` is [] whatever grok did (measured on the v0.2.63 bundle: notes.md written,

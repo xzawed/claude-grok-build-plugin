@@ -1,3 +1,5 @@
+import type { MediaFile } from './session-record.js';
+
 export type AuthMode = 'subscription' | 'api';
 export type Billing = 'subscription' | 'metered_api';
 
@@ -91,6 +93,12 @@ export interface DelegateInput {
    * web_search tool, and grok refuses a call to it; MCP tools the user configured for grok are not affected.
    */
   disableWebSearch?: boolean;
+  /**
+   * Opt-in image tools (delegate and verify only — a plan refuses it). Without it every run removes grok's four media tools
+   * (`--disallowed-tools`); with it only the two video tools stay removed, and the result carries `mediaFiles`
+   * (docs/specs/2026-12-21-oversized-request-and-media-design.md §6.5).
+   */
+  allowMedia?: boolean;
   /**
    * Opt-in --fork-session, with resumeSessionId or continueSession only: the run continues that session's conversation
    * under a new session id the wrapper mints, and leaves the original session untouched (measured).
@@ -204,6 +212,12 @@ export interface DelegateResult {
    * in it. Absent (not empty) when the record could not be read; never on an auth_error.
    */
   filesWritten?: string[];
+  /**
+   * An allow_media run only: the images grok made in this run, from its session record — they stay in grok's session folder
+   * (`path`, absolute; `sessionPath`, e.g. `images/probe.jpg`). Empty when it made none; absent when the record could not be
+   * read; never on an auth_error. Never in a history row (design §6.5).
+   */
+  mediaFiles?: MediaFile[];
   /**
    * Internal — never in a tool response or a history row. Set on an auth_error whose evidence was grok's "invalid or
    * expired credentials" (delegate.ts `saysCredentialRefused`, A85). runAndRecord (server.ts) reads it for

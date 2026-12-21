@@ -17,7 +17,10 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { checkAuth, defaultAuthDeps } from './auth.js';
-import { runDelegate, defaultSpawn, MAX_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE } from './delegate.js';
+import {
+  runDelegate, defaultSpawn, MAX_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE,
+  MEDIA_CAVEAT_NOTE,
+} from './delegate.js';
 import { runGrokCli, promptGrokSends } from './grok-cli.js';
 import { recordDelegation } from './history.js';
 import { readHistory, summarizeHistory } from './usage.js';
@@ -167,6 +170,10 @@ const SIZING_GUIDANCE = 'Sizing (measured 2026-12-21, grok 1.0.116): one claim o
   + 'reported a file write it never made. After a timeout, its message gives the next moves: a single task cut short '
   + 'below the tool\'s default budget can resume the session with at least that default; a many-part request is split '
   + '(a larger budget alone did not finish those); or resume and ask grok to stop and write up what it has. ';
+// Design 2026-12-21 §6.5: a behaviour change — before it, an ordinary delegation could run grok's media tools (measured).
+const MEDIA_SIGNALS = 'Media: grok\'s media tools (image_gen, image_edit, image_to_video, reference_to_video) are off unless '
+  + 'allow_media is true — then image_gen and image_edit are on, and the result lists the images grok made in mediaFiles '
+  + '(they stay in grok\'s session folder). ';
 // docs/specs/2026-12-22-delegation-time-budget.md — the owner asked to raise the limit; Claude and Grok agreed this text
 // (Grok's round-2 edit). The defaults are delegate.ts DEFAULT_TIMEOUT_MS; callers chose timeout_ms on 647 of 650 recorded
 // calls, so this sentence is what moves the budget a caller gives.
@@ -262,6 +269,11 @@ export function buildServer(
   const webSearchField = {
     disable_web_search: z.boolean().optional().describe('Opt-in grok --disable-web-search: removes grok\'s built-in web_search tool, and grok refuses a call to it (measured, grok 1.0.13–1.0.92). MCP tools you configured for grok are not affected, and grok\'s shell tool stays — this is not network isolation (see sandbox).'),
   };
+  // Design 2026-12-21 §6.5 (owner-approved): delegate's and verify's only. Every run removes grok's media tools unless this is
+  // true — then only image_to_video and reference_to_video stay removed (video is out of scope).
+  const mediaField = {
+    allow_media: z.boolean().optional().describe('Opt-in image tools: grok may use image_gen and image_edit in this run (the two video tools stay off). Without it every run removes grok\'s four media tools. Images are saved in grok\'s session folder, not the working folder — the result lists them in mediaFiles; copy one to keep it. They spend the same weekly usage as coding (xAI; how much is not measurable here). Look at each image before using it, and do not make a likeness of a real person without their consent.'),
+  };
 
   /** delegate/plan/verify share one shape: auth pre-check → run → record → isError by status. */
   /*
@@ -318,14 +330,18 @@ export function buildServer(
       : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE
         : result.rateLimited === true ? RATE_LIMIT_CAVEAT_NOTE
           : result.status === 'auth_error' && credentialRefused === true ? AUTH_CAVEAT_NOTE : undefined;
-    const shown = note ? { ...annotated, message: result.message ? `${result.message} ${note}` : note } : annotated;
+    // Design 2026-12-21 §6.5: an allow_media run beside the caveat — its images may be billed to that key. After the run's own
+    // note, on every ending but an auth_error (grok made no image there).
+    const mediaNote = caveat && input.allowMedia === true && result.status !== 'auth_error' ? MEDIA_CAVEAT_NOTE : undefined;
+    const notes = [note, mediaNote].filter((n): n is string => n !== undefined).join(' ');
+    const shown = notes ? { ...annotated, message: result.message ? `${result.message} ${notes}` : notes } : annotated;
     return json(shown, result.status !== 'completed');
   };
 
   server.registerTool(
     'grok_build_delegate',
     {
-      description: 'Delegate a coding task to Grok Build; returns a summary, changed files (new during run), billing mode, and sessionId when present. ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + 'In subscription mode the result may also carry billingCaveat: grok\'s config.toml gives some model its own key, or one it inherits from [model_providers.<id>], which grok uses before the subscription — or the file could not be checked (advice only — nothing is blocked). Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
+      description: 'Delegate a coding task to Grok Build; returns a summary, changed files (new during run), billing mode, and sessionId when present. ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + MEDIA_SIGNALS + 'In subscription mode the result may also carry billingCaveat: grok\'s config.toml gives some model its own key, or one it inherits from [model_providers.<id>], which grok uses before the subscription — or the file could not be checked (advice only — nothing is blocked). Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
       inputSchema: z.object({
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
@@ -334,21 +350,22 @@ export function buildServer(
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
         ...webSearchField,
+        ...mediaField,
       }).strict(),
     },
     async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns,
-      fork_session, disable_web_search }) =>
+      fork_session, disable_web_search, allow_media }) =>
       runAndRecord({
         prompt, cwd, timeoutMs: timeout_ms, worktree, sandbox,
         model, effort, bestOfN: best_of_n, resumeSessionId: resume, continueSession: cont,
-        maxTurns: max_turns, forkSession: fork_session, disableWebSearch: disable_web_search,
+        maxTurns: max_turns, forkSession: fork_session, disableWebSearch: disable_web_search, allowMedia: allow_media,
       }),
   );
 
   server.registerTool(
     'grok_build_plan',
     {
-      description: 'Ask Grok Build for a plan/approach for a task (passes --permission-mode plan with deny rules for the shell, edits, writes and MCP tools, so grok declines those calls even when the user\'s own allow rules approve them; reading files still works, and read-only shell commands such as git status are declined too. It also removes grok\'s scheduled and background tools — scheduler_create, scheduler_delete, scheduler_list, workflow — which the deny rules did not cover on older grok: a plan there created a recurring task and started a background workflow, measured). Use before grok_build_delegate to preview grok\'s approach; returns a plan summary. ⚠️ NOT guaranteed read-only: grok enforces the rules, not this wrapper, and the CLI self-updates — the response reports planWroteFiles and filesChanged, and those are facts about THIS run; check them before treating the tree as untouched. ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + 'May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
+      description: 'Ask Grok Build for a plan/approach for a task (passes --permission-mode plan with deny rules for the shell, edits, writes and MCP tools, so grok declines those calls even when the user\'s own allow rules approve them; reading files still works, and read-only shell commands such as git status are declined too. It also removes grok\'s scheduled and background tools — scheduler_create, scheduler_delete, scheduler_list, workflow — which the deny rules did not cover on older grok: a plan there created a recurring task and started a background workflow, measured). It also removes the media tools (image_gen, image_edit, image_to_video, reference_to_video): grok refuses them under plan anyway, and their definitions were 9.7 KB of every plan request. Use before grok_build_delegate to preview grok\'s approach; returns a plan summary. ⚠️ NOT guaranteed read-only: grok enforces the rules, not this wrapper, and the CLI self-updates — the response reports planWroteFiles and filesChanged, and those are facts about THIS run; check them before treating the tree as untouched. ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + 'May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
       // A14 (docs/10, MEASURED 2026-09-06): plan advertised three fields with
       // additionalProperties:false while delegate advertised ten, and zod STRIPPED the rest
       // rather than rejecting them — a call passing worktree:true and model:"grok-code" came
@@ -381,7 +398,7 @@ export function buildServer(
   server.registerTool(
     'grok_build_verify',
     {
-      description: 'Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer\'s summary and checklist as text; otherwise verificationError with grok\'s reason (grok asks the model no second time) and summary is grok\'s own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects — measured). When a checklist item marked pass says grok wrote a file that neither filesWritten nor the disk shows, message warns that the item is unconfirmed (status stays completed). ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + 'May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
+      description: 'Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer\'s summary and checklist as text; otherwise verificationError with grok\'s reason (grok asks the model no second time) and summary is grok\'s own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects — measured). When a checklist item marked pass says grok wrote a file that neither filesWritten nor the disk shows, message warns that the item is unconfirmed (status stays completed). ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + MEDIA_SIGNALS + 'May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
       inputSchema: z.object({
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
@@ -390,14 +407,15 @@ export function buildServer(
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
         ...webSearchField,
+        ...mediaField,
       }).strict(),
     },
     async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns,
-      fork_session, disable_web_search }) =>
+      fork_session, disable_web_search, allow_media }) =>
       runAndRecord({
         prompt, cwd, timeoutMs: timeout_ms, worktree, sandbox, check: true,
         model, effort, bestOfN: best_of_n, resumeSessionId: resume, continueSession: cont,
-        maxTurns: max_turns, forkSession: fork_session, disableWebSearch: disable_web_search,
+        maxTurns: max_turns, forkSession: fork_session, disableWebSearch: disable_web_search, allowMedia: allow_media,
       }),
   );
 

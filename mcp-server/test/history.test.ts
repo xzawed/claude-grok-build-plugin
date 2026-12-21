@@ -30,6 +30,17 @@ describe('buildHistoryEntry', () => {
     expect(e.summaryPreview!.length).toBe(201);
     expect(e.summaryPreview!.endsWith('…')).toBe(true);
   });
+  // Design 2026-12-21 Global Constraints: what grok's session record told the response — the snapshot, the files it wrote, the
+  // images it made — stays in the response. The row is built from a whitelist, so these never reach history.jsonl.
+  it('carries no partial, filesWritten or mediaFiles — those are the response\'s alone', () => {
+    const e = buildHistoryEntry(input, {
+      ...completed,
+      partial: { incomplete: true, toolCalls: 3, lastMessage: 'secret-ish finding', reasoningTail: 'reasoning' },
+      filesWritten: ['/abs/proj/notes.md'],
+      mediaFiles: [{ path: '/home/u/.grok/sessions/enc/sid/images/probe.jpg', sessionPath: 'images/probe.jpg' }],
+    }, meta);
+    expect(JSON.stringify(e)).not.toMatch(/partial|filesWritten|mediaFiles|notes\.md|probe\.jpg|secret-ish/);
+  });
   it('omits summaryPreview when there is no summary and defaults empty files', () => {
     const e = buildHistoryEntry(input, { status: 'timeout', mode: 'api', billing: 'metered_api' }, meta);
     expect(e.summaryPreview).toBeUndefined();

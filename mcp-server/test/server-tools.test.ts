@@ -154,6 +154,32 @@ describe('registered tool surface', () => {
   });
 });
 
+// Design 2026-12-21 §6.4: a caller sees only what tools/list serves, so the sizing rule, the measured budgets and the new
+// fields are read from there — not from server.ts's text.
+describe('served sizing guidance and the session-record fields (design 2026-12-21)', () => {
+  it('delegate, plan and verify are served the measured sizing rule, partial and filesWritten', async () => {
+    const client = await connect();
+    const tools = (await client.listTools()).tools;
+    for (const name of ['grok_build_delegate', 'grok_build_plan', 'grok_build_verify']) {
+      const tool = tools.find((t) => t.name === name)!;
+      const description = tool.description ?? '';
+      for (const phrase of [
+        'one claim or task per call, and independent ones as separate calls in parallel',
+        'four claims in one verify took 428 s, one per call in parallel at most 170 s',
+        'moves a call that runs past 120 s to the background',
+        'Give file paths for grok to read rather than pasting file bodies into the prompt',
+        'A timeout carries partial — incomplete: true, toolCalls, lastMessage and reasoningTail',
+        'not a verified verdict',
+        'an absent filesWritten means the record could not be read, not "no files"',
+      ]) expect(description, `${name}: ${phrase}`).toContain(phrase);
+      const timeout = JSON.stringify((tool.inputSchema as { properties: Record<string, unknown> }).properties.timeout_ms);
+      for (const phrase of ['verify p50 about 220 s, 60% over 180 s', 'plan p50 about 300 s', 'delegate p50 about 140 s',
+        'Split a many-part request rather than raise this']) expect(timeout, `${name}: ${phrase}`).toContain(phrase);
+    }
+    expect(tools.find((t) => t.name === 'grok_build_verify')!.description).toContain('message warns that the item is unconfirmed');
+  });
+});
+
 describe('isError contract — delegate / plan / verify', () => {
   // The exact mutation that used to pass unnoticed.
   for (const tool of ['grok_build_delegate', 'grok_build_plan', 'grok_build_verify']) {

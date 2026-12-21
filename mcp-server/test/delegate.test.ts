@@ -19,8 +19,10 @@ import {
   win32RenamedCwdMessage, paymentRequiredReason, paymentRequiredMessage, PAYMENT_CAVEAT_NOTE,
   rateLimitedReason, rateLimitedMessage, RATE_LIMIT_CAVEAT_NOTE, modelRefusal,
   timeoutMessage, REASONING_LABEL, PARTIAL_MESSAGE_MAX_CHARS, PARTIAL_REASONING_MAX_CHARS,
+  LARGE_REQUEST_CHARS, largeRequestNote, claimedWrites,
   type SpawnFn, type SpawnResult, type DelegateDeps,
 } from '../src/delegate.js';
+import type { DelegateResult } from '../src/types.js';
 import { SID, user, thought, message, toolCall, wrote } from './session-record-fixtures.js';
 import {
   CAPACITY_WORDS, ENVELOPE_429_CAPACITY, STDERR_429_CAPACITY, REAL_STDERR_429, REQUEST_FAILED_429, ENVELOPE_429_PLAIN,
@@ -1178,8 +1180,23 @@ describe('A59 — a request grok cut down is not reported as if the model saw al
     const t = new Date(Math.floor(Date.now() / 2_000) * 2_000);
     utimesSync(path, t, t);
   };
+  /**
+   * These prompts run to 100,000 bytes, and a request over LARGE_REQUEST_CHARS ends its message with one sentence of
+   * advice (design 2026-12-21 §6.4, pinned in its own block). It is taken off here, exactly and only from the end, so each
+   * assertion below still sees what it did — what was said about grok cutting the prompt.
+   */
+  const withoutSizeNote = (r: DelegateResult, prompt: string): DelegateResult => {
+    const note = largeRequestNote(prompt.length);
+    if (prompt.length <= LARGE_REQUEST_CHARS || r.status === 'auth_error') return r;
+    expect(r.message?.endsWith(note), 'the size note ends the message').toBe(true);
+    const rest = r.message!.slice(0, -note.length).trimEnd();
+    return { ...r, message: rest === '' ? undefined : rest };
+  };
   /** A run whose grok calls `during` with its session id while it runs; a continue's session is grok's own. */
   const run = (prompt: string, h: string, during: (sid: string) => void, extra: Partial<DelegateInput> = {},
+    ending: Partial<SpawnResult> = {}, reportedId?: string) => runSized(prompt, h, during, extra, ending, reportedId)
+    .then((r) => withoutSizeNote(r, prompt));
+  const runSized = (prompt: string, h: string, during: (sid: string) => void, extra: Partial<DelegateInput> = {},
     ending: Partial<SpawnResult> = {}, reportedId?: string) => runDelegate('subscription', { prompt, cwd: '/tmp/proj', ...extra }, {
     ...deps({}),
     env: { GROK_HOME: h },
@@ -6133,6 +6150,52 @@ describe('a timed-out run returns what grok had done, read from its session reco
     it('no warning when the record could not be read — it cannot tell', async () => {
       const r = await verify([{ item: 'Wrote verdict.md' }], null);
       expect(r.message ?? '').not.toMatch(SELF);
+    });
+  });
+
+  it('claimedWrites: a pass naming a write and a file, never an abbreviation, a product name or a URL', () => {
+    const report = (items: Array<[string, string, string]>) => ({
+      summary: '', remainingRisks: [],
+      checklist: items.map(([item, result, note]) => ({ item, result: result as 'pass' | 'fail' | 'not_run', note })),
+    });
+    expect(claimedWrites(report([
+      ['Wrote verdict.md', 'pass', ''],
+      ['Created out/report.json and saved it', 'pass', 'see docs/notes.txt'],
+      ['Writes nothing, e.g. i.e. Node.js', 'pass', 'https://x.ai/a.html'],
+      ['Wrote skipped.md', 'not_run', ''],
+      ['Checked verdict.md', 'pass', 'reads only'],
+    ]))).toEqual(['verdict.md', 'out/report.json', 'docs/notes.txt']);
+  });
+
+  // §6.4: a request over 20,000 characters gets one sentence of advice at the end of its message — never a refusal.
+  describe('a large request', () => {
+    const sized = async (chars: number, ending: Partial<SpawnResult> = { code: 0, stdout: okJson({ stopReason: 'end_turn' }) }) => {
+      const prompt = 'x'.repeat(chars);
+      const r = await runDelegate('subscription', { prompt, cwd: '/tmp/proj' }, {
+        ...deps({}), env: { GROK_HOME: newHome() }, gitHead: async () => 'a'.repeat(40),
+        spawn: async () => ({ code: 0, stdout: '', stderr: '', timedOut: false, ...ending }),
+      });
+      return r;
+    };
+
+    it('at 20,000 characters says nothing; at 20,001 it runs and ends its message with the note', async () => {
+      expect(LARGE_REQUEST_CHARS).toBe(20_000);
+      expect((await sized(20_000)).message ?? '').not.toMatch(/본문 대신 경로/);
+      const r = await sized(20_001);
+      expect(r.status).toBe('completed');
+      expect(r.message).toBe(largeRequestNote(20_001));
+      expect(r.message).toMatch(/20,001자/);
+      expect(r.message).toMatch(/본문 대신 경로/);
+    });
+
+    it('rides after a timeout\'s own sentence, and an auth_error carries no advice', async () => {
+      const timedOut = await sized(30_000, { timedOut: true, code: null });
+      expect(timedOut.status).toBe('timeout');
+      expect(timedOut.message!.endsWith(largeRequestNote(30_000))).toBe(true);
+      expect(timedOut.message).toMatch(/예산\(timeout_ms\)/);
+      const refused = await sized(30_000, { code: 1, stdout: JSON.stringify({ type: 'error', message: 'Invalid or expired credentials' }) });
+      expect(refused.status).toBe('auth_error');
+      expect(refused.message ?? '').not.toMatch(/본문 대신 경로/);
     });
   });
 

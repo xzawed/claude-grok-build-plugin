@@ -2844,6 +2844,18 @@ function gitUnreadNote(record: SessionRecord): string {
       + `호출이 없었습니다(${reach}).`;
 }
 
+/**
+ * Design 2026-12-21 §6.4: a request this long gets one line of what was measured about pasting — never a refusal. MEASURED
+ * (real verify runs, grok 1.0.116): one claim with its file pasted in (42,238 characters) took 374 s against 81–170 s for
+ * grok reading the file itself, and reported a verdict.md it never wrote; four files pasted (118,266) took 521 s and 2.1×
+ * the tokens of grok reading them. The longest of 650 recorded delegations was about 10,000 characters.
+ */
+export const LARGE_REQUEST_CHARS = 20_000;
+export function largeRequestNote(chars: number): string {
+  return `요청이 ${chars.toLocaleString('en-US')}자입니다 — 실측(2026-12-21)에서 파일 본문을 요청에 붙인 호출은 grok이 경로를 받아 `
+    + '직접 읽은 호출보다 느리고 토큰이 더 들었으며, 한 번은 쓰지 않은 파일을 썼다고 보고했습니다. 다음에는 본문 대신 경로를 주세요.';
+}
+
 /** Spelled like files, and never a file a self-check wrote: abbreviations and product names. */
 const NOT_FILE_NAMES: ReadonlySet<string> = new Set([
   'e.g', 'i.e', 'node.js', 'next.js', 'vue.js', 'nuxt.js', 'express.js', 'three.js', 'd3.js', 'chart.js', 'socket.io', 'asp.net',
@@ -3149,9 +3161,13 @@ export async function runDelegate(
   { gitUnread: committed === undefined, dirs: workFolders, platform: deps.platform ?? process.platform });
   // A fork leaves the original session's folder untouched (measured — contract §19), so that folder is not searched for
   // this run's prompt file: its turns and files are an earlier run's, and the fork's folder holds this run's.
-  return noteOffload(annotated, prompt, sessionsIndex,
+  const offloaded = await noteOffload(annotated, prompt, sessionsIndex,
     [mintedSessionId, annotated.sessionId, input.forkSession === true ? undefined : input.resumeSessionId],
     offloadsBefore, spawnedAt);
+  // Last, after what happened to this run: advice for the next request, counted on the caller's own prompt.
+  return offloaded.status !== 'auth_error' && input.prompt.length > LARGE_REQUEST_CHARS
+    ? { ...offloaded, message: joinMessage(offloaded.message, largeRequestNote(input.prompt.length)) }
+    : offloaded;
 }
 
 /** The folders whose HEAD was read before and after and changed — what a commit notice names. */

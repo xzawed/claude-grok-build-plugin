@@ -152,6 +152,24 @@ const COMMIT_SIGNALS = 'committed:true means grok made a git commit (this wrappe
   + 'it @-mentions or skill it invokes, was too long for grok — its request to the model left out part of the prompt '
   + 'or of what grok added to it — so the result may not reflect the whole prompt.';
 
+// Design 2026-12-21 §6.2–6.4: the fields a timeout and a run outside git now carry, and how to size a request — the
+// measurements behind it (101 of 650 recorded calls timed out at the caller's budget, grok still working; four claims in one
+// verify 428 s against at most 170 s one per call in parallel; a pasted-file run that claimed a write it never made).
+const RECORD_SIGNALS = 'A timeout carries partial — incomplete: true, toolCalls, lastMessage and reasoningTail (the end of '
+  + 'grok\'s reasoning summary, not a verified verdict) — when grok\'s session record could be read. Every result but an '
+  + 'auth_error may carry filesWritten: the files grok\'s own write/edit tools wrote, by grok\'s session record, also outside '
+  + 'a git repository where filesChanged is empty; files a shell command, an MCP tool or a sub-agent wrote are not in it, '
+  + 'and an absent filesWritten means the record could not be read, not "no files".';
+const SIZING_GUIDANCE = 'Sizing (measured 2026-12-21, grok 1.0.116): one claim or task per call, and independent ones as '
+  + 'separate calls in parallel — four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code '
+  + 'moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to '
+  + 'read rather than pasting file bodies into the prompt: pasted bodies were slower and used more tokens, and one such run '
+  + 'reported a file write it never made. After a timeout, resume its session and ask grok to stop and write up what it '
+  + 'has, or split the request — for a many-part request that worked where raising timeout_ms did not.';
+const TIMEOUT_MS_DESCRIPTION = 'Default 180000 (3 min). Measured completed runs (2026-11/12): verify p50 about 220 s, 60% '
+  + 'over 180 s; plan p50 about 300 s; delegate p50 about 140 s. Split a many-part request rather than raise this. At most '
+  + '2147483647 (a longer timer fires at once — A46).';
+
 export function buildServer(
   mode: AuthMode,
   deps: ServerDeps = defaultServerDeps,
@@ -301,11 +319,11 @@ export function buildServer(
   server.registerTool(
     'grok_build_delegate',
     {
-      description: 'Delegate a coding task to Grok Build; returns a summary, changed files (new during run), billing mode, and sessionId when present. ' + COMMIT_SIGNALS + ' In subscription mode the result may also carry billingCaveat: grok\'s config.toml gives some model its own key, or one it inherits from [model_providers.<id>], which grok uses before the subscription — or the file could not be checked (advice only — nothing is blocked). Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
+      description: 'Delegate a coding task to Grok Build; returns a summary, changed files (new during run), billing mode, and sessionId when present. ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + 'In subscription mode the result may also carry billingCaveat: grok\'s config.toml gives some model its own key, or one it inherits from [model_providers.<id>], which grok uses before the subscription — or the file could not be checked (advice only — nothing is blocked). Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
       inputSchema: z.object({
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
-        timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe('Default 180000 (3 min). At most 2147483647 (a longer timer fires at once — A46).'),
+        timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
         worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath.'),
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
@@ -324,7 +342,7 @@ export function buildServer(
   server.registerTool(
     'grok_build_plan',
     {
-      description: 'Ask Grok Build for a plan/approach for a task (passes --permission-mode plan with deny rules for the shell, edits, writes and MCP tools, so grok declines those calls even when the user\'s own allow rules approve them; reading files still works, and read-only shell commands such as git status are declined too. It also removes grok\'s scheduled and background tools — scheduler_create, scheduler_delete, scheduler_list, workflow — which the deny rules did not cover on older grok: a plan there created a recurring task and started a background workflow, measured). Use before grok_build_delegate to preview grok\'s approach; returns a plan summary. ⚠️ NOT guaranteed read-only: grok enforces the rules, not this wrapper, and the CLI self-updates — the response reports planWroteFiles and filesChanged, and those are facts about THIS run; check them before treating the tree as untouched. ' + COMMIT_SIGNALS + ' May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
+      description: 'Ask Grok Build for a plan/approach for a task (passes --permission-mode plan with deny rules for the shell, edits, writes and MCP tools, so grok declines those calls even when the user\'s own allow rules approve them; reading files still works, and read-only shell commands such as git status are declined too. It also removes grok\'s scheduled and background tools — scheduler_create, scheduler_delete, scheduler_list, workflow — which the deny rules did not cover on older grok: a plan there created a recurring task and started a background workflow, measured). Use before grok_build_delegate to preview grok\'s approach; returns a plan summary. ⚠️ NOT guaranteed read-only: grok enforces the rules, not this wrapper, and the CLI self-updates — the response reports planWroteFiles and filesChanged, and those are facts about THIS run; check them before treating the tree as untouched. ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + 'May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
       // A14 (docs/10, MEASURED 2026-09-06): plan advertised three fields with
       // additionalProperties:false while delegate advertised ten, and zod STRIPPED the rest
       // rather than rejecting them — a call passing worktree:true and model:"grok-code" came
@@ -339,7 +357,7 @@ export function buildServer(
       inputSchema: z.object({
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
-        timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe('Default 180000 (3 min). At most 2147483647 (a longer timer fires at once — A46).'),
+        timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
         worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath. It separates edits for review; it is not a sandbox.'),
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
@@ -357,11 +375,11 @@ export function buildServer(
   server.registerTool(
     'grok_build_verify',
     {
-      description: 'Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer\'s summary and checklist as text; otherwise verificationError with grok\'s reason (grok asks the model no second time) and summary is grok\'s own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects — measured). ' + COMMIT_SIGNALS + ' May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
+      description: 'Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer\'s summary and checklist as text; otherwise verificationError with grok\'s reason (grok asks the model no second time) and summary is grok\'s own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects — measured). When a checklist item marked pass says grok wrote a file that neither filesWritten nor the disk shows, message warns that the item is unconfirmed (status stays completed). ' + COMMIT_SIGNALS + ' ' + RECORD_SIGNALS + ' ' + SIZING_GUIDANCE + 'May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) — grok_build_usage and grok_build_status read that back.',
       inputSchema: z.object({
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
-        timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe('Default 180000 (3 min). At most 2147483647 (a longer timer fires at once — A46).'),
+        timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
         worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath.'),
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,

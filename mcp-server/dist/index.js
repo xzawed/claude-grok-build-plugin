@@ -24420,6 +24420,15 @@ var PLAN_DISALLOWED_TOOLS_ARGS = [
   "--disallowed-tools",
   "scheduler_create,scheduler_delete,scheduler_list,workflow"
 ];
+var MEDIA_DISALLOWED_TOOLS_ARGS = [
+  "--disallowed-tools",
+  "image_gen,image_edit,image_to_video,reference_to_video"
+];
+var VIDEO_DISALLOWED_TOOLS_ARGS = ["--disallowed-tools", "image_to_video,reference_to_video"];
+function disallowedToolsArgs(input) {
+  if (input.plan) return [PLAN_DISALLOWED_TOOLS_ARGS[0], `${PLAN_DISALLOWED_TOOLS_ARGS[1]},${MEDIA_DISALLOWED_TOOLS_ARGS[1]}`];
+  return input.allowMedia === true ? VIDEO_DISALLOWED_TOOLS_ARGS : MEDIA_DISALLOWED_TOOLS_ARGS;
+}
 var VERIFY_PROMPT_SUFFIX = [
   "",
   "---",
@@ -24562,6 +24571,14 @@ function validateDelegateOptions(input) {
   }
   if (input.disableWebSearch === true) {
     extraArgs.push("--disable-web-search");
+  }
+  if (input.allowMedia !== void 0) {
+    if (input.plan) {
+      return { ok: false, message: "allow_media \uB294 plan \uC5D0\uC11C \uC4F8 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4 \u2014 plan \uC740 \uBBF8\uB514\uC5B4 \uB3C4\uAD6C\uB97C \uC5B8\uC81C\uB098 \uBE8D\uB2C8\uB2E4." };
+    }
+    if (typeof input.allowMedia !== "boolean") {
+      return { ok: false, message: "allow_media \uB294 true \uB610\uB294 false \uC5EC\uC57C \uD569\uB2C8\uB2E4." };
+    }
   }
   if (input.sandbox !== void 0) {
     if (typeof input.sandbox !== "string" || !SAFE_CLI_TOKEN.test(input.sandbox)) {
@@ -25376,6 +25393,13 @@ var LARGE_REQUEST_CHARS = 2e4;
 function largeRequestNote(chars) {
   return `\uC694\uCCAD\uC774 ${chars.toLocaleString("en-US")}\uC790\uC785\uB2C8\uB2E4 \u2014 \uC2E4\uCE21(2026-12-21)\uC5D0\uC11C \uD30C\uC77C \uBCF8\uBB38\uC744 \uC694\uCCAD\uC5D0 \uBD99\uC778 \uD638\uCD9C\uC740 grok\uC774 \uACBD\uB85C\uB97C \uBC1B\uC544 \uC9C1\uC811 \uC77D\uC740 \uD638\uCD9C\uBCF4\uB2E4 \uB290\uB9AC\uACE0 \uD1A0\uD070\uC774 \uB354 \uB4E4\uC5C8\uC73C\uBA70, \uD55C \uBC88\uC740 \uC4F0\uC9C0 \uC54A\uC740 \uD30C\uC77C\uC744 \uC37C\uB2E4\uACE0 \uBCF4\uACE0\uD588\uC2B5\uB2C8\uB2E4. \uB2E4\uC74C\uC5D0\uB294 \uBCF8\uBB38 \uB300\uC2E0 \uACBD\uB85C\uB97C \uC8FC\uC138\uC694.`;
 }
+function mediaNote(mode, media) {
+  if (media !== void 0 && media.length === 0) return "allow_media\uC600\uC9C0\uB9CC \uC774 \uC2E4\uD589\uC740 \uC774\uBBF8\uC9C0\uB97C \uB9CC\uB4E4\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4(grok\uC758 \uC138\uC158 \uAE30\uB85D).";
+  const where = media === void 0 ? "\uC774 \uC2E4\uD589\uC758 \uAE30\uB85D\uC744 \uC77D\uC9C0 \uBABB\uD574 mediaFiles\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 \u2014 grok\uC774 \uB9CC\uB4E0 \uC774\uBBF8\uC9C0\uB294 \uC791\uC5C5 \uD3F4\uB354\uAC00 \uC544\uB2C8\uB77C grok \uC138\uC158 \uD3F4\uB354\uC758 images/\uC5D0 \uC800\uC7A5\uB429\uB2C8\uB2E4. \uB0A8\uAE30\uB824\uBA74 \uC791\uC5C5 \uD3F4\uB354\uB85C \uBCF5\uC0AC\uD558\uC138\uC694" : `\uB9CC\uB4E0 \uC774\uBBF8\uC9C0 ${media.length}\uAC1C\uB294 \uC791\uC5C5 \uD3F4\uB354\uAC00 \uC544\uB2C8\uB77C grok \uC138\uC158 \uD3F4\uB354\uC5D0 \uC788\uC2B5\uB2C8\uB2E4(mediaFiles) \u2014 \uB0A8\uAE30\uB824\uBA74 \uC791\uC5C5 \uD3F4\uB354\uB85C \uBCF5\uC0AC\uD558\uC138\uC694`;
+  const usage = mode === "api" ? "api \uBAA8\uB4DC\uC5D0\uC11C\uB294 \uC774\uBBF8\uC9C0 \uC0DD\uC131\uB3C4 \uADF8 API \uD0A4\uB85C \uC885\uB7C9 \uACFC\uAE08\uB429\uB2C8\uB2E4(billing: metered_api)" : "\uC774\uBBF8\uC9C0 \uC0DD\uC131\uC740 \uCF54\uB529\uACFC \uAC19\uC740 xAI \uAD6C\uB3C5\uC758 \uC8FC\uAC04 \uC0AC\uC6A9\uB7C9\uC744 \uC501\uB2C8\uB2E4(xAI FAQ \u2014 \uC5BC\uB9C8\uB098 \uCC28\uAC10\uB410\uB294\uC9C0\uB294 \uC5EC\uAE30\uC11C \uC7B4 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4)";
+  return `${where}. ${usage}. \uC4F0\uAE30 \uC804\uC5D0 \uC774\uBBF8\uC9C0\uB97C \uC9C1\uC811 \uC5F4\uC5B4 \uD655\uC778\uD558\uC138\uC694(Claude Code\uC758 Read \uB3C4\uAD6C\uB294 \uC774\uBBF8\uC9C0 \uD30C\uC77C\uC744 \uBCF4\uC5EC \uC90D\uB2C8\uB2E4). \uC2E4\uC874 \uC778\uBB3C\uC744 \uADF8 \uC0AC\uB78C\uC758 \uB3D9\uC758 \uC5C6\uC774 \uB2EE\uAC8C \uB9CC\uB4E4\uC9C0 \uB9C8\uC138\uC694.`;
+}
+var MEDIA_CAVEAT_NOTE = "\uC774 \uC751\uB2F5\uC758 billingCaveat\uB300\uB85C grok \uC124\uC815\uC774 \uC5B4\uB5A4 \uBAA8\uB378\uC5D0 \uC790\uCCB4 \uD0A4\uB97C \uC8FC\uAC70\uB098 \uADF8 \uC124\uC815\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uB2E4\uBA74, \uC774\uBBF8\uC9C0 \uC694\uCCAD\uC774 \uADF8 \uD0A4\uB85C \uCCAD\uAD6C\uB420 \uC218 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC774\uBBF8\uC9C0 \uB3C4\uAD6C\uAC00 \uC5B4\uB290 \uC790\uACA9\uC99D\uBA85\uC744 \uC4F0\uB294\uC9C0\uB294 \uC7AC\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.";
 var NOT_FILE_NAMES = /* @__PURE__ */ new Set([
   "node.js",
   "next.js",
@@ -25614,7 +25638,8 @@ async function runDelegate(mode, input, deps = {}) {
   const offloadsBefore = mayBeCut(prompt) ? offloadSnapshot(mintedSessionId, input.resumeSessionId, sessionsIndex, input.forkSession === true) : void 0;
   const args = [
     "--no-auto-update",
-    ...input.plan ? ["--permission-mode", "plan", ...PLAN_DENY_ARGS, ...PLAN_DISALLOWED_TOOLS_ARGS] : ["--always-approve"],
+    ...input.plan ? ["--permission-mode", "plan", ...PLAN_DENY_ARGS] : ["--always-approve"],
+    ...disallowedToolsArgs(input),
     "--cwd",
     effectiveCwd,
     ...promptArgs.args,
@@ -25664,7 +25689,7 @@ async function runDelegate(mode, input, deps = {}) {
     sandbox,
     record: record2
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
-  const result = record2 && classified.status !== "auth_error" ? { ...classified, filesWritten: record2.writes } : classified;
+  const result = record2 && classified.status !== "auth_error" ? { ...classified, filesWritten: record2.writes, ...input.allowMedia === true ? { mediaFiles: record2.media } : {} } : classified;
   if (r.signInStarted) return result;
   const started = result.status === "completed" || !refusedBeforeStart(r);
   const annotated = noteSessionRecord(
@@ -25687,7 +25712,8 @@ async function runDelegate(mode, input, deps = {}) {
     offloadsBefore,
     spawnedAt
   );
-  return offloaded.status !== "auth_error" && input.prompt.length > LARGE_REQUEST_CHARS ? { ...offloaded, message: joinMessage(offloaded.message, largeRequestNote(input.prompt.length)) } : offloaded;
+  const pictured = input.allowMedia === true && offloaded.status !== "auth_error" ? { ...offloaded, message: joinMessage(offloaded.message, mediaNote(mode, offloaded.mediaFiles)) } : offloaded;
+  return pictured.status !== "auth_error" && input.prompt.length > LARGE_REQUEST_CHARS ? { ...pictured, message: joinMessage(pictured.message, largeRequestNote(input.prompt.length)) } : pictured;
 }
 function movedHeads(folders, before, after) {
   const moved = [];
@@ -27530,6 +27556,7 @@ var INSIDE_WORKER_REFUSAL = {
 var COMMIT_SIGNALS = 'committed:true means grok made a git commit (this wrapper never does) \u2014 its files are then missing from filesChanged, and message names the folder and the commit to inspect or undo from; absent means it could not be checked, not "no commit". resumedCwd names the folder a resume/continue ran in instead of cwd \u2014 review there (a timed-out run may have stopped before doing anything; a run grok refused before starting has none). Show message whenever a result carries one, completed included: it can also say that the prompt, with any files it @-mentions or skill it invokes, was too long for grok \u2014 its request to the model left out part of the prompt or of what grok added to it \u2014 so the result may not reflect the whole prompt.';
 var RECORD_SIGNALS = `A timeout carries partial \u2014 incomplete: true, toolCalls, lastMessage and reasoningTail (the end of grok's reasoning summary, not a verified verdict) \u2014 when grok's session record could be read. Every result but an auth_error may carry filesWritten: the files grok's own write/edit tools wrote, by grok's session record, also outside a git repository where filesChanged is empty; files a shell command, an MCP tool or a sub-agent wrote are not in it, and an absent filesWritten means the record could not be read, not "no files".`;
 var SIZING_GUIDANCE = "Sizing (measured 2026-12-21, grok 1.0.116): one claim or task per call, and independent ones as separate calls in parallel \u2014 four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to read rather than pasting file bodies into the prompt: pasted bodies were slower and used more tokens, and one such run reported a file write it never made. After a timeout, its message gives the next moves: a single task cut short below the tool's default budget can resume the session with at least that default; a many-part request is split (a larger budget alone did not finish those); or resume and ask grok to stop and write up what it has. ";
+var MEDIA_SIGNALS = "Media: grok's media tools (image_gen, image_edit, image_to_video, reference_to_video) are off unless allow_media is true \u2014 then image_gen and image_edit are on, and the result lists the images grok made in mediaFiles (they stay in grok's session folder). ";
 var TIMEOUT_MS_DESCRIPTION = `Default per tool: delegate ${DEFAULT_TIMEOUT_MS.delegate}, verify ${DEFAULT_TIMEOUT_MS.verify}, plan ${DEFAULT_TIMEOUT_MS.plan}. Measured completed runs (2026-11/12): delegate p50 140 s, p95 430 s; verify p50 220 s, p95 700 s; plan p50 300 s, p95 850 s. Give one task at least the default; a long verify can pass 1200000. A long budget does not block: Claude Code moves a call past 120 s to the background. Split a many-part request into parallel calls \u2014 a larger budget alone did not finish those. At most 2147483647 (a longer timer fires at once \u2014 A46).`;
 function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   const server = new McpServer({ name: "grok-build", version: getServerVersion() });
@@ -27575,6 +27602,9 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   const webSearchField = {
     disable_web_search: boolean2().optional().describe("Opt-in grok --disable-web-search: removes grok's built-in web_search tool, and grok refuses a call to it (measured, grok 1.0.13\u20131.0.92). MCP tools you configured for grok are not affected, and grok's shell tool stays \u2014 this is not network isolation (see sandbox).")
   };
+  const mediaField = {
+    allow_media: boolean2().optional().describe("Opt-in image tools: grok may use image_gen and image_edit in this run (the two video tools stay off). Without it every run removes grok's four media tools. Images are saved in grok's session folder, not the working folder \u2014 the result lists them in mediaFiles; copy one to keep it. They spend the same weekly usage as coding (xAI; how much is not measurable here). Look at each image before using it, and do not make a likeness of a real person without their consent.")
+  };
   const caveatFor = (m, base) => {
     try {
       return deps.billingCaveat(m, base);
@@ -27595,13 +27625,15 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
     const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
     const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.rateLimited === true ? RATE_LIMIT_CAVEAT_NOTE : result.status === "auth_error" && credentialRefused === true ? AUTH_CAVEAT_NOTE : void 0;
-    const shown = note ? { ...annotated, message: result.message ? `${result.message} ${note}` : note } : annotated;
+    const mediaNote2 = caveat && input.allowMedia === true && result.status !== "auth_error" ? MEDIA_CAVEAT_NOTE : void 0;
+    const notes = [note, mediaNote2].filter((n) => n !== void 0).join(" ");
+    const shown = notes ? { ...annotated, message: result.message ? `${result.message} ${notes}` : notes } : annotated;
     return json(shown, result.status !== "completed");
   };
   server.registerTool(
     "grok_build_delegate",
     {
-      description: "Delegate a coding task to Grok Build; returns a summary, changed files (new during run), billing mode, and sessionId when present. " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + "In subscription mode the result may also carry billingCaveat: grok's config.toml gives some model its own key, or one it inherits from [model_providers.<id>], which grok uses before the subscription \u2014 or the file could not be checked (advice only \u2014 nothing is blocked). Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
+      description: "Delegate a coding task to Grok Build; returns a summary, changed files (new during run), billing mode, and sessionId when present. " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + MEDIA_SIGNALS + "In subscription mode the result may also carry billingCaveat: grok's config.toml gives some model its own key, or one it inherits from [model_providers.<id>], which grok uses before the subscription \u2014 or the file could not be checked (advice only \u2014 nothing is blocked). Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
       inputSchema: object({
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
@@ -27609,7 +27641,8 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
         ...strengthFields,
-        ...webSearchField
+        ...webSearchField,
+        ...mediaField
       }).strict()
     },
     async ({
@@ -27625,7 +27658,8 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       continue: cont,
       max_turns,
       fork_session,
-      disable_web_search
+      disable_web_search,
+      allow_media
     }) => runAndRecord({
       prompt,
       cwd,
@@ -27639,13 +27673,14 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       continueSession: cont,
       maxTurns: max_turns,
       forkSession: fork_session,
-      disableWebSearch: disable_web_search
+      disableWebSearch: disable_web_search,
+      allowMedia: allow_media
     })
   );
   server.registerTool(
     "grok_build_plan",
     {
-      description: "Ask Grok Build for a plan/approach for a task (passes --permission-mode plan with deny rules for the shell, edits, writes and MCP tools, so grok declines those calls even when the user's own allow rules approve them; reading files still works, and read-only shell commands such as git status are declined too. It also removes grok's scheduled and background tools \u2014 scheduler_create, scheduler_delete, scheduler_list, workflow \u2014 which the deny rules did not cover on older grok: a plan there created a recurring task and started a background workflow, measured). Use before grok_build_delegate to preview grok's approach; returns a plan summary. \u26A0\uFE0F NOT guaranteed read-only: grok enforces the rules, not this wrapper, and the CLI self-updates \u2014 the response reports planWroteFiles and filesChanged, and those are facts about THIS run; check them before treating the tree as untouched. " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + "May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
+      description: "Ask Grok Build for a plan/approach for a task (passes --permission-mode plan with deny rules for the shell, edits, writes and MCP tools, so grok declines those calls even when the user's own allow rules approve them; reading files still works, and read-only shell commands such as git status are declined too. It also removes grok's scheduled and background tools \u2014 scheduler_create, scheduler_delete, scheduler_list, workflow \u2014 which the deny rules did not cover on older grok: a plan there created a recurring task and started a background workflow, measured). It also removes the media tools (image_gen, image_edit, image_to_video, reference_to_video): grok refuses them under plan anyway, and their definitions were 9.7 KB of every plan request. Use before grok_build_delegate to preview grok's approach; returns a plan summary. \u26A0\uFE0F NOT guaranteed read-only: grok enforces the rules, not this wrapper, and the CLI self-updates \u2014 the response reports planWroteFiles and filesChanged, and those are facts about THIS run; check them before treating the tree as untouched. " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + "May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
       // A14 (docs/10, MEASURED 2026-09-06): plan advertised three fields with
       // additionalProperties:false while delegate advertised ten, and zod STRIPPED the rest
       // rather than rejecting them — a call passing worktree:true and model:"grok-code" came
@@ -27698,7 +27733,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_verify",
     {
-      description: "Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer's summary and checklist as text; otherwise verificationError with grok's reason (grok asks the model no second time) and summary is grok's own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects \u2014 measured). When a checklist item marked pass says grok wrote a file that neither filesWritten nor the disk shows, message warns that the item is unconfirmed (status stays completed). " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + "May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
+      description: "Delegate a task to Grok Build AND have it self-verify (appends a verification checklist instruction; returns the changes plus a verification report). Use for changes you want grok to validate. CLI 1.0 has no --check flag. Every verify run passes --json-schema with a fixed schema; when grok could read the final answer in it, a completed result carries verification: { summary, checklist: [{ item, result: pass|fail|not_run, note }], remainingRisks }, and summary is that answer's summary and checklist as text; otherwise verificationError with grok's reason (grok asks the model no second time) and summary is grok's own text (under the schema every message the model writes is JSON, so that text can hold several JSON objects \u2014 measured). When a checklist item marked pass says grok wrote a file that neither filesWritten nor the disk shows, message warns that the item is unconfirmed (status stays completed). " + COMMIT_SIGNALS + " " + RECORD_SIGNALS + " " + SIZING_GUIDANCE + MEDIA_SIGNALS + "May carry billingCaveat, as delegate does. Records the run to ~/.grok-build/history.jsonl (timestamp, cwd, first ~200 chars of the prompt with known secret shapes redacted, files changed, sessionId) \u2014 grok_build_usage and grok_build_status read that back.",
       inputSchema: object({
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
@@ -27706,7 +27741,8 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
         ...strengthFields,
-        ...webSearchField
+        ...webSearchField,
+        ...mediaField
       }).strict()
     },
     async ({
@@ -27722,7 +27758,8 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       continue: cont,
       max_turns,
       fork_session,
-      disable_web_search
+      disable_web_search,
+      allow_media
     }) => runAndRecord({
       prompt,
       cwd,
@@ -27737,7 +27774,8 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       continueSession: cont,
       maxTurns: max_turns,
       forkSession: fork_session,
-      disableWebSearch: disable_web_search
+      disableWebSearch: disable_web_search,
+      allowMedia: allow_media
     })
   );
   server.registerTool(

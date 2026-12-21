@@ -1880,8 +1880,8 @@ grok의 **내부 형식**이다 — 문서화된 계약이 아니고, CLI가 스
   명시된 `read_only: true`만 뺀다 — 표시가 빠진 grok에서 쓰기를 "없음"으로 읽지 않으려고). `rawInput.file_path`는
   235건 모두 절대 경로였다. 파일 쓰기로 적히지 않는 것: `run_terminal_command`(`kind: "execute"`), MCP 도구 `use_tool`, 하위 에이전트
   `spawn_subagent`(`kind: "task"`) — 그것들이 쓴 파일은 이 기록으로 알 수 없다.
-- **이미지.** `image_gen`의 `rawOutput`은 `{ type: "ImageGen", path, filename, session_folder: "images" }`다(미디어는 래퍼가 아직 결과에
-  싣지 않는다 — 설계 §6.5).
+- **이미지.** `image_gen`의 `rawOutput`은 `{ type: "ImageGen", path, filename, session_folder: "images" }`다(`allow_media` 실행의 결과는
+  이것을 `mediaFiles`로 싣는다 — §24).
 - **메시지·추론.** `agent_message_chunk`·`agent_thought_chunk`는 이 스캔에서 한 줄이 한 조각 전체였다 — 같은 종류가 잇달아 온 줄은 0이었다.
   래퍼는 잇단 같은 종류를 이어 붙이고, 다른 줄이 끼면 새 조각으로 친다.
 
@@ -1897,3 +1897,41 @@ git 저장소 안에서도 같았다(`filesChanged`에도 notes.md). 실제 time
 재생하니 모두 읽혔고(예외 0, 최대 38.5 ms), 도구 호출 수는 92건 모두 원시 줄의 `"sessionUpdate":"tool_call"` 수와 같았다. 실세션 verify
 하나(git 밖, verdict.md를 쓰라는 요청)는 `filesChanged: []`·`filesWritten: [verdict.md]`였다.
 - 재지 않은 것: 1.0.116이 아닌 버전의 모양, 덧붙은 부분이 32 MiB를 넘는 실행(래퍼는 읽지 않는다), 한 세션에 두 실행이 함께 덧붙일 때.
+
+## 24. 미디어 도구 — `image_gen`·`image_edit`·`image_to_video`·`reference_to_video` (2026-12-21~22, 1.0.116)
+
+grok 1.0.116은 위임에 미디어 도구 넷을 제시한다. 래퍼는 v0.2.66부터 그것을 기본으로 빼고(`--disallowed-tools`), `allow_media: true`일 때만
+이미지 둘을 연다(설계 `docs/specs/2026-12-21-oversized-request-and-media-design.md` §6.5, 오너 승인). 아래는 모두 1.0.116, win32에서 쟀다.
+
+**권한 동작(쿼터 0 — 합성 세션, 버릴 홈, 가짜 모델이 `image_gen` 호출을 지시; 설계 §1.2).**
+- 일반 위임(`--always-approve`): 넷 모두 제시되고(27개 중 4개) 허가·실행된다. 합성 세션의 `image_gen`은 "*No API key is set for <base>, so the
+  request wasn't sent*"로 실패한다 — 요청을 보내지 않는다.
+- plan(`--permission-mode plan`과 §6의 거부 규칙): 넷 모두 제시되고(23개 중 4개) "*Denied by permission policy: deny rule on edit*"로
+  거부된다 — 실행되지 않는다.
+- `--disallowed-tools`로 뺀 도구는 제시되지 않고, 모델이 이름으로 부르면 "*Failed to parse arguments for tool `image_gen`: Tool not found:
+  image_gen*"으로 끝난다. 영상 둘만 빼도 세션은 정상으로 시작한다(A60의 예약 도구 묶음 같은 연동은 보이지 않았다).
+- 같은 플래그를 두 번 주면 목록이 합쳐졌다. 래퍼는 이것에 기대지 않는다 — plan은 A60의 넷과 미디어 넷을 **한 인자**로 넘긴다(`delegate.ts`의
+  `disallowedToolsArgs`): 마지막 것만 지키는 grok이라면 예약 도구가 plan에 돌아오기 때문이다.
+- 미디어 넷의 정의는 plan 요청 하나에서 9.7 KB였다(42,929 B → 33,268 B).
+
+**배포 번들로 다시 잼(`npm run probe:media`, 2026-12-22, 쿼터 0).** 프로브는 `.claude/tools/mcpcall.mjs`로 번들의 delegate·verify·plan을
+몰고, 가짜 모델이 첫 턴에 `image_gen`을 지시한다.
+
+| 번들 | delegate·verify | plan | `allow_media` delegate·verify |
+|---|---|---|---|
+| v0.2.64 | 미디어 넷 제시, `image_gen` 실행 시도 | 넷 제시, 거부 | 스키마가 거절("Unrecognized key") |
+| v0.2.66 | 미디어 0개(23개 제시), Tool not found | 미디어·예약 도구 0개(19개 제시), Tool not found | `image_gen`·`image_edit`만(25개 제시), 실행 시도, `mediaFiles: []` |
+
+**구독 실이미지(실제 쿼터, env에 API 키 없음).**
+- 설계 §1.2의 1장(2026-12-21, 래퍼 밖): 성공, 생성 5초·전체 17초·48,669 토큰, 파일은 세션 폴더의 `images/probe.jpg`, `filesChanged`는 비었다.
+- 2026-12-22, v0.2.66 번들(`allow_media: true`, git 밖 빈 폴더): `completed`, `billing: "subscription"`, 24초, 79,250 토큰(캐시 읽기 51,968),
+  `mediaFiles`의 `path`가 `<GROK_HOME>\sessions\<인코딩된 cwd>\<id>\images\probe-media.jpg`, `sessionPath`가 `images/probe-media.jpg`였고 그 경로에
+  68,236바이트 JPEG(빨간 원)가 있었다. `filesChanged`·`filesWritten`은 비었다.
+- 주간 사용량에서 얼마가 차감됐는지는 이 머신에서 볼 수 없다(`docs/10` B3 — `grok usage`는 헤드리스로 플랜 사용량을 내주지 않는다, §16).
+
+**`--max-turns`(쿼터 0, 가짜 모델 — 설계 §1.1).** 한도에서 멈추면 exit 1, `stopReason: "max_turn_requests"`, 그때까지 모든 턴의 텍스트가
+`result`에 담긴다. 래퍼는 그 텍스트를 `grok_error`의 `message`로 전한다.
+
+- 재지 않은 것: 이미지 도구가 어느 자격증명을 쓰는지(`config.toml`에 모델 키가 있을 때 — 래퍼는 `billingCaveat` 옆에서 그렇게 말한다),
+  `image_edit`의 실제 실행, 1.0.116이 아닌 버전의 이름·동작. 이름이 바뀌어도 grok은 모르는 이름을 거절하지 않으므로(A60) `npm run probe:media`가
+  잡는다.

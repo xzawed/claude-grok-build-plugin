@@ -184,6 +184,8 @@ Windows에서는 grok이 **여는** 이름으로 찾는다 — grok의 파일 �
   // v0.2.60 (docs/specs/2026-11-29-delegate-options-design.md) — opt-in, measured on grok 1.0.13·1.0.30·1.0.92
   fork_session?: boolean;   // --fork-session + 래퍼가 만든 --session-id: resume·continue와 함께만(홀로면 spawn 없이 거절)
   disable_web_search?: boolean; // --disable-web-search: delegate·verify만(plan의 스키마는 거절한다)
+  // v0.2.66 (docs/specs/2026-12-21-oversized-request-and-media-design.md §6.5) — 아래 "미디어 도구"
+  allow_media?: boolean;    // delegate·verify만: true면 image_gen·image_edit를 연다(영상 둘은 그대로 뺀다). plan의 스키마는 거절한다
 }
 ```
 - **`fork_session`.** 이어받은 세션의 대화를 **새 세션 id**로 잇고 원래 세션은 그대로 둔다(실세션에서 원래 세션 폴더의 파일 18개가 하나도
@@ -230,10 +232,13 @@ tool `grok_build_plan`으로 구현돼 있다(아래 §2b 참고 — Phase 3 완
                             // 끝난 순서, 중복 없이). git 밖에서도 실린다 — filesChanged와 합치지 않는다(둘은 출처가 다르고 놓치는 것이
                             // 다르다). 셸 명령·MCP 도구·하위 에이전트가 쓴 파일은 들어 있지 않다. 없으면 "읽지 못했다"이지 "쓴 파일이
                             // 없다"가 아니다(아래 "세션 기록에서 읽는 것")
+  mediaFiles?: { path: string; sessionPath?: string }[]; // v0.2.66: allow_media 실행만 — 이 실행에서 grok이 만든 이미지(같은 기록에서).
+                            // 작업 폴더가 아니라 grok 세션 폴더에 있다(path는 절대 경로, sessionPath는 "images/probe.jpg" 꼴).
+                            // 만들지 않았으면 [], 기록을 읽지 못했으면 없다. auth_error에는 없다(아래 "미디어 도구")
   message?: string;         // 완료에도 실릴 수 있다 — 있으면 보여 준다. 이 순서로 이어 붙는다: 커밋 안내(위 committed), 확인하지 못한
                             // 폴더(A49), resume 위치(resumedCwd), git으로 읽지 못한 폴더의 filesWritten 안내와 verify 자기점검 경고
                             // (v0.2.64 — 아래 "세션 기록에서 읽는 것"), grok이 요청에서 프롬프트나 붙인 파일, 부른 스킬의 일부를 뺀
-                            // 일(A59 — 아래), 20,000자를 넘는 요청의 안내(v0.2.64)
+                            // 일(A59 — 아래), allow_media 실행의 이미지 안내(v0.2.66), 20,000자를 넘는 요청의 안내(v0.2.64)
 }
 ```
 
@@ -321,6 +326,7 @@ resume한 두 실행에서 grok이 앞 실행의 턴 줄까지 기록에서 잃�
     reasoningTail?: string; // 추론 요약의 끝 4,000자, 앞에 "[Grok의 추론 요약 — 검증된 판정이 아님] "
   };
   filesWritten?: string[];  // v0.2.64: 성공과 같다 — auth_error에는 없다
+  mediaFiles?: { path: string; sessionPath?: string }[]; // v0.2.66: 성공과 같다(allow_media 실행만) — auth_error에는 없다
   paymentRequired?: boolean; // v0.2.57: 모델 API가 이 실행의 요청을 HTTP 402로 거절했을 때만 true로 실린다(status는 grok_error).
                             // message가 무엇이 일어났는지와, 다시 시도해도 같다는 것을 말한다. 구독 모드에서는 env의 종량제 키
                             // (XAI_API_KEY·GROK_CODE_XAI_API_KEY)로 넘어가지 않았다는 것도 말한다. 같은 응답에 billingCaveat가
@@ -375,6 +381,26 @@ resume한 두 실행에서 grok이 앞 실행의 턴 줄까지 기록에서 잃�
 - **20,000자를 넘는 요청.** 그대로 실행하고, 결과의 `message` 맨 끝에 붙여 넣기에 대해 잰 것 한 문장을 덧붙인다(auth_error에는 없다).
   거절하지 않는다. 기록된 위임 650건 가운데 가장 긴 요청은 약 10,000자였다.
 - 위임 이력(`history.jsonl`)에는 둘 다 남지 않는다(`buildHistoryEntry`는 허용 목록이다).
+
+### 미디어 도구 — 기본으로 끄고 `allow_media`로 이미지만 연다 (v0.2.66)
+
+grok 1.0.116은 위임에 미디어 도구 넷(`image_gen`·`image_edit`·`image_to_video`·`reference_to_video`)을 제시하고, 일반 위임에서는 허가·실행한다
+(계약 §24). 이미지는 코딩과 같은 주간 사용량을 쓰고 호출자가 청한 것이 아니므로, 모든 실행이 `--disallowed-tools`로 넷을 뺀다 — 뺀 도구는
+제시되지 않고 이름으로 불러도 "Tool not found"로 끝난다. **행동 변화:** 전에는 일반 위임이 미디어 도구를 쓸 수 있었다.
+
+- **인자는 늘 하나.** delegate·verify는 `image_gen,image_edit,image_to_video,reference_to_video`, `allow_media: true`면
+  `image_to_video,reference_to_video`. plan은 A60의 예약 도구 넷과 미디어 넷을 **한** `--disallowed-tools`로 넘긴다 — 같은 플래그를 두 번 주면
+  1.0.116은 목록을 합쳤지만, 마지막 것만 지키는 grok이라면 예약 도구가 plan에 돌아온다. 철자는 `delegate.test.ts`의 리터럴이 지킨다.
+- **`allow_media`.** delegate·verify만 받는다. plan의 스키마는 거절하고(strict — A21), `runDelegate`를 바로 부른 호출도 plan에서는 spawn 없이
+  거절한다. 불리언이 아니면 거절한다.
+- **`mediaFiles`.** 세션 기록의 `image_gen`·`image_edit` 결과(`rawOutput.type`이 `Image…`)에서 `path`와 `session_folder/filename`을 읽는다.
+  `filesWritten`과 같은 기록·같은 결말이다(auth_error 밖, 읽지 못하면 없다). 위임 이력에는 남지 않는다(허용 목록).
+- **문장.** `allow_media` 실행의 `message`가 말한다: 만든 이미지 수와, 작업 폴더가 아니라 grok 세션 폴더에 있으니 남기려면 복사하라는 것
+  (기록을 읽지 못했으면 이미지가 세션 폴더의 `images/`에 저장된다는 것), 쓰는 사용량(구독: 코딩과 같은 주간 사용량 — 차감량은 잴 수 없다;
+  `api`: 그 키로 종량 과금), 쓰기 전에 직접 열어 확인하라는 것, 실존 인물을 동의 없이 닮게 만들지 말라는 것. 이미지를 만들지 않았으면 그것만
+  말한다. `billingCaveat` 옆에서는 이미지 요청이 그 키로 청구될 수 있다는 문장(`MEDIA_CAVEAT_NOTE`)을 덧붙인다 — 이미지 도구가 어느
+  자격증명을 쓰는지는 재지 않았다. 막지는 않는다.
+- **다시 재기.** `npm run probe:media`(쿼터 0)가 설치된 grok으로 다섯 경우를 배포 번들로 재고, 설계와 다르면 0이 아닌 값으로 끝난다.
 
 ### `billingCaveat` — config.toml의 모델별 키 (v0.2.33)
 
@@ -587,8 +613,9 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
 `runDelegate(plan: true)`를 재사용한다.
 
 - **Input:** delegate·verify와 **동일한 필드 집합** — `{ prompt, cwd, timeout_ms?, worktree?, sandbox?,
-  max_turns?, model?, effort?, best_of_n?, resume?, continue?, fork_session? }` (v0.2.21~; `fork_session`은 v0.2.60). 하나만 다르다:
-  `disable_web_search`는 받지 않는다(v0.2.60 — 기능 보강 할 일 문서) — strict 스키마라 주면 버리지 않고 거절한다(A21). 이전에는 앞의 셋만 받고 나머지를
+  max_turns?, model?, effort?, best_of_n?, resume?, continue?, fork_session? }` (v0.2.21~; `fork_session`은 v0.2.60). 둘만 다르다:
+  `disable_web_search`(v0.2.60 — 기능 보강 할 일 문서)와 `allow_media`(v0.2.66 — plan은 미디어 도구를 언제나 뺀다)는 받지 않는다 — strict
+  스키마라 주면 버리지 않고 거절한다(A21). 이전에는 앞의 셋만 받고 나머지를
   **조용히 버렸다**(스키마는 `additionalProperties: false`를 광고하면서 거부는 하지 않았다 — docs/10 A14).
   `worktree`는 plan의 편집을 원본 작업 트리에서 떼어 놓는다(worktree 안을 가리킨 쓰기는 worktree에 떨어졌다) — 단 가두지는
   않는다: cwd 밖 쓰기를 막는 장치는 worktree에 없고(막히는 것을 본 것은 Linux의 `sandbox`뿐이다), 그런 쓰기와 push·`gh`·MCP 같은
@@ -635,7 +662,7 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   `max_turns?`, `model`/`effort`/`best_of_n`/`resume`/`continue`). `best_of_n`은 값이 있으면 spawn 없이 거절.
 - **동작:** 성공 판정·`filesChanged`는 delegate와 동일(편집함). `summary`에 grok의
   자기검증 체크리스트가 포함된다. 내부적으로 `runDelegate({ check: true })` 재사용. 이력엔
-  `check: true` 마커. `fork_session`·`disable_web_search`도 delegate처럼 받는다(v0.2.60).
+  `check: true` 마커. `fork_session`·`disable_web_search`도 delegate처럼 받는다(v0.2.60), `allow_media`도(v0.2.66).
 - **고정 출력 스키마 (v0.2.60 — `docs/specs/2026-11-29-delegate-options-design.md`).** 모든 verify 실행이 `--json-schema`로
   `VERIFY_OUTPUT_SCHEMA`를 넘긴다: `{ summary: string, checklist: [{ item, result: "pass"|"fail"|"not_run", note }], remainingRisks: string[] }`
   (strict — 모든 객체가 닫히고 모든 속성이 필수). grok은 그것을 `response_format`(json_schema, strict)으로 보내고, 답을 스스로 검사해

@@ -30,7 +30,11 @@ For wide or risky edits pass `worktree: true`, so changes land in an isolated wo
 of the working tree. Pass `disable_web_search: true` only when the user asks that grok not
 search the web (it removes grok's own web search tool; MCP tools they configured for grok stay
 reachable, and so does grok's shell — it is not network isolation; that is `sandbox`), and
-`fork_session: true` only beside `resume` or `continue` (see `/grok:resume`).
+`fork_session: true` only beside `resume` or `continue` (see `/grok:resume`). grok's media tools are
+off by default; pass `allow_media: true` only when the user asks grok to generate or edit an image.
+Such a result lists the images in `mediaFiles` — they are in grok's session folder, not the working
+tree — and its `message` says what they cost and what to check: show both, and offer to open an
+image (the Read tool shows it) before anyone uses it.
 
 If `status` is not `completed` (`auth_error`, `timeout`, or `grok_error`), show the
 returned `message` and stop — do not report the run as done; `filesChanged` may still

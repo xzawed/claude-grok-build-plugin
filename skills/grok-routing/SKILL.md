@@ -106,6 +106,11 @@ External orchestrators: copy the loop in `examples/orchestrator-consumer.md` and
    `message` says whether that is the subscription's Grok Build usage running out (xAI's words "usage balance
    exhausted") or another payment refusal. Do not retry, resume or start another delegation until the user says the
    usage or billing problem is resolved — the same request gets the same answer.
+   A failed result with **`rateLimited: true`** means the model API refused the turn as rate limited (HTTP 429 — xAI's
+   `resource-exhausted`, such as the model being "at capacity"). Tell the user what its `message` says, and do not send
+   the work again at once — a retry, a resume and a new delegation alike are likely to get the same answer right away.
+   Wait first — a few minutes when the model was at capacity, or as long as the words quoted in `message` say — or let
+   the user decide.
 2. Run the **`/grok:review`** checklist (or equivalent): adversarial correctness/security/scope.
 3. **Never auto-commit**; the server never commits. User decides accept / fix / discard.
 4. Risky or large work: use `worktree: true` so changes land in an isolated worktree (`worktreePath`); review there before merge.

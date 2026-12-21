@@ -39,6 +39,7 @@
 | §19 위임 옵션 — `--disable-web-search`·`--json-schema`·`--fork-session` | 2026-11-29 | 1.0.13·1.0.30·1.0.92 (win32, 쿼터 0 — 가짜 모델·합성 세션·404 루프백) · 1.0.92 실세션 3턴(배포 번들) |
 | §20 스트리밍 출력 형식 — `streaming-json`·`streaming-messages-json` | 2026-11-29 | 1.0.92 (win32, 쿼터 0 — §19와 같은 방법; 래퍼는 쓰지 않는다) |
 | §21 `grok mcp login` | 2026-12-07 | 1.0.104 (win32, 버릴 홈·가짜 MCP + OAuth 루프백, 쿼터 0 — 배포 번들 v0.2.60과 고친 번들) |
+| §22 HTTP 429 — 요청 한도·용량 초과로 거절된 턴 | 2026-12-21 | 1.0.116 (실제 구독 위임 둘의 응답과 grok 로그 · win32, 버릴 홈·합성 세션, 주 턴에만 429로 답하는 루프백 — 본문 넷, 배포 번들 v0.2.62와 고친 번들) |
 
 > **1.0.41 표면 (2026-09-24, Docker, 쿼터 0):** `probe:contract`를 컨테이너에서 돌린 결과 플래그·
 > 서브커맨드는 1.0.30 스냅샷과 **동일**하고 `--no-auto-update`도 수용된다 — `NON_HEADLESS`/
@@ -1834,3 +1835,31 @@ session.*" 안내와 이 실행의 턴이 **다음** `prompt_index`(1)로 온다
   같은 페이로드를 고친 번들로 다시 보내니 0.7초(하네스 시작부터)에 `blocked`였고, 가짜 서버가 받은 요청과 표식을 가진 프로세스가 둘 다 0이었다.
 - 재지 않은 것: 버릴 홈이 아닌 실제 브라우저 프로필에서의 동작, 사람이 로그인을 끝까지 마친 경우, 인증이 필요한 MCP 서버를 둔 채의 헤드리스
   위임(`-p`)이 브라우저를 여는지.
+
+## 22. HTTP 429 — xAI가 요청 한도·용량 초과로 거절한 턴 (2026-12-21, 1.0.116)
+
+**실제 사례.** 2026-12-21에 이 머신의 실제 구독 위임 둘(Grok 상담 — 세션의 MCP, grok 1.0.116, win32)이 이렇게 끝났다.
+- grok 자신의 로그(`<GROK_HOME>/logs/unified.jsonl`)는 그 거절을 `turn.terminal_failure`로 적었다: `"error_type":"rate_limited"`,
+  `"status_code":429`, 메시지 `API error (status 429 Too Many Requests): resource-exhausted: The model is currently at capacity due to high
+  demand. Please try again in a few minutes, or use a higher service tier for priority processing: https://docs.x.ai/developers/advanced-api-usage/priority-processing`.
+  그 앞의 `shell.turn.inference_retry`(`"kind":"rate_limited"`, `"max_retries":15`)는 첫 위임에 하나, 둘째 위임에 셋이었다.
+- grok이 **찍은** 것(오류 봉투와 stderr)은 xAI의 코드와 말을 남기되 상태 코드는 없었고, 말의 가운데를 `f...e`로 잘랐다:
+  `resource-exhausted: The model is currently at capacity due to high demand. Please try again in a f...e tier for priority processing: https://…`.
+  래퍼(v0.2.62까지)는 그것을 `grok_error`의 `message`로 그대로 냈다.
+
+**쿼터 0 재현(같은 날).** win32, grok 1.0.116, 버릴 홈의 합성 세션. grok의 API 주소 둘(`GROK_CLI_CHAT_PROXY_BASE_URL`·
+`GROK_XAI_API_BASE_URL`)을 루프백으로 돌렸고, 루프백은 주 턴(`POST /v1/responses`)만 429로, 나머지는 404로 답했다(§17과 같은 방법).
+- 위임의 argv(`--always-approve --cwd … --single … --output-format json`): exit 1. stdout은 오류 봉투 `{"type":"error","message":<말>,"cwd":…}`
+  하나이고, stderr는 `Error: <말>`이다. `-p`(출력 형식 없음)는 stdout이 비고 stderr만 같다. 주 턴은 네 번 나갔다(약 2초 안에).
+- **본문이 말이 되는 법.** 402(§17)의 `Internal error: {… "http_status": 402}` 블록과 달리, 429의 말에는 상태 코드가 없다.
+  - `{"code":"resource-exhausted","error":"The model is currently at capacity …"}` → `resource-exhausted: <말>`. 실제 사례와 글자까지 같다 —
+    `f...e` 잘림도 grok이 한 것이다. `retry-after: 1` 헤더를 붙여도 출력은 같았다.
+  - JSON이 아닌 본문 → grok 자신의 말 `Request failed (HTTP 429).`
+  - `{"error":"Too many requests"}` → `Too many requests`. 429라는 표시가 없다.
+- **대조.** 모두 404로 답하면 같은 모양에 `Internal error: {… "API error (status 404 Not Found): not found", "http_status": 404}`가 든다.
+- **래퍼가 읽는 곳(v0.2.63).** 실패한 실행의 오류 봉투 문장과 stderr에서 줄 머리(grok의 `Error: ` 뒤도 — stderr가 그렇게 싣는다)의 `resource-exhausted:`(대소문자 무관)와
+  `Request failed (HTTP 429)`, 그리고 grok의 상태 줄 `API error (status 429 …)`·`"http_status": 429`를 읽어 `rateLimited`로 알린다
+  (`delegate.ts`의 `rateLimitedReason`). 뒤의 둘은 1.0.116이 429에 찍지 않았다 — 402·404를 찍는 모양이라 함께 읽는다. 말만 있는 본문은 알아보지
+  못한다. grok의 로그는 상태를 적지만 래퍼는 분류에 그 로그를 쓰지 않는다(그 로그는 계약이 아니다 — `sign-in-watch.ts`가 기대는 한 줄 밖은).
+- 재지 않은 것: xAI가 실제로 `{"error":…}`만 보내는 429(요청 수 한도 등), 다른 버전의 출력 모양, grok이 다시 보내는 횟수와 간격이 본문·헤더에 따라
+  달라지는지.

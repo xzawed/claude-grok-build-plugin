@@ -89,6 +89,11 @@ async function runTask(task: {
   // refused. The same request gets the same answer until a human says the usage or billing problem is resolved, so
   // stop sending work rather than retrying.
   if (result.paymentRequired === true) pauseQueueUntilHuman();
+  // v0.2.63: the model API refused the turn as rate limited (HTTP 429 — xAI's `resource-exhausted`, such as the model
+  // being "at capacity"). Right away the same request is likely to get the same answer, so requeue it later instead of
+  // retrying now: minutes for "at capacity", longer if the words quoted in `message` name a longer wait. Beside
+  // billingCaveat, `message` adds that the refusal may have been of a request sent with a model's own key.
+  if (result.rateLimited === true) requeueLater(task, { minutes: 5 });
   // v0.2.37 (A49): grok can commit although the wrapper never does. Its files are then GONE from
   // filesChanged — an empty list is not "nothing changed". `message` names the folder whose HEAD
   // moved and the commit it moved from; review that range there, never `git show HEAD` elsewhere.

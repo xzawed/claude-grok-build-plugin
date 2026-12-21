@@ -93,6 +93,11 @@ HIGH를 켜면 LOW 신호보다 항상 우선: `architecture`, `security`, `regu
    Grok Build 사용량이 소진된 것이다. 같은 응답에 `billingCaveat`가 있으면 설정의 모델 자체 키 계정의 402일 수 있다 — `message`가 그렇게
    덧붙인다. 그대로 다시 보내도 같은 답이 오니, 사람이 사용량·결제 문제가 풀렸다고 할 때까지 위임 큐를 멈추고 `message`를
    전달한다(v0.2.57, `docs/04`). 상태는 `grok_error` 그대로다.
+9. `rateLimited: true`면 모델 API가 그 턴을 요청 한도·용량 초과로 거절한 것이다(HTTP 429 — xAI의 `resource-exhausted`, 예를 들어
+   모델이 "at capacity"). 곧바로 다시 보내면 같은 답일 가능성이 크니, 그 작업은 기다린 뒤에 다시 넣는다 — 용량 초과면 몇 분,
+   `message`가 따옴표로 실은 말이 기다릴 시간을 대면 그만큼. 같은 응답에 `billingCaveat`가 있으면 설정의 모델 자체 키로 보낸
+   요청의 거절일 수 있다 — `message`가 그렇게 덧붙인다. 상태는 `grok_error` 그대로다(v0.2.63, `docs/04`). 429인데 grok이 찍은 말에 그 표시가 없으면(서버의 말만 있는 본문)
+   이 필드는 없고 `message`는 grok의 원문이다.
 
 ## 의사코드 (Task Manager)
 

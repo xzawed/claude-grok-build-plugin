@@ -107,7 +107,8 @@ describe('the bundle serves both protocol eras', () => {
   });
 
   // Every tool, on a path that never spawns grok: the same isError, the same top-level keys, and the same mode and
-  // billing in both eras.
+  // billing in both eras. A 60 s cap: two bundle processes and twenty calls took 2.9 s and 5.9 s in two runs of the full
+  // parallel suite on a Windows PC (2026-12-21), the second past the 5 s default.
   it('answers all ten tools with the same result shape in both eras', async () => {
     const shape = async (c: BundleConnection) => {
       const out: Record<string, unknown> = {};
@@ -124,7 +125,7 @@ describe('the bundle serves both protocol eras', () => {
     const b = await shape(await connect('modern'));
     expect(Object.keys(a).sort()).toEqual(TOOLS);
     expect(b).toEqual(a);
-  });
+  }, 60_000);
 
   it.each(['legacy', 'modern'] as const)('%s: an unknown tool is a JSON-RPC -32602 error', async (era) => {
     const { client } = await connect(era);

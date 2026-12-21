@@ -194,6 +194,7 @@ describe('a completed verify run carries its checklist as fields', () => {
     expect(capText('short', 10)).toBe('short');
   });
 
+  // A 60 s cap: up to 2.8 s in the full parallel suite on a Windows PC (2026-12-21), against the 5 s default.
   it('an output grok did not check into the shape is not passed on as the checklist', async () => {
     for (const bad of [
       { ...report, checklist: [{ item: 'x', result: 'maybe', note: '' }] },
@@ -205,7 +206,7 @@ describe('a completed verify run carries its checklist as fields', () => {
       expect(result.verification).toBeUndefined();
       expect(result.verificationError).toMatch(/모양이 아니었습니다/);
     }
-  });
+  }, 60_000);
 
   it('no structuredOutput and no error says so — not an empty checklist', async () => {
     const { result } = await run({ check: true }, envelope({}));

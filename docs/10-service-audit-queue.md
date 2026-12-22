@@ -33,10 +33,33 @@ FAIL 4. FAIL 4건은 v0.2.19로 나갔다(`docs/releases/v0.2.19.md`).
 
 ---
 
-## A. 열린 결함 — 0건
+## A. 열린 결함 — 2건
 
 항목이 다시 생기면 여기에, **사용자 피해순**(피해 × 일어날 가능성)으로 적는다. 형식: **무엇이 사용자에게 보이나** → 최소 수정,
 파일은 `mcp-server/src/` 기준.
+
+- **A89 — `/grok:route`는 "실행 없음"이라고 소개되지만 plan을 실제로 돌릴 수 있다.** 커맨드 목록에 보이는 설명(`commands/route.md`의
+  `description`)은 "(no execution)"이다. 그런데 같은 파일의 본문은 `nextAction.phase`가 `call_mcp_tool`이고
+  `requiresHumanGateBeforeDelegate`가 true면 **plan을 먼저 돌리라**고 한다. 그 값은 `worker`가 `plan_then_grok`일 때 true다
+  (`orchestrator.ts`의 `planNextAction`). plan은 실제 grok 실행이라 사용량을 쓰고(기본은 구독, api 모드면 종량제),
+  읽기 전용도 보장되지 않는다(A50 — `planWroteFiles`). 본문이 묻게 하는 것은 편집 도구 앞뿐이고, plan 앞에서는 묻지 않는다
+  (Claude Code의 도구 권한 확인은 별개다).
+  설명은 #25에서, plan을 먼저 돌리는 규칙은 #36에서 들어왔다. README는 지금 동작을 적는다(#263, 2026-12-22 README 감사가 찾았다).
+  → 의도는 오너가 정한다. 설명을 지금 동작에 맞추려면 `commands/route.md`를 고친다. plan 전에 묻게 하려면 그 본문과 함께
+  `nextAction.instruction`도 본다(`orchestrator.ts`의 `planNextAction` — "먼저 grok_build_plan을 호출하세요"). 어느 쪽이든
+  배포되는 파일이 바뀌니 릴리스다.
+- **A90 — 인증 사전 확인이 거절한 응답에 `mode`·`billing`이 없다.** `grok_build_delegate`·`grok_build_plan`·`grok_build_verify`는
+  grok을 띄우기 전에 `checkAuth`로 묻는다. 거절되면(`grok_not_installed`·`not_logged_in`·`no_api_key`) `server.ts`의
+  `runAndRecord`가 안내 문장 하나만 텍스트로 돌려준다(`isError: true`). 그 문장은 `pre.message`이고, `not_logged_in`이면
+  홈 안내가 뒤에 붙을 수 있다. `pre`에는 `mode`·`billing`이 이미 있지만(`auth.ts`의 `baseAuthFields`) 응답에서 빠진다.
+  v0.2.66 배포 번들로 재현했다(2026-12-22, 쿼터 0, `mcpcall`): 빈 `GROK_HOME`의 구독 모드와 키 없는 api 모드 모두
+  spawn 없이 안내 문장 한 줄만 돌아왔다. Claude Code에서 구독 모드는 대개 hook이 먼저 막는다. 하지만 api 모드는 hook이
+  판단을 서버에 맡기므로(`hook.ts`), 키가 없으면 이 응답이 그대로 Claude에게 간다. `docs/07`의 소비자 절차(위임 뒤 `billing`
+  관측)를 따르는 오케스트레이터에게도 `billing`이 없는 응답이다. `observeBilling`은 그런 응답을 "응답 스키마/파서를
+  확인하세요"로 안내하는데, 실제 원인은 인증이다. 절대 원칙 1(`CLAUDE.md`)과 두 README는 모든 `grok_build_delegate` 응답이
+  `mode`·`billing`을 밝힌다고 하고, `docs/04`는 이 경로를 "안내 메시지만 반환"하는 설계로 적는다.
+  → 오너가 정한다: 거절 응답에 `mode`·`billing`을 싣거나(`server.ts` — 거절 응답의 모양이 바뀌니 릴리스다), 문서가 이
+  경로를 예외로 적는다. 절대 원칙은 변경 금지라, 그 문구를 바꾸는 것도 오너 몫이다.
 
 > 번호는 **재사용하지 않는다** — 고친 항목은 사라지고 나머지는 번호를 유지한다. 커밋 메시지와
 > `CLAUDE.md`가 번호로 항목을 가리키기 때문이다(그래서 main에 들어간 번호만 쓴 것으로 친다).
@@ -49,7 +72,7 @@ v0.2.44, A53–A55는 v0.2.51 — 그 셋은 2026-11-03에 1.0.70으로 다시 �
 `docs/specs/grok-cli-contract.md`(§6·§7·§11·§12·§13·§16)가 원천이다. 착수는 오너 승인 후다. 같은 재측정이
 남긴 오너 판단(끝 점·공백 작업 폴더, 절대 원칙 #1의 괄호 등)은 `docs/09` §4 F다 — 모두 정했다.
 
-**비어 있다.** 마지막 넷(A80–A83 — grok 1.0.92 재측정과 그 머지 전 검토가 연 것)은 v0.2.55가 닫았고(`docs/releases/v0.2.55.md`), 그 전의 둘(A61·A76 — `accept-release`, 유지보수 도구라 릴리스 없음)도 닫혔다. 닫힌 감사들: 2026-09-05 기능 감사 20건(A1–A20), 2026-09-06 전체 감사 3건(A21–A23),
+**A89·A90 앞의 항목은 모두 닫혔다.** 그 전의 마지막 넷(A80–A83 — grok 1.0.92 재측정과 그 머지 전 검토가 연 것)은 v0.2.55가 닫았고(`docs/releases/v0.2.55.md`), 그 전의 둘(A61·A76 — `accept-release`, 유지보수 도구라 릴리스 없음)도 닫혔다. 닫힌 감사들: 2026-09-05 기능 감사 20건(A1–A20), 2026-09-06 전체 감사 3건(A21–A23),
 같은 날 릴리스+전체 코드 감사 2건(A24–A25), 2026-09-12 **안정성·신뢰성 감사 7라운드** 2건
 (A26–A27), 2026-09-13 **릴리스·코드·문서·연결점 전체 감사** 5건(아래 F 참고), 2026-09-22
 **Grok 4.7 / grok CLI 1.0.30 대응 감사** 5건(A28–A32), 2026-09-23 **B4 Linux 실측**에서 나온

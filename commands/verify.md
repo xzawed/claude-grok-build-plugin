@@ -6,7 +6,7 @@ Call `grok_auth_check` first, with the task's absolute `cwd`. If it returns `ok:
 Otherwise call `grok_build_verify` with the user's task as `prompt` and an **absolute**
 `cwd` (a relative path is refused before anything spawns). If the result's `status` is `blocked`, the server
 refused before grok started (grok is not installed, not signed in, or API mode has no key — `reason` says
-which): show the returned `message` and stop — nothing ran, so there is no `filesChanged`, no diff, and none
+which): show the returned `message` and stop — nothing ran, so this call changed nothing, has no `filesChanged`, and none
 of what follows applies. The server appends a self-verification instruction (CLI 1.0 has no
 `--check` flag) and asks for the checklist in a fixed JSON schema. Show the returned `summary` (including Grok's verification checklist),
 `filesChanged`, and the `billing` field. When the result carries `verification`, its `checklist` items (`item`, `result`

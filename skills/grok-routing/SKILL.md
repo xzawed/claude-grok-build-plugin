@@ -116,8 +116,8 @@ External orchestrators: copy the loop in `examples/orchestrator-consumer.md` and
 ## After every Grok run
 
 1. If `status` is `blocked`, the server refused before grok started (grok is not installed, not signed in, or
-   API mode has no key — `reason` says which): show the returned `message` and stop. Nothing ran, so there are no
-   files to review. If `status` is `auth_error`, `timeout`, or `grok_error`, show the returned
+   API mode has no key — `reason` says which): show the returned `message` and stop. Nothing ran, so this call
+   changed nothing. If `status` is `auth_error`, `timeout`, or `grok_error`, show the returned
    `message` and stop — do not report the run as done. A `timeout` stopped grok mid-work. When grok's session record
    could be read, the result carries **`partial`**: the tool calls made, the last message, and the end of grok's
    reasoning summary in `reasoningTail` (an unfinished snapshot, not a verdict — never report it as one). It also carries

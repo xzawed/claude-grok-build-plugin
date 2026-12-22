@@ -407,6 +407,18 @@ describe('plugin surface', () => {
     }
   });
 
+  // Bugbot on that fix: review.md said a blocked result's working-tree changes "are not Grok's" — but this plugin never
+  // commits, so an earlier run's edits can still be there. A refusal speaks for its own call only: it changed nothing.
+  it('a blocked stop says what its call did, not whose the tree changes are', () => {
+    // Grok's refutation of this test: "there is no diff" missed verify.md's "no `filesChanged`, no diff" — any "no diff".
+    const overreach = /not Grok's|nothing to review|no files to review|\bno diff\b|검토할 diff도 없다/i;
+    for (const rel of [...REPORTS_A_RESULT, 'docs/07-orchestrator-integration.md', 'examples/orchestrator-consumer.md']) {
+      expect(readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' '), rel).not.toMatch(overreach);
+    }
+    const review = readFileSync(join(repoRoot, 'commands/review.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(review).toMatch(/Edits an earlier Grok run left uncommitted can still be there \(this plugin never commits\)/);
+  });
+
   it('every surface that stops on a failed run has its own blocked branch', () => {
     const failing = shippedSurfaces().filter((rel) => readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' ')
       .includes('`auth_error`, `timeout`, or `grok_error`'));

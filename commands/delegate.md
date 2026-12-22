@@ -39,7 +39,7 @@ image (the Read tool shows it) before anyone uses it.
 
 If `status` is `blocked`, the server refused before grok started (grok is not installed, not
 signed in, or API mode has no key — `reason` says which): show the returned `message` and stop.
-Nothing ran, so there is no `filesChanged` and nothing to review. If `status` is `auth_error`,
+Nothing ran, so this call changed nothing and has no `filesChanged`. If `status` is `auth_error`,
 `timeout`, or `grok_error`, show the returned `message` and stop — do not report the run as done;
 `filesChanged` may still list partial edits.
 

@@ -84,7 +84,8 @@ HIGH를 켜면 LOW 신호보다 항상 우선: `architecture`, `security`, `regu
    `message`를 사람에게 전달한다 — 흐름은 멈추지 않는다(v0.2.33, `docs/04`). `billing`이 기대값과 같다는 것은 grok이
    돌았다는 증거가 아니다 — `isError`와 `status`를 먼저 읽는다. `status: "blocked"`면 인증 사전 확인이 grok을 띄우기 전에
    거절한 것이다(`reason`이 `grok_not_installed`·`not_logged_in`·`no_api_key` 중 하나, A90 — `docs/04` §2 "구현 개요"):
-   `message`를 사람에게 전달하고 그 작업을 멈춘다. 실행이 없었으니 검토할 diff도 없다
+   `message`를 사람에게 전달하고 그 작업을 멈춘다. 실행이 없었으니 이 호출이 바꾼 것은 없다 — 작업 트리에 남은 변경은 이 결과의
+   것이 아니다(이전 실행이 커밋하지 않고 남긴 편집일 수 있다)
 6. 결과 diff는 QA/사람 게이트 (`/grok:review` 권장) — **자동 커밋 없음**. 검토할 폴더는 `resumedCwd` → `worktreePath` →
    요청한 `cwd` 순이다(`resumedCwd`는 세션 폴더가 grok을 띄운 폴더와 다를 때만 실리고, `--resume`이 `--cwd`를 덮어쓰므로
    worktree에서 그런 세션을 resume하면 worktree는 비어 있다). `committed: true`면 grok이 커밋한 것이라 그 파일은 `filesChanged`에 없다 — `message`가 말하는 폴더와

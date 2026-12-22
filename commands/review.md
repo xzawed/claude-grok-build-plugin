@@ -6,9 +6,11 @@ Post-delegation **quality gate**. Use after `grok_build_delegate` / `verify` / `
 (or when the user asks to review Grok's work).
 
 If the last Grok result's `status` is `blocked`, the server refused before grok started (grok is not installed,
-not signed in, or API mode has no key — `reason` says which): show its `message` and stop. Nothing ran, so there
-is nothing to review — changes in `git status` / `git diff` are not Grok's, and a refusal writes no usage row, so
-`grok_build_usage` shows the run before it.
+not signed in, or API mode has no key — `reason` says which): show its `message`. Nothing ran in that call, so it
+changed nothing — do not review the tree as its work. Edits an earlier Grok run left uncommitted can still be
+there (this plugin never commits), and a refusal writes no usage row, so `grok_build_usage`'s `recent` lists only
+the runs before it. Review such edits through the steps below, as an earlier run's result, only if the user wants
+them reviewed; otherwise stop.
 
 ## Steps
 

@@ -83,7 +83,8 @@ async function runTask(task: {
   }
   // v0.2.67 (A90): the auth pre-check refused before grok started — grok is not installed, not signed in, or api mode
   // has no key (`reason` says which). The refusal names mode and billing too, so the comparison above still runs, but a
-  // matching tag is not proof grok ran: nothing did, so there is no diff, session or edit to review. Relay and stop.
+  // matching tag is not proof grok ran: nothing did, so this call changed nothing and has no session (the tree may
+  // still hold an earlier run's uncommitted edits — they are not this result's). Relay and stop.
   if (result.status === "blocked") {
     notifyHuman(result.message);
     return result;

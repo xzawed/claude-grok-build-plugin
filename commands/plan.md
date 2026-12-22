@@ -3,17 +3,18 @@ description: Grok plan preview — reads files; the shell, edits and MCP tools a
 ---
 
 Call `grok_build_plan` with the user's task as `prompt` and an **absolute** `cwd`
-(a relative path is refused before anything spawns). Show the returned plan `summary` and the `billing` field — a plan is a real Grok
+(a relative path is refused before anything spawns). If the result's `status` is `blocked`, the server refused
+before grok started (grok is not installed, not signed in, or API mode has no key — `reason` says which): show
+the returned `message` and stop — nothing ran, so there is no plan, no `filesChanged`, and none of what follows
+applies. Otherwise show the returned plan `summary` and the `billing` field — a plan is a real Grok
 run on the same path as delegate (with deny rules where delegate approves edits), so it carries the
 same `billing` tag. If the result carries `billingCaveat`, show its `message` beside `billing` — a warning that
 grok's `config.toml` gives some model its own key or one inherited from `[model_providers.<id>]` (or could not be
 checked), so do not stop on it. A completed result can also carry a `message` — show it whenever there is one:
 besides the notices below, it can say that the prompt, with any files it @-mentions or skill it invokes, was too long for
 grok (its request to the model left out part of the prompt or of what grok added to it), so the plan may not cover
-the whole prompt. If `status` is `blocked`, the server refused before grok started (grok is not
-installed, not signed in, or API mode has no key — `reason` says which): show the returned `message`
-and stop — nothing ran, so there is no plan and no `filesChanged`. If `status` is `auth_error`,
-`timeout`, or `grok_error`, show the returned `message` and stop — do not report the run as done.
+the whole prompt. If `status` is `auth_error`, `timeout`, or `grok_error`, show the returned
+`message` and stop — do not report the run as done.
 
 ⚠️ **A plan is not guaranteed read-only.** The run passes deny rules for the shell, edits, writes and
 MCP tools (`--deny Bash --deny Edit --deny Write --deny MCPTool(*)`), so grok declines those calls even

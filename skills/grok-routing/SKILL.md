@@ -49,9 +49,9 @@ the folder before and after the run, so your own changes would read as grok's. O
      the work. Name `grok_build_plan` or `/grok:plan`, say that a plan is a real Grok run (it carries `billing`)
      and is not guaranteed read-only, and ask. Do not call it, and do not continue to step 3.
 
-   After a plan on either plan branch, if its result has `planWroteFiles` or `committed` set to `true`, the
-   tree already changed before any approval — say so first. If the plan result's `status` is `blocked`, nothing
-   ran: show its `message` and stop — there is no plan to approve.
+   After a plan on either plan branch: if the plan result's `status` is `blocked`, nothing ran — show its
+   `message` and stop, there is no plan to approve. If its result has `planWroteFiles` or `committed` set to
+   `true`, the tree already changed before any approval — say so first.
 3. Execute: `grok_build_delegate` / `/grok:delegate` or verify `/grok:verify` as `nextAction.tool` says.
 4. **Review gate:** `/grok:review` — diff + `billing`; never auto-commit.
 5. Multi-turn: `/grok:resume` using `usage.lastSession.sessionId` or the last result’s `sessionId`.

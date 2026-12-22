@@ -5,6 +5,11 @@ description: Review Grok output (diff gate — never auto-commit)
 Post-delegation **quality gate**. Use after `grok_build_delegate` / `verify` / `resume`
 (or when the user asks to review Grok's work).
 
+If the last Grok result's `status` is `blocked`, the server refused before grok started (grok is not installed,
+not signed in, or API mode has no key — `reason` says which): show its `message` and stop. Nothing ran, so there
+is nothing to review — changes in `git status` / `git diff` are not Grok's, and a refusal writes no usage row, so
+`grok_build_usage` shows the run before it.
+
 ## Steps
 
 1. If you do not already have the last result, call `grok_build_usage` with project `cwd`

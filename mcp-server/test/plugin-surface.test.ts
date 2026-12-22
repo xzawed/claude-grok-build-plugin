@@ -388,6 +388,25 @@ describe('plugin surface', () => {
   // A90 (v0.2.67): the pre-check refusal is now `status: "blocked"`. Every shipped surface that stops on a failed run also
   // stops on it, apart from the failures that may have left edits — the old "not completed (auth_error, timeout, or
   // grok_error) … partial edits" sentence would have told a reader a run that never started may have edited files.
+  // Bugbot on PR 265: /grok:review and /grok:setup report a result but had no blocked stop — review read the user's own
+  // working tree as Grok's work, setup showed a refusal's billing as a working sample. The rule is every surface that
+  // reports a result (the classification above forces each new one in), not the ones that enumerate failed statuses.
+  it('every surface that reports a result stops on blocked before it reads the result', () => {
+    for (const rel of REPORTS_A_RESULT) {
+      const text = readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' ');
+      const blocked = text.search(/`status` is `blocked`|`status: "blocked"`/);
+      expect(blocked, `${rel}: no blocked stop`).toBeGreaterThanOrEqual(0);
+      expect(text.slice(blocked, blocked + 400), `${rel}: the blocked stop says nothing ran`).toMatch(/nothing ran|Nothing ran/);
+      // Grok's refutation of that fix: plan.md opened with "Show the returned plan summary and the billing field — a plan is
+      // a real Grok run", above its blocked stop. Mentions of status's billing (setup, tour) are not a result and stay out.
+      for (const field of [/`committed` is absent|absent `committed`/, /absent `filesWritten`/, /highlight \*\*`billing`\*\*/,
+        /[Ss]how the returned (plan )?`summary`|the `billing` field/, /`planWroteFiles` or `committed` set to `true`/]) {
+        const at = text.search(field);
+        if (at >= 0) expect(blocked, `${rel}: blocked before ${field}`).toBeLessThan(at);
+      }
+    }
+  });
+
   it('every surface that stops on a failed run has its own blocked branch', () => {
     const failing = shippedSurfaces().filter((rel) => readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' ')
       .includes('`auth_error`, `timeout`, or `grok_error`'));

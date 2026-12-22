@@ -19,7 +19,7 @@ import * as z from 'zod';
 import { checkAuth, defaultAuthDeps } from './auth.js';
 import {
   runDelegate, defaultSpawn, MAX_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE,
-  MEDIA_CAVEAT_NOTE,
+  MEDIA_CAVEAT_NOTE, billingFor,
 } from './delegate.js';
 import { runGrokCli, promptGrokSends } from './grok-cli.js';
 import { recordDelegation } from './history.js';
@@ -160,9 +160,9 @@ const COMMIT_SIGNALS = 'committed:true means grok made a git commit (this wrappe
 // verify 428 s against at most 170 s one per call in parallel; a pasted-file run that claimed a write it never made).
 const RECORD_SIGNALS = 'A timeout carries partial — incomplete: true, toolCalls, lastMessage and reasoningTail (the end of '
   + 'grok\'s reasoning summary, not a verified verdict) — when grok\'s session record could be read. Every result but an '
-  + 'auth_error may carry filesWritten: the files grok\'s own write/edit tools wrote, by grok\'s session record, also outside '
-  + 'a git repository where filesChanged is empty; files a shell command, an MCP tool or a sub-agent wrote are not in it, '
-  + 'and an absent filesWritten means the record could not be read, not "no files".';
+  + 'auth_error or a blocked refusal (nothing ran) may carry filesWritten: the files grok\'s own write/edit tools wrote, '
+  + 'by grok\'s session record, also outside a git repository where filesChanged is empty; files a shell command, an MCP '
+  + 'tool or a sub-agent wrote are not in it, and an absent filesWritten means the record could not be read, not "no files".';
 const SIZING_GUIDANCE = 'Sizing (measured 2026-12-21, grok 1.0.116): one claim or task per call, and independent ones as '
   + 'separate calls in parallel — four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code '
   + 'moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to '
@@ -280,7 +280,8 @@ export function buildServer(
    * AUDITED BY GROK 2026-09-23, no finding. Claim put to it: "a run that did not succeed can come back
    * from here without isError set." Verdict False — the only post-run return passes
    * `result.status !== 'completed'`, and the sole other return is the auth pre-check, which sets
-   * the flag true. This is the contract CLAUDE.md warns can be inverted without the suite noticing
+   * the flag true (since A90 it returns a `blocked` object rather than a bare sentence; the flag is
+   * unchanged). This is the contract CLAUDE.md warns can be inverted without the suite noticing
    * if these handlers are ever moved back into anonymous closures, so it is worth having judged.
    */
   // v0.2.33 (docs/specs/2026-09-24-config-model-keys-billing-caveat.md): advice about `billing`,
@@ -307,7 +308,15 @@ export function buildServer(
       // wherever the user's terminal is — or when GROK_HOME carries whitespace grok keeps (A36). Say so —
       // only when the refusal IS about the session there (not "grok is not installed", not api mode's "no key").
       const note = pre.reason === 'not_logged_in' ? noteFor(base) : undefined;
-      return { content: [{ type: 'text' as const, text: note ? `${pre.message} ${note}` : pre.message }], isError: true };
+      // A90 (docs/10, reproduced on the v0.2.66 bundle): this used to be the sentence alone, so the one response of these
+      // tools that ran nothing named neither mode nor billing — absolute principle 1 says every response does. Now it is
+      // INSIDE_WORKER_REFUSAL's shape plus the configured mode and the billing derived from it (not observed — nothing
+      // ran). `blocked` is the repo's word for "refused before anything ran" (grok_cli, the worker refusal); it is not a
+      // DelegateStatus, and no history row is written. No exitCode, cwd or billingCaveat: there was no run to describe.
+      return json({
+        status: 'blocked', reason: pre.reason, mode, billing: billingFor(mode),
+        message: note ? `${pre.message} ${note}` : pre.message,
+      }, true);
     }
     // Read before the spawn: the config that matters is the one grok starts with.
     const caveat = caveatFor(mode, base);

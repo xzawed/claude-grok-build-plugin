@@ -5,12 +5,24 @@ description: Review Grok output (diff gate — never auto-commit)
 Post-delegation **quality gate**. Use after `grok_build_delegate` / `verify` / `resume`
 (or when the user asks to review Grok's work).
 
+If the last Grok result's `status` is `blocked`, the server refused before grok started (grok is not installed,
+not signed in, or API mode has no key — `reason` says which): show its `message`. Nothing ran in that call, so it
+changed nothing — do not review the tree as its work. Edits an earlier Grok run left uncommitted can still be
+there (this plugin never commits). If that run's own result is still in the conversation, the steps below
+review that result, not the blocked one — its `filesChanged`, `committed`, `worktreePath` and `resumedCwd` say
+what to review and where. `grok_build_usage`'s `recent` carries no `filesChanged`, `committed`, `worktreePath` or
+`resumedCwd`, so it cannot stand in for that result. Otherwise stop, and do not attribute the tree's changes to
+any run.
+
 ## Steps
 
-1. If you do not already have the last result, call `grok_build_usage` with project `cwd`
+Every "result" below is the result you are reviewing: the last Grok result, or — after a `blocked` one — the
+earlier result the paragraph above points to, never the refusal itself.
+
+1. If you do not already have a result to review, call `grok_build_usage` with project `cwd`
    and note `recent[0]` / `lastSession` / insights. Do not invent `sessionId`s.
-2. Inspect **working tree diff** for the files Grok touched (`filesChanged` from the tool
-   result, or `git status` / `git diff` in the project). Prefer the listed paths; if
+2. Inspect **working tree diff** for the files Grok touched (`filesChanged` from the result, or
+   `git status` / `git diff` in the project). Prefer the listed paths; if
    worktree isolation was used, use `grok_build_worktree` diff/apply as needed.
    - `committed: true` on the result → grok committed (this plugin never does): the edits are in
      that commit, not the working tree. The result's `message` names the folder whose HEAD moved
@@ -27,7 +39,7 @@ Post-delegation **quality gate**. Use after `grok_build_delegate` / `verify` / `
      notices above, it can say that the prompt, with any files it @-mentions or skill it invokes, was too long for grok
      (its request to the model left out part of the prompt or of what grok added to it) — then review
      against the whole task, not only what the summary covers.
-3. Check **billing** on the last Grok tool result:
+3. Check **billing** on the result:
    - SuperGrok / X Premium+ sessions should show `billing: "subscription"`.
    - Unexpected `metered_api` → the server is running with `GROK_BUILD_AUTH_MODE=api`; that
      setting alone decides the tag (subscription mode strips the API-key vars before spawn).

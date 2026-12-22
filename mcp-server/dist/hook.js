@@ -106,7 +106,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.66";
+  return "0.2.67";
 }
 
 // src/auth.ts

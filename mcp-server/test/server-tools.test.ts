@@ -226,16 +226,36 @@ describe('isError contract — delegate / plan / verify', () => {
       expect(payload(res).status).toBe('grok_error');
     });
 
+    // A90 (docs/10, reproduced on the v0.2.66 bundle at zero quota): the refusal was one bare sentence, so the one
+    // response of this tool that ran nothing named neither mode nor billing — absolute principle 1 says every
+    // response does. It is now INSIDE_WORKER_REFUSAL's shape plus the two fields, and still writes no history row.
     it(`${tool}: failed auth pre-check short-circuits without delegating`, async () => {
       let delegated = 0;
+      let recorded = 0;
       const client = await connect({
         checkAuth: () => failAuth,
         runDelegate: async () => { delegated += 1; return completed; },
+        recordDelegation: () => { recorded += 1; },
       } as Partial<ServerDeps>);
       const res = await call(client, tool, { prompt: 'p', cwd: '/tmp/x' });
       expect(res.isError).toBe(true);
       expect(delegated, 'must not spawn grok when auth is not ready').toBe(0);
-      expect(res.content[0].text).toBe(failAuth.message);
+      expect(recorded, 'nothing ran, so nothing is recorded').toBe(0);
+      expect(payload(res)).toEqual({
+        status: 'blocked', reason: 'not_logged_in', mode: 'subscription', billing: 'subscription', message: failAuth.message,
+      });
+    });
+
+    it(`${tool}: the refusal names api mode's billing`, async () => {
+      const noKey: AuthCheckResult = {
+        ok: false, mode: 'api', billing: 'metered_api', serverVersion: '0.0.0-test', reason: 'no_api_key', message: '<no key>',
+      };
+      const client = await connect({ checkAuth: () => noKey } as Partial<ServerDeps>, 'api');
+      const res = await call(client, tool, { prompt: 'p', cwd: '/tmp/x' });
+      expect(res.isError).toBe(true);
+      expect(payload(res)).toEqual({
+        status: 'blocked', reason: 'no_api_key', mode: 'api', billing: 'metered_api', message: '<no key>',
+      });
     });
 
     it(`${tool}: records the delegation with timing`, async () => {
@@ -1717,9 +1737,12 @@ describe('A35 — the task folder reaches every GROK_HOME lookup', () => {
     } as unknown as Partial<ServerDeps>);
     const res = await call(client, 'grok_build_delegate', { prompt: 'p', cwd: TASK });
     expect(res.isError).toBe(true);
-    expect(res.content[0].text).toBe(`${failAuth.message} <note for ${TASK}>`);
+    expect(payload(res)).toEqual({
+      status: 'blocked', reason: 'not_logged_in', mode: 'subscription', billing: 'subscription',
+      message: `${failAuth.message} <note for ${TASK}>`,
+    });
     const quiet = await connect({ checkAuth: () => failAuth } as unknown as Partial<ServerDeps>);
-    expect((await call(quiet, 'grok_build_delegate', { prompt: 'p', cwd: TASK })).content[0].text).toBe(failAuth.message);
+    expect(payload(await call(quiet, 'grok_build_delegate', { prompt: 'p', cwd: TASK })).message).toBe(failAuth.message);
   });
 
   // Pre-merge review: the note explains WHERE a session was looked for, so it belongs only to the
@@ -1731,7 +1754,9 @@ describe('A35 — the task folder reaches every GROK_HOME lookup', () => {
         checkAuth: () => ({ ...failAuth, reason, message: `<${reason}>` }),
         grokHomeNote: () => '<note>',
       } as unknown as Partial<ServerDeps>);
-      expect((await call(client, 'grok_build_delegate', { prompt: 'p', cwd: TASK })).content[0].text).toBe(`<${reason}>`);
+      const refused = payload(await call(client, 'grok_build_delegate', { prompt: 'p', cwd: TASK }));
+      expect(refused.message).toBe(`<${reason}>`);
+      expect(refused.reason).toBe(reason);
     }
   });
 });

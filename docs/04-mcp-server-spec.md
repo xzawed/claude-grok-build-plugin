@@ -144,12 +144,13 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
    비용/지연 문제, `docs/02-auth-strategy.md` 참고)
 
 `grok_build_delegate`도 실행 전에 동일한 `checkAuth`를 선행 실행해, 인증 실패 시
-subprocess를 아예 띄우지 않는다. 그 확인은 **grok이 실행될 폴더**를 기준으로 한다(A35, v0.2.34): 보통은 `cwd`이고,
-`worktree: true`면 grok이 `--cwd <새 worktree>`로 뜨므로 `~/.grok-build/worktrees` 아래의 새 폴더다. 그 폴더는
-아직 없으므로 **호출마다 새 이름의 가상 폴더**로 묻는다(`newWorktreeStandIn` — 고정 이름이면 누군가 미리 만들어 둘
-수 있다, Grok 반증·실측). 상대 `GROK_HOME`이 새 worktree 안(새 checkout)을 가리키면 세션이 있을 수 없어 worktree를
+subprocess를 아예 띄우지 않고 `status: "blocked"` 거절 객체로 답한다(아래 §2 "구현 개요"의 사전 확인 거절, A90).
+그 확인은 **grok이 실행될 폴더**를 기준으로 한다(A35, v0.2.34): 보통은 `cwd`이고, `worktree: true`면
+grok이 `--cwd <새 worktree>`로 뜨므로 `~/.grok-build/worktrees` 아래의 새 폴더다. 그 폴더는 아직 없으므로
+**호출마다 새 이름의 가상 폴더**로 묻는다(`newWorktreeStandIn` — 고정 이름이면 누군가 미리 만들어 둘 수 있다,
+Grok 반증·실측). 상대 `GROK_HOME`이 새 worktree 안(새 checkout)을 가리키면 세션이 있을 수 없어 worktree를
 만들기 전에 거절되고, 밖으로 나가는 경로(`../x`)면 이름과 무관한 그 실제 경로를 확인한다.
-`billingCaveat`도 같은 폴더 기준으로 읽는다. 상대 `GROK_HOME`에서 거절되면 메시지 뒤에 `grokHomeNote`가 붙어
+`billingCaveat`도 같은 폴더 기준으로 읽는다. 상대 `GROK_HOME`에서 거절되면 `message` 뒤에 `grokHomeNote`가 붙어
 어느 홈을 봤는지 말한다 — `grok login` 안내만으로는 로그인이 사용자 터미널의 폴더에 떨어지기 때문이다.
 Windows에서는 grok이 **여는** 이름으로 찾는다 — grok의 파일 접근은 Windows 경로 정규화를 거치고(점 하나로 끝나는
 성분은 그 점을 잃고, 작업 폴더는 끝의 공백·점을 잃는다) Node의 fs는 거치지 않기 때문이다(A36, v0.2.35, 계약 §8).
@@ -496,7 +497,20 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   바뀌지 않는다(실측, `docs/specs/grok-cli-contract.md`; 규칙이 승인한 호출은 돈다 — 계약 §6). 대신 **자동 커밋은
   하지 않는다** — Claude/사람이 diff를 검토한 뒤에만 커밋(`docs/05-routing-policy.md`).
 - 실행 전 `checkAuth(mode, ...)`로 인증을 선행 확인 — 실패 시 subprocess를 아예
-  띄우지 않고 `isError: true`로 안내 메시지만 반환.
+  띄우지 않고 `isError: true`로 아래 **사전 확인 거절** 객체를 반환한다(이력에도 남기지 않는다):
+  ```typescript
+  {
+    status: "blocked";        // "실행 전에 거절됨" — 위 실패 Output의 status 합집합에 없다, 아무것도 실행되지 않았다
+    reason: "grok_not_installed" | "not_logged_in" | "no_api_key";
+    mode: "subscription" | "api";
+    billing: "subscription" | "metered_api";  // 설정된 mode에서 파생(billingFor) — 관측값이 아니다
+    message: string;          // 안내 문장; not_logged_in이면 그 뒤에 grokHomeNote(있을 때)
+  }
+  ```
+  `exitCode`·`cwd`·`filesChanged`·`billingCaveat`는 없다 — 설명할 실행이 없다. 모양은 워커 안 거절
+  (`inside_grok_worker`)에 `mode`·`billing`을 더한 것이다. 전에는 `message` 문장 하나만 텍스트로 돌려줘
+  "모든 `grok_build_delegate` 응답은 `mode`·`billing`을 명시한다"(절대 원칙 1)가 이 경로에서 거짓이었다(A90, v0.2.67).
+  ⚠️ `billing`이 기대값과 같다는 것은 grok이 돌았다는 증거가 아니다 — `isError`와 `status`를 먼저 본다.
 - `r.timedOut`이면 기본 `status: "timeout"`(설정 가능한 타임아웃, 기본 delegate 600초·verify 900초·plan 1200초, 초과 시
   SIGKILL). 단, 타임아웃 런의 stderr에 device-OAuth 플로우 마커(`DEVICE_AUTH_SIGNALS`)가
   보이면 `timeout`이 아니라 `auth_error`로 분류한다(아래 "분류 순서" 참고). grok이 끝난(또는 캡이

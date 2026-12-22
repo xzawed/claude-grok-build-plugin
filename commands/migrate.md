@@ -11,7 +11,9 @@ Preset: use Grok for **mechanical migrations** (same transform across many files
    - Must not change behavior beyond the migration
 3. For broad tree rewrites, prefer `worktree: true` on `grok_build_delegate` (or plan first with `grok_build_plan`).
 4. Optional: `grok_build_verify` if there is a clear check (typecheck/tests).
-5. If `status` is not `completed` (`auth_error`, `timeout`, or `grok_error`), show the
+5. If `status` is `blocked`, the server refused before grok started (grok is not installed, not
+   signed in, or API mode has no key — `reason` says which): show the returned `message` and stop —
+   nothing ran. If `status` is `auth_error`, `timeout`, or `grok_error`, show the
    returned `message` and stop — do not report the run as done; `filesChanged` may still
    list partial edits. Otherwise show `summary`, `filesChanged`, **`billing`** (plus the
    `message` of `billingCaveat` when present — a warning; do not stop on it).

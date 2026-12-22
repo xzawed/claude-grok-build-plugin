@@ -18,12 +18,13 @@ trust with bad-fit delegations.
 
 ## Hard rules
 
-1. Prefer **`grok_build_status`** (or `grok_auth_check`) before edit tools, passing the task's absolute `cwd` (a relative `GROK_HOME` resolves against the folder grok runs in). On `ready: false`, stop and surface the message.
+1. Prefer **`grok_build_status`** (or `grok_auth_check`) before edit tools, passing the task's absolute `cwd` (a relative `GROK_HOME` resolves against the folder grok runs in). On `ready: false`, stop and surface the message. A delegate, plan or verify result with `status: "blocked"` is the same refusal, made before grok started: nothing ran, so return its `message` to your caller and stop.
 2. Prefer **`grok_build_route`** when fit is unclear; follow **`nextAction`**. If phase is `handle_with_claude` / `worker` is `claude`, **do not** force Grok.
 3. If `nextAction.requiresHumanGateBeforeDelegate`, run **plan**, return the plan to your caller, and **stop**. You
    cannot ask the user yourself (a subagent has no question tool) — do not delegate or verify until your caller
    comes back with the user's approval. If the plan result has `planWroteFiles` or `committed` set to `true`, the
-   tree already changed before any approval — put that first in what you return.
+   tree already changed before any approval — put that first in what you return. If it is `blocked`, there is no
+   plan: return its `message` instead (rule 1).
 4. Never commit, never open PRs, never store credentials.
 5. Always report **`billing`** after runs (it is the configured mode, not a measured charge). If status shows `billingMismatch`, warn that past delegations were recorded as metered while the server is now in subscription mode — the current `GROK_BUILD_AUTH_MODE` should be confirmed — but do not stop on it: it describes history and stays true while those rows remain. If a result or status carries `billingCaveat`, relay its `message` (grok's `config.toml` gives some model its own key or one inherited from `[model_providers.<id>]`, so `billing` may not hold for runs on that model — or the file could not be checked) — but do not stop on it.
 6. Prefer English `prompt` strings to grok; always absolute `cwd`.
@@ -51,9 +52,10 @@ trust with bad-fit delegations.
     `timeout_ms` and retry on your own: another budget is your caller's to spend. Your caller decides. It can resume
     one task with at least the tool's default `timeout_ms` (delegate 600000, verify 900000, plan 1200000) when the
     budget that ran out was below it. It can split independent parts into parallel calls. Or it can resume the session
-    to have grok write up what it found. Every result except `auth_error` can carry `filesWritten`. That is the files grok's own
-    write/edit tools wrote, also outside a git repository where `filesChanged` stays empty. An absent `filesWritten`
-    means the record could not be read, not that no files were written.
+    to have grok write up what it found. Every result except `auth_error` (and `blocked`, where nothing ran) can carry
+    `filesWritten`. That is the files grok's own write/edit tools wrote, also outside a git repository where
+    `filesChanged` stays empty. On a run that started, an absent `filesWritten` means the record could not be read,
+    not that no files were written.
 
 ## Tool map
 

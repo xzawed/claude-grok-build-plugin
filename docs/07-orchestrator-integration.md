@@ -78,14 +78,19 @@ HIGH를 켜면 LOW 신호보다 항상 우선: `architecture`, `security`, `regu
 4. `requiresHumanGateBeforeDelegate` 이면 plan → 승인 → (편집 tool). plan 결과의 `planWroteFiles`나 `committed`가 `true`면
    승인 전에 이미 작업 트리가 바뀐 것이다 — 그것부터 사람에게 알린다(plan은 셸·편집·쓰기·MCP 거부 규칙을 넘기지만 지키는 것은
    grok이다 — `docs/04` §2b). plan 결과에 `message`가 있으면 승인하는 사람에게도 보여 준다 — grok이 모델 요청에서 프롬프트나 @로
-   붙인 파일의 일부를 뺐다면 plan이 작업 전체를 다루지 못했을 수 있다(A59)
+   붙인 파일의 일부를 뺐다면 plan이 작업 전체를 다루지 못했을 수 있다(A59). plan 결과가 `status: "blocked"`면 아무것도
+   실행되지 않았다 — 승인할 plan이 없으니 `message`를 사람에게 전달하고 멈춘다(5단계)
 5. 위임 후 **`billing` 필드 관측** (`observeBilling` 또는 동등 로직). `billingCaveat`가 있으면 그
-   `message`를 사람에게 전달한다 — 흐름은 멈추지 않는다(v0.2.33, `docs/04`)
+   `message`를 사람에게 전달한다 — 흐름은 멈추지 않는다(v0.2.33, `docs/04`). `billing`이 기대값과 같다는 것은 grok이
+   돌았다는 증거가 아니다 — `isError`와 `status`를 먼저 읽는다. `status: "blocked"`면 인증 사전 확인이 grok을 띄우기 전에
+   거절한 것이다(`reason`이 `grok_not_installed`·`not_logged_in`·`no_api_key` 중 하나, A90 — `docs/04` §2 "구현 개요"):
+   `message`를 사람에게 전달하고 그 작업을 멈춘다. 실행이 없었으니 이 호출이 바꾼 것은 없다 — 작업 트리에 남은 변경은 이 결과의
+   것이 아니다(이전 실행이 커밋하지 않고 남긴 편집일 수 있다)
 6. 결과 diff는 QA/사람 게이트 (`/grok:review` 권장) — **자동 커밋 없음**. 검토할 폴더는 `resumedCwd` → `worktreePath` →
    요청한 `cwd` 순이다(`resumedCwd`는 세션 폴더가 grok을 띄운 폴더와 다를 때만 실리고, `--resume`이 `--cwd`를 덮어쓰므로
    worktree에서 그런 세션을 resume하면 worktree는 비어 있다). `committed: true`면 grok이 커밋한 것이라 그 파일은 `filesChanged`에 없다 — `message`가 말하는 폴더와
-   커밋 범위를 검토한다; `committed`가 없으면 확인하지 못한 것이지 "커밋 없음"이 아니다(v0.2.37, A49). 완료가 아닌 `status`도
-   편집을 남겼을 수 있다. 완료 결과에도 `message`가 실릴 수 있다 — 있으면 사람에게 보여 준다: 프롬프트가(@로 붙인 파일과 함께)
+   커밋 범위를 검토한다; `committed`가 없으면 확인하지 못한 것이지 "커밋 없음"이 아니다(v0.2.37, A49). 완료가 아닌 `status`
+   (`auth_error`·`timeout`·`grok_error`)도 편집을 남겼을 수 있다 — `blocked`는 예외다, grok이 실행되지 않았다. 완료 결과에도 `message`가 실릴 수 있다 — 있으면 사람에게 보여 준다: 프롬프트가(@로 붙인 파일과 함께)
    grok에게 너무 길어 모델 요청에서 프롬프트나 붙인 파일의 일부를 뺐다면 그렇다고(확인하지 못했으면 그랬을 수 있다고) 거기 적혀 있고, 그때 결과는 프롬프트 전체를 반영하지
    못했을 수 있다. 안내가 없다고 잘리지 않았다는 뜻은 아니다 — 언제 보지 못하는지는 `docs/04` "A59"
 7. 멀티턴 후속은 history `lastSession.sessionId` + `resume` (`/grok:resume`)
@@ -103,7 +108,7 @@ HIGH를 켜면 LOW 신호보다 항상 우선: `architecture`, `security`, `regu
     예산이 그 도구의 기본값(delegate 600,000·verify 900,000·plan 1,200,000)보다 짧았던 한 작업은 세션을 이어 기본값 이상으로, 여러 갈래
     작업은 한 호출에 주장·작업 하나로 나눠 독립인 것은 병렬로, 또는 세션을 이어 정리를 요청한다. 기본값 이상에서 멈춘 것을 더 큰 예산으로
     다시 넣지 않는다(v0.2.64·`docs/specs/2026-12-22-delegation-time-budget.md`, `docs/04` "세션 기록에서 읽는 것"). `filesWritten`은 auth_error가 아닌 모든 결말에 실릴 수 있다 — git 밖에서도 grok의 쓰기·편집 도구가 쓴 파일이고, 없으면 "읽지
-    못했다"이지 "쓴 파일이 없다"가 아니다.
+    못했다"이지 "쓴 파일이 없다"가 아니다. 실행 전에 거절된 `blocked`는 결말이 아니다 — 실행이 없어 이 필드도 없다.
 
 ## 의사코드 (Task Manager)
 
@@ -123,7 +128,8 @@ HIGH를 켜면 LOW 신호보다 항상 우선: `architecture`, `security`, `regu
   `worktree = suggestedFlags?.worktree ?? true`, `check = tool === "grok_build_verify" ||
   !!suggestedFlags?.check`.)
 - **호출별 `authMode`는 없다.** `billing`은 서버 설정에서 파생되므로 소비자는 기대값과
-  대조만 하고(`result.billing === expectedBilling`), 자동 커밋하지 않는다.
+  대조만 하고(`result.billing === expectedBilling`), 자동 커밋하지 않는다. 이 대조는 과금 경로의 확인이지 실행 여부가
+  아니다 — 실행 전에 거절된 응답(`status: "blocked"`)도 같은 `billing`을 싣는다. 실행 여부는 `isError`·`status`가 말한다.
 
 ## 픽스처 · 예제
 

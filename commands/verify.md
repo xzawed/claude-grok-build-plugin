@@ -4,7 +4,10 @@ description: Delegate a task to Grok with a self-verification loop
 
 Call `grok_auth_check` first, with the task's absolute `cwd`. If it returns `ok: false`, stop and show its `message`.
 Otherwise call `grok_build_verify` with the user's task as `prompt` and an **absolute**
-`cwd` (a relative path is refused before anything spawns). The server appends a self-verification instruction (CLI 1.0 has no
+`cwd` (a relative path is refused before anything spawns). If the result's `status` is `blocked`, the server
+refused before grok started (grok is not installed, not signed in, or API mode has no key — `reason` says
+which): show the returned `message` and stop — nothing ran, so this call changed nothing, has no `filesChanged`, and none
+of what follows applies. The server appends a self-verification instruction (CLI 1.0 has no
 `--check` flag) and asks for the checklist in a fixed JSON schema. Show the returned `summary` (including Grok's verification checklist),
 `filesChanged`, and the `billing` field. When the result carries `verification`, its `checklist` items (`item`, `result`
 pass/fail/not_run, `note`) and `remainingRisks` are that checklist as fields — call out every `fail` and every `not_run`, and
@@ -25,7 +28,6 @@ the folder whose HEAD moved and the commit it moved from, with how to inspect an
 "nothing changed": committed files are no longer listed. If `committed` is absent, the run could
 not be checked — do not report "no commit". If `resumedCwd` is present (a `resume` or `continue`
 run), the session belongs to that directory and grok ran THERE (a timeout may have stopped it first), not in the `cwd` you passed —
-review the diff there. If `status` is not `completed` (`auth_error`,
-`timeout`, or `grok_error`), show the returned `message` and stop — do not report the run
-as done; `filesChanged` may still list partial edits. Do not commit; let the user review
-the diff.
+review the diff there. If `status` is `auth_error`, `timeout`, or `grok_error`, show the returned
+`message` and stop — do not report the run as done; `filesChanged` may still list partial edits. Do
+not commit; let the user review the diff.

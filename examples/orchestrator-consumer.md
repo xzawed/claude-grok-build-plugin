@@ -48,6 +48,11 @@ async function runTask(task: {
       prompt: task.prompt,
       cwd: task.cwd,
     });
+    // v0.2.67 (A90): a plan the auth pre-check refused never ran, so there is nothing to approve — relay and stop.
+    if (plan.status === "blocked") {
+      notifyHuman(plan.message);
+      return plan;
+    }
     // A plan passes deny rules for the shell, edits, writes and MCP tools, but grok is the one honouring
     // them: if planWroteFiles or committed is true, the tree changed before anyone approved — show it.
     // Show plan.message too whenever there is one (v0.2.44): it can say grok's request to the model left out
@@ -76,13 +81,22 @@ async function runTask(task: {
   if (result.billing !== expectedBilling) {
     throw new Error(`billing mismatch: ${result.billing}`);
   }
+  // v0.2.67 (A90): the auth pre-check refused before grok started — grok is not installed, not signed in, or api mode
+  // has no key (`reason` says which). The refusal names mode and billing too, so the comparison above still runs, but a
+  // matching tag is not proof grok ran: nothing did, so this call changed nothing and has no session (the tree may
+  // still hold an earlier run's uncommitted edits — they are not this result's). Relay and stop.
+  if (result.status === "blocked") {
+    notifyHuman(result.message);
+    return result;
+  }
   // v0.2.33: grok's config.toml can give a model its own key (and, reported since v0.2.40, one it
   // inherits from [model_providers.<id>]), which grok uses before the subscription session.
   // `billing` cannot see that, so the server reports it separately.
   // Tell a human; do not stop.
   if (result.billingCaveat) notifyHuman(result.billingCaveat.message);
 
-  // A run that did not complete may still have left edits (filesChanged) — review them, do not retry blindly.
+  // A run that did not complete (auth_error, timeout, grok_error) may still have left edits (filesChanged) — review them,
+  // do not retry blindly.
   if (result.status !== "completed") notifyHuman(result.message);
   // v0.2.57: the model API refused the turn with HTTP 402. `message` says whether the subscription's Grok Build usage
   // ran out (xAI's words "usage balance exhausted") — and, beside billingCaveat, that a model's own key may be the one

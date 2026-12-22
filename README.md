@@ -39,7 +39,7 @@
 ```mermaid
 flowchart TB
   accTitle: How the plugin fits together
-  accDescr: Claude Code sends delegate, plan, verify and cli calls through the PreToolUse hook to the grok-build MCP server, and route, status, usage, worktree and auth calls straight to it. The server spawns the grok CLI, which edits your working tree or an isolated worktree and uses the session from grok login, and the server returns a summary to Claude Code.
+  accDescr: Claude Code sends delegate, plan, verify and cli calls through the PreToolUse hook to the grok-build MCP server, and route, status, usage, worktree, sessions and auth calls straight to it. The server spawns the grok CLI, which edits your working tree or an isolated worktree and uses the session from grok login, and the server returns a summary to Claude Code.
   cc["Claude Code — orchestrator and reviewer"]
   hook{{"PreToolUse hook: grok installed, session file there?"}}
   srv["grok-build MCP server — this plugin"]
@@ -48,7 +48,7 @@ flowchart TB
   xai(("xAI"))
   cc -->|"delegate · plan · verify · cli"| hook
   hook -->|"allowed"| srv
-  cc -->|"route · status · usage · worktree · auth"| srv
+  cc -->|"route · status · usage · worktree · sessions · auth"| srv
   srv -->|"spawns grok; subscription mode strips the API keys"| grok
   srv -.->|"summary · filesChanged · billing"| cc
   grok -->|"edits"| tree
@@ -75,8 +75,8 @@ build step.
 
 | Requirement | What it takes | Check |
 |---|---|---|
-| Claude Code | A release with plugin support — measured with 2.1.332 | `claude --version` |
-| Grok Build CLI | `grok` on your PATH — measured with 1.0.92 (it updates itself) | `grok --version` |
+| Claude Code | A release with plugin support — measured with 2.1.354 | `claude --version` |
+| Grok Build CLI | `grok` on your PATH — measured with 1.0.116 (it updates itself) | `grok --version` |
 | Node.js | **20 or newer**, as the `node` on your PATH — the plugin's MCP server runs on it | `node --version` |
 | xAI plan | An active **SuperGrok / X Premium+** subscription — or an xAI API key for [metered API mode](#auth-modes) | The step 2 smoke test |
 
@@ -170,8 +170,9 @@ keeps the MCP server process it started with.
 | Narrow, independent scope — one module, clear acceptance criteria | Anything needing whole-monorepo context |
 | Exploratory prototypes you were going to review anyway | The final review and quality gate |
 
-`/grok:route` applies this for you and returns a `nextAction` — it never executes anything and
-never bills. Full criteria: [`docs/05-routing-policy.md`](docs/05-routing-policy.md).
+`/grok:route` applies this for you and returns a `nextAction`. The recommendation itself runs
+nothing and never bills; when the `nextAction` asks for a human gate before editing, the command
+runs a plan first — a real grok run — and waits for your approval. Full criteria: [`docs/05-routing-policy.md`](docs/05-routing-policy.md).
 
 ## Commands
 
@@ -183,7 +184,7 @@ collapsed under the tables.
 
 | Command | What it does |
 |---|---|
-| `/grok:route` | Recommend Claude vs Grok + **`nextAction`** (no execution, no billing) |
+| `/grok:route` | Recommend Claude vs Grok + **`nextAction`** (the recommendation runs and bills nothing; a plan runs first only when `nextAction` asks for a human gate) |
 | `/grok:plan "<task>"` | Plan preview — reads files; the shell, edits and MCP tools are denied, even ones your own allow rules approve. grok enforces that, so still check `planWroteFiles` |
 | `/grok:delegate "<task>"` | Delegate a task; grok edits in `cwd`, no auto-commit |
 | `/grok:verify "<task>"` | Delegate + grok self-verification (prompt checklist) |
@@ -289,10 +290,12 @@ sequenceDiagram
 Routing (step 2, `grok_build_route`) neither runs nor bills. The hook (4–5) denies the call when grok is not installed
 and, in subscription mode, when there is no session file — naming the fix — and otherwise lets it through; it checks
 that the file exists, not that the session works, and a `grok_cli` call needs the session only when it can run a turn.
-In subscription mode the server strips `XAI_API_KEY` and `GROK_CODE_XAI_API_KEY`, then runs grok headless (7) with
-`--no-auto-update`, `--always-approve`, `--cwd <folder>`, the prompt as `--single=<prompt>` (`--prompt-file` when it is
-too long for the command line) and `--output-format json`; a plan run passes `--permission-mode plan` and its deny
-rules instead of `--always-approve`. grok edits in `cwd` or in a git worktree (8). For a delegation the server hands
+In subscription mode the server strips
+`XAI_API_KEY` and `GROK_CODE_XAI_API_KEY`, then runs grok headless (7) with `--no-auto-update`, `--always-approve`,
+`--disallowed-tools` naming grok's media tools (only the two video tools with `allow_media`), `--cwd <folder>`, the
+prompt as `--single=<prompt>` (`--prompt-file` when it is too long for the command line) and `--output-format json`; a
+plan run passes `--permission-mode plan` and its deny rules instead of `--always-approve`, and its `--disallowed-tools`
+names grok's scheduled and background tools too. grok edits in `cwd` or in a git worktree (8). For a delegation the server hands
 Claude a structured summary — `status`, `filesChanged`, `billing`, `committed` — not grok's raw output (10), and you
 review the diff with `/grok:review` and commit yourself (11). Full architecture:
 [`docs/01-architecture.md`](docs/01-architecture.md).
@@ -321,11 +324,13 @@ review the diff with `/grok:review` and commit yourself (11). Full architecture:
   key of their own or inherit one from `[model_providers.<id>]`, and drops the key text on the
   spot (`billingCaveat`).
 - **Delegations are logged locally.** Each one appends a line to `~/.grok-build/history.jsonl`
-  containing the first ~200 characters of your prompt, the working directory, and which files
-  changed. `/grok:usage` and `/grok:status` read it back, so those previews re-enter a later
-  Claude session. Known secret shapes are redacted before writing — but pattern matching is
-  mitigation, not a guarantee, so treat a prompt like anything else you would not paste into a
-  log. Delete the file to clear it; nothing else depends on it.
+  containing the first ~200 characters of your prompt, the working directory, which files
+  changed, and — when grok returned one — the first ~200 characters of its summary.
+  `/grok:usage` and `/grok:status` read the prompt previews back, so they re-enter a later
+  Claude session. Known secret shapes are redacted from both previews before writing — but
+  pattern matching is mitigation, not a guarantee, so treat a prompt like anything else you
+  would not paste into a log. Delete the file to clear it; nothing else depends on it.
+  Details: [`SECURITY.md`](SECURITY.md).
 
 > [!WARNING]
 > **Every delegation auto-approves all of grok's tool use** — shell commands, deletions,
@@ -390,7 +395,7 @@ in [`docs/04-mcp-server-spec.md`](docs/04-mcp-server-spec.md), "두 프로토콜
 | Protocol era | How a session opens | Revisions served | Who connects this way |
 |---|---|---|---|
 | 2025 | `initialize`, then `notifications/initialized` | `2025-11-25` · `2025-06-18` · `2025-03-26` · `2024-11-05` · `2024-10-07` | Clients built on the 2025 specification |
-| 2026-07-28 | `server/discover`; every request then carries `params._meta` | `2026-07-28` | Claude Code 2.1.332 (measured: it connects to this plugin in this era) |
+| 2026-07-28 | `server/discover`; every request then carries `params._meta` | `2026-07-28` | Claude Code 2.1.354 (measured: it connects to this plugin in this era) |
 
 The SDK that serves the 2026-07-28 era (MCP SDK v2) needs Node.js 20, which is why the floor moved there in v0.2.56.
 
@@ -418,9 +423,9 @@ From inside Claude Code, after install + a one-time `grok login`:
 | `/grok:status` shows a **`grokHomeNote`** about a relative `GROK_HOME`, or a delegation still says to log in after you did | `GROK_HOME` is a relative path (or, on Windows, one like `\grok` that starts at the drive root with no drive letter). grok resolves it against the folder it runs in — the task folder, or a brand-new worktree with `worktree: true` — and does not expand `~` (measured on Windows). So each folder has its own grok home, and a `grok login` run from another folder may have landed in another one | Set `GROK_HOME` to an absolute path — on Windows one that starts with the drive letter, like `C:\…` (grok puts a drive-less `\grok` on the drive of the folder it runs in) — and restart Claude Code. If per-folder homes are what you want, run `grok login` from the task folder. With `worktree: true`, a home inside the new worktree never has a session — use an absolute `GROK_HOME` for worktree runs |
 | **`grokHomeNote`** says `GROK_HOME` has whitespace at the start or end | A space, tab or line break is part of the value. A classic source is cmd: `set GROK_HOME=C:\x && claude` puts the space before `&&` into it. grok keeps the whitespace as part of the path: with a trailing space it looks for its session in a folder whose name ends in that space — not the one you signed in to; with a trailing tab or line break, or a space in front of a drive letter, the path is invalid and grok fails outright | Remove the whitespace — in cmd, `set "GROK_HOME=C:\x"` — and restart Claude Code, before running `grok login` again |
 | A delegation ends with **`paymentRequired: true`** and an HTTP 402 message | The model API refused the turn for payment. On a subscription with xAI's words "Grok Build usage balance exhausted", your Grok Build usage is used up. It did not fall back to the metered keys in your environment: subscription mode never hands grok `XAI_API_KEY` or `GROK_CODE_XAI_API_KEY`. If the same result carries `billingCaveat`, a model with its own key in grok's `config.toml` may be the one that was refused | Wait until the usage is back — retrying sends the same request and gets the same answer. In `api` mode, or beside `billingCaveat`, check the usage and billing of the credential the request used |
-| A delegation ends with **`rateLimited: true`** and a rate-limit message | The model API refused the turn as rate limited (HTTP 429 — xAI's `resource-exhausted`, such as the model being "at capacity"). In subscription mode, as with the 402, it did not fall back to the metered keys in your environment. Beside `billingCaveat`, the refused request may have been one sent with a model's own key in grok's `config.toml` | Wait, then try again — a few minutes when the model was at capacity, or as long as the words quoted in the message say; right away the same request is likely to get the same answer. If it keeps happening in `api` mode, check the rate limits of the credential the request used |
-| A delegation ends with **`status: "timeout"`** | The run used up its `timeout_ms` budget (default per tool: delegate 600 s, verify 900 s, plan 1200 s) while grok was still working. When grok's session record could be read, the result carries **`partial`** — the tool calls made, the last message, and the end of grok's reasoning summary (an unfinished snapshot, not a verdict) — and **`filesWritten`**, the files grok's own write/edit tools wrote (also outside a git repository, where `filesChanged` stays empty) | Review `filesWritten` first. Then follow the steps the `message` lists. If the budget was below the tool's default, resume one task with at least that default: grok keeps what it had done. Split a many-part request into one claim or task per call and send the independent ones in parallel, giving file paths rather than pasted bodies: four claims in one verify took 428 s, one claim per call in parallel at most 170 s. Or resume the session and ask grok to stop and write up what it has found |
-| `/grok:status` reports **`billingMismatch`** | The server is in subscription mode, but past delegations were recorded as metered. Those ran under `api` mode — it is never evidence of a leaked key, since subscription mode strips them | Sort the billing path out — check `GROK_BUILD_AUTH_MODE` — before delegating again |
+| A delegation ends with **`rateLimited: true`** and a rate-limit message | The API that took the request refused it as rate limited (HTTP 429, such as xAI's `resource-exhausted`) — the model API, when the words say "at capacity". In subscription mode, as with the 402, it did not fall back to the metered keys in your environment. Beside `billingCaveat`, the refused request may have been one sent with a model's own key in grok's `config.toml` | Wait, then try again — a few minutes when the model was at capacity, or as long as the words quoted in the message say; right away the same request is likely to get the same answer. If it keeps happening in `api` mode, check the rate limits of the credential the request used |
+| A delegation ends with **`status: "timeout"`** | The run used up its `timeout_ms` budget (default per tool: delegate 600 s, verify 900 s, plan 1200 s) while grok was still working. When grok's session record could be read, the result carries **`partial`** — how many tool calls grok had started, the last message, and the end of grok's reasoning summary (an unfinished snapshot, not a verdict) — and **`filesWritten`**, the files grok's own write/edit tools wrote (also outside a git repository, where `filesChanged` stays empty) | Review `filesWritten` first. Then follow the steps the `message` lists. If the budget was below the tool's default, resume one task with at least that default: grok keeps what it had done. Split a many-part request into one claim or task per call and send the independent ones in parallel, giving file paths rather than pasted bodies: four claims in one verify took 428 s, one claim per call in parallel at most 170 s. Or resume the session and ask grok to stop and write up what it has found |
+| `/grok:status` reports **`billingMismatch`** | The server is in subscription mode, but past delegations were recorded as metered. Those ran under `api` mode — it is never evidence of a leaked key, since subscription mode strips them | Confirm that the current `GROK_BUILD_AUTH_MODE` is the value you intend. If it is, nothing needs fixing — the metered rows are a trace of a past setting |
 | `/grok:status` or a delegation reports **`billingCaveat`** | With `reason: "config_model_keys"`, grok's own `config.toml` (under `GROK_HOME`, default `~/.grok`) gives the listed models their own key, through `api_key` or an `env_key` whose variable is set — or a key they inherit through `model_provider` from a `[model_providers."…"]` table, which the `message` names. grok uses that key before your subscription session, so runs on those models may bill that key even though `billing` says `subscription` — and so may side requests, such as title generation, that grok sends to them on runs of other models. Beside an `auth_error` whose evidence is grok's "Invalid or expired credentials", the `message` adds that the refused credential may be that key, if the run used that model. Nothing is blocked. With `reason: "config_unreadable"`, the file could not be checked | Beside such an `auth_error`, check that key before you run `grok login`. If you didn't mean it, remove `api_key` / `env_key` from that `[model."…"]` table, or unset the variable and restart Claude Code (the server checks the environment it started with). For an inherited key, remove the model's `model_provider` line. If you did, you can ignore it. For `config_unreadable`: make it a readable regular file under 1 MiB, in valid TOML — grok itself refuses to start on a parse error |
 | `serverVersion` still shows the old version after a plugin update | The MCP server process predates the update | Restart Claude Code, then re-check `/grok:status`. Still old? The marketplace clone was stale — see [Updating](#updating) |
 | Every `/grok:*` tool refuses with `reason: "inside_grok_worker"` | The server believes it runs **inside a Grok worker** this plugin started, which it learns from `GROK_BUILD_WORKER=1`. grok loads installed Claude plugins into its workers, so the plugin's own server runs there too, and it refuses so a worker can't start another Grok run through the plugin. In a Grok transcript this is expected | Only if you see it in your own Claude Code session: that session inherited `GROK_BUILD_WORKER=1` — typically from an editor or terminal multiplexer a Grok worker launched first. Start Claude Code from a clean shell |
@@ -453,6 +458,7 @@ claude-grok-build-plugin/
 ├── CHANGELOG.md               # history index (one line per entry)
 ├── CONTRIBUTING.md            # branch/PR rules, dist + version rules
 ├── LICENSE                    # MIT
+├── SECURITY.md                # what the server does with credentials and logs; reporting a vulnerability
 ├── docs/                      # design specs, kept in sync with the code
 │   ├── 00-product-vision.md … 11-maintainer-playbook.md
 │   ├── specs/                 # dated design/verification specs (e.g. grok-cli-contract.md)
@@ -460,6 +466,7 @@ claude-grok-build-plugin/
 │   ├── images/                # README figures (the banner, a real grok_build_status result)
 │   └── history/               # CHANGELOG entries moved out in full: 2026-10-09 (one file per work date), 2026-11-28 (2026-10-09 ~ 2026-10-29, one file)
 ├── examples/                  # orchestrator consumer kit
+├── .claude/                          # maintainer skills and tools (accept-release, mcpcall)
 ├── .claude-plugin/plugin.json        # plugin manifest (name: grok)
 ├── .claude-plugin/marketplace.json   # marketplace entry (grok-marketplace)
 ├── .mcp.json                         # MCP server registration
@@ -468,7 +475,7 @@ claude-grok-build-plugin/
 ├── skills/                           # grok-routing, grok-first-mile
 ├── agents/grok-worker.md             # volume-work subagent
 ├── hooks/                            # pre-delegate-auth-check PreToolUse hook
-└── .github/workflows/                # CI (ubuntu + windows, and a Node 20 job)
+└── .github/workflows/                # CI (ubuntu + windows, and a Node 20 job), and the release-tag check
 ```
 
 **In-repo scope is complete.** External Task Manager wiring lives in consumer repos; Claude Code

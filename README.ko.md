@@ -39,7 +39,7 @@
 ```mermaid
 flowchart TB
   accTitle: 플러그인의 구성
-  accDescr: Claude Code는 delegate·plan·verify·cli 호출을 PreToolUse hook을 거쳐 grok-build MCP 서버로 보내고, route·status·usage·worktree·auth 호출은 서버로 바로 보냅니다. 서버는 grok CLI를 실행하고, grok은 작업 트리나 격리된 worktree를 편집하며 grok login의 세션을 씁니다. 서버는 요약을 Claude Code에 돌려줍니다.
+  accDescr: Claude Code는 delegate·plan·verify·cli 호출을 PreToolUse hook을 거쳐 grok-build MCP 서버로 보내고, route·status·usage·worktree·sessions·auth 호출은 서버로 바로 보냅니다. 서버는 grok CLI를 실행하고, grok은 작업 트리나 격리된 worktree를 편집하며 grok login의 세션을 씁니다. 서버는 요약을 Claude Code에 돌려줍니다.
   cc["Claude Code — 지휘와 검토"]
   hook{{"PreToolUse hook: grok 설치, 세션 파일 있나?"}}
   srv["grok-build MCP 서버 — 이 플러그인"]
@@ -48,7 +48,7 @@ flowchart TB
   xai(("xAI"))
   cc -->|"delegate · plan · verify · cli"| hook
   hook -->|"허용"| srv
-  cc -->|"route · status · usage · worktree · auth"| srv
+  cc -->|"route · status · usage · worktree · sessions · auth"| srv
   srv -->|"grok 실행; 구독 모드는 API 키를 지운다"| grok
   srv -.->|"요약 · filesChanged · billing"| cc
   grok -->|"편집"| tree
@@ -75,8 +75,8 @@ MCP 서버와 hook은 `mcp-server/dist/`에 빌드된 번들로 배포되므로,
 
 | 요구 사항 | 필요한 것 | 확인 |
 |---|---|---|
-| Claude Code | 플러그인을 지원하는 릴리스 — 2.1.332로 실측 | `claude --version` |
-| Grok Build CLI | PATH에서 찾히는 `grok` — 1.0.92로 실측(스스로 업데이트됩니다) | `grok --version` |
+| Claude Code | 플러그인을 지원하는 릴리스 — 2.1.354로 실측 | `claude --version` |
+| Grok Build CLI | PATH에서 찾히는 `grok` — 1.0.116으로 실측(스스로 업데이트됩니다) | `grok --version` |
 | Node.js | PATH에서 찾히는 `node`가 **20 이상** — 플러그인의 MCP 서버가 그것으로 돕니다 | `node --version` |
 | xAI 플랜 | 활성 **SuperGrok / X Premium+** 구독 — 또는 [종량제 API 모드](#인증-모드)용 xAI API 키 | 2단계 스모크 테스트 |
 
@@ -170,8 +170,9 @@ MCP 서버 프로세스를 그대로 물고 있습니다.
 | 좁고 독립적인 범위 — 단일 모듈, 명확한 수용 기준 | 모노레포 전체 맥락이 필요한 작업 |
 | 어차피 검토할 탐색적 프로토타입 | 최종 리뷰와 품질 게이트 |
 
-`/grok:route` 가 이 기준을 대신 적용해 `nextAction`을 돌려줍니다 — 실행도 과금도 하지
-않습니다. 전체 기준은 [`docs/05-routing-policy.md`](docs/05-routing-policy.md).
+`/grok:route` 가 이 기준을 대신 적용해 `nextAction`을 돌려줍니다. 추천 자체는 아무것도
+실행하지 않고 과금도 없습니다 — 다만 `nextAction`이 편집 전에 사람의 승인을 요구하면, 커맨드가
+먼저 plan(실제 grok 실행)을 돌리고 승인을 기다립니다. 전체 기준은 [`docs/05-routing-policy.md`](docs/05-routing-policy.md).
 
 ## 커맨드
 
@@ -183,7 +184,7 @@ MCP 서버 프로세스를 그대로 물고 있습니다.
 
 | 커맨드 | 하는 일 |
 |---|---|
-| `/grok:route` | Claude vs Grok 추천 + **`nextAction`** (실행·과금 없음) |
+| `/grok:route` | Claude vs Grok 추천 + **`nextAction`** (추천 자체는 실행·과금 없음 — `nextAction`이 사람의 승인을 요구할 때만 plan을 먼저 실행) |
 | `/grok:plan "<작업>"` | 계획 미리보기 — 파일은 읽고, 셸·편집·MCP 도구는 사용자의 허용 규칙이 승인한 것까지 거부됩니다. 지키는 것은 grok이라 `planWroteFiles`는 여전히 확인하세요 |
 | `/grok:delegate "<작업>"` | 작업 위임 — grok이 `cwd`에서 직접 편집, 자동 커밋 없음 |
 | `/grok:verify "<작업>"` | 위임 + grok 자기검증 (프롬프트 체크리스트) |
@@ -289,10 +290,10 @@ sequenceDiagram
 라우팅(2단계, `grok_build_route`)은 실행도 과금도 하지 않습니다. hook(4–5)은 grok이 설치돼 있지 않을 때, 그리고 구독
 모드에서 세션 파일이 없을 때 고칠 것을 알리며 호출을 막고, 아니면 통과시킵니다. 파일이 있는지만 볼 뿐 세션이 유효한지는
 보지 않으며, `grok_cli`는 턴을 실행할 수 있는 호출만 세션이 필요합니다. 구독 모드의 서버는 `XAI_API_KEY`와
-`GROK_CODE_XAI_API_KEY`를 지운 뒤 grok을 헤드리스로 실행합니다(7) — `--no-auto-update`, `--always-approve`,
-`--cwd <폴더>`, 프롬프트는 `--single=<프롬프트>`(명령줄에 너무 길면 `--prompt-file`), `--output-format json`; plan
-실행은 `--always-approve` 대신 `--permission-mode plan`과 거부 규칙을 넘깁니다. grok은 `cwd`나 git worktree에서
-편집합니다(8). 위임이면
+`GROK_CODE_XAI_API_KEY`를 지운 뒤 grok을 헤드리스로 실행합니다(7) — `--no-auto-update`, `--always-approve`, grok의 미디어 도구를 빼는 `--disallowed-tools`(`allow_media`면
+동영상 도구 둘만), `--cwd <폴더>`, 프롬프트는 `--single=<프롬프트>`(명령줄에 너무 길면 `--prompt-file`),
+`--output-format json`; plan 실행은 `--always-approve` 대신 `--permission-mode plan`과 거부 규칙을 넘기고, 그
+`--disallowed-tools`는 grok의 예약·백그라운드 도구도 뺍니다. grok은 `cwd`나 git worktree에서 편집합니다(8). 위임이면
 서버는 grok의 원출력이 아니라 구조화된 요약 — `status`·`filesChanged`·`billing`·`committed` — 을 Claude에 넘기고(10),
 사용자는 `/grok:review`로 diff를 검토한 뒤 직접 커밋합니다(11). 전체 아키텍처:
 [`docs/01-architecture.md`](docs/01-architecture.md).
@@ -319,11 +320,12 @@ sequenceDiagram
   grok의 `config.toml`은 자체 키를 가졌거나 `[model_providers.<id>]`에서 키를 물려받는 모델이 있는지
   보려고만 읽고, 키 문자열은 그 자리에서 버립니다(`billingCaveat`).
 - **위임은 로컬에 기록됩니다.** 매 위임마다 `~/.grok-build/history.jsonl`에 한 줄이 추가되며,
-  **프롬프트 앞 ~200자**·작업 디렉토리·변경 파일이 담깁니다. `/grok:usage`·`/grok:status`가
-  이를 다시 읽으므로 그 미리보기는 이후 Claude 세션으로 되돌아옵니다. 알려진 시크릿 형태는
-  기록 전에 마스킹하지만 **패턴 매칭은 완화이지 보장이 아닙니다** — 로그에 남기고 싶지 않은
-  것은 프롬프트에도 넣지 마세요. 지우려면 파일을 삭제하면 되고, 다른 기능은 여기 의존하지
-  않습니다.
+  **프롬프트 앞 ~200자**·작업 디렉토리·변경 파일이 담기고, grok이 요약을 돌려줬으면 그 앞
+  ~200자도 담깁니다. `/grok:usage`·`/grok:status`가 프롬프트 미리보기를 다시 읽으므로 그것은 이후 Claude 세션으로
+  되돌아옵니다. 알려진 시크릿 형태는 두 미리보기 모두 기록 전에 마스킹하지만
+  **패턴 매칭은 완화이지 보장이 아닙니다** — 로그에 남기고 싶지 않은 것은 프롬프트에도 넣지
+  마세요. 지우려면 파일을 삭제하면 되고, 다른 기능은 여기 의존하지 않습니다. 자세한 것은
+  [`SECURITY.md`](SECURITY.md).
 
 > [!WARNING]
 > **모든 위임은 grok의 tool 사용 전체를 자동 승인합니다** — 파일 편집뿐 아니라 셸 명령·삭제·
@@ -386,7 +388,7 @@ sequenceDiagram
 | 프로토콜 계열 | 세션을 여는 법 | 받는 수정판 | 이렇게 붙는 쪽 |
 |---|---|---|---|
 | 2025 | `initialize` 다음 `notifications/initialized` | `2025-11-25` · `2025-06-18` · `2025-03-26` · `2024-11-05` · `2024-10-07` | 2025 명세로 만든 클라이언트 |
-| 2026-07-28 | `server/discover`; 그 뒤 모든 요청이 `params._meta`를 싣습니다 | `2026-07-28` | Claude Code 2.1.332 (실측: 이 플러그인에 이 계열로 붙습니다) |
+| 2026-07-28 | `server/discover`; 그 뒤 모든 요청이 `params._meta`를 싣습니다 | `2026-07-28` | Claude Code 2.1.354 (실측: 이 플러그인에 이 계열로 붙습니다) |
 
 2026-07-28 계열을 받는 SDK(MCP SDK v2)가 Node.js 20을 요구하므로, v0.2.56에서 하한이 그리로 올랐습니다.
 
@@ -415,9 +417,9 @@ Claude Code 안에서, 설치 + 최초 1회 `grok login` 후:
 | `/grok:status`에 상대 경로 `GROK_HOME`에 대한 **`grokHomeNote`** 가 보이거나, 로그인했는데도 위임이 로그인하라고 함 | `GROK_HOME`이 상대 경로입니다(Windows에서는 `\grok`처럼 드라이브 문자 없이 루트부터 쓴 경로도). grok은 그것을 자신이 실행되는 폴더 — 작업 폴더, `worktree: true`면 새로 만든 worktree — 기준으로 풀고 `~`도 풀지 않습니다(Windows 실측). 그래서 폴더마다 grok 홈이 따로 있고, 다른 폴더에서 한 `grok login`은 다른 홈에 들어갔을 수 있습니다 | `GROK_HOME`을 절대 경로로 설정하고 Claude Code를 재시작하세요 — Windows에서는 `C:\…`처럼 드라이브 문자부터 적으세요(드라이브 없는 `\grok`은 grok이 실행되는 폴더의 드라이브에 둡니다). 폴더마다 다른 홈을 원한다면 작업 폴더에서 `grok login`을 실행하세요. `worktree: true`에서는 새 worktree 안의 홈에 세션이 있을 수 없으니, worktree 위임에는 절대 경로 `GROK_HOME`을 쓰세요 |
 | **`grokHomeNote`** 가 `GROK_HOME` 앞이나 끝의 공백을 말함 | 값에 스페이스·탭·줄바꿈이 들어 있습니다. 흔한 원인은 cmd입니다 — `set GROK_HOME=C:\x && claude`는 `&&` 앞의 공백까지 값에 넣습니다. grok은 그 문자까지 경로로 씁니다: 끝 공백이면 로그인한 폴더가 아니라 이름이 공백으로 끝나는 폴더에서 세션을 찾고, 끝의 탭·줄바꿈이나 드라이브 문자 앞의 공백이면 경로가 잘못돼 grok이 아예 실패합니다 | 공백을 지우고(cmd에서는 `set "GROK_HOME=C:\x"`) Claude Code를 재시작하세요 — `grok login`을 다시 하기보다 이것이 먼저입니다 |
 | 위임이 **`paymentRequired: true`** 와 HTTP 402 안내로 끝남 | 모델 API가 결제·사용량을 이유로 그 턴을 거절한 것입니다. 구독에서 xAI가 "Grok Build usage balance exhausted"라고 했으면 Grok Build 사용량이 소진된 것입니다. env의 종량제 키로 넘어가지 않았습니다 — 구독 모드는 `XAI_API_KEY`·`GROK_CODE_XAI_API_KEY`를 grok에 넘기지 않습니다. 같은 결과에 `billingCaveat`가 있으면 grok의 `config.toml`에서 자체 키를 가진 모델이 거절됐을 수 있습니다 | 사용량이 돌아올 때까지 기다리세요 — 다시 시도해도 같은 요청이라 같은 답이 옵니다. `api` 모드이거나 `billingCaveat`가 함께 있으면 그 요청이 쓴 자격증명의 사용량·결제 상태를 확인하세요 |
-| 위임이 **`rateLimited: true`** 와 요청 한도 안내로 끝남 | 모델 API가 요청 한도·용량 초과로 그 턴을 거절한 것입니다(HTTP 429 — xAI의 `resource-exhausted`, 예를 들어 모델이 "at capacity"). 구독 모드에서는 402처럼 env의 종량제 키로 넘어가지 않았습니다. 같은 결과에 `billingCaveat`가 있으면 grok의 `config.toml`에서 자체 키를 가진 모델로 보낸 요청이 거절됐을 수 있습니다 | 기다린 뒤에 다시 시도하세요 — 모델이 용량을 넘었으면 몇 분, 안내가 따옴표로 실은 말이 기다릴 시간을 대면 그만큼. 곧바로 다시 보내면 같은 답일 가능성이 큽니다. `api` 모드에서 계속되면 그 요청이 쓴 자격증명의 요청 한도를 확인하세요 |
+| 위임이 **`rateLimited: true`** 와 요청 한도 안내로 끝남 | 요청을 받은 API가 요청 한도·용량 초과로 그 요청을 거절한 것입니다(HTTP 429, 예를 들어 xAI의 `resource-exhausted`) — 말이 "at capacity"이면 모델 API입니다. 구독 모드에서는 402처럼 env의 종량제 키로 넘어가지 않았습니다. 같은 결과에 `billingCaveat`가 있으면 grok의 `config.toml`에서 자체 키를 가진 모델로 보낸 요청이 거절됐을 수 있습니다 | 기다린 뒤에 다시 시도하세요 — 모델이 용량을 넘었으면 몇 분, 안내가 따옴표로 실은 말이 기다릴 시간을 대면 그만큼. 곧바로 다시 보내면 같은 답일 가능성이 큽니다. `api` 모드에서 계속되면 그 요청이 쓴 자격증명의 요청 한도를 확인하세요 |
 | 위임이 **`status: "timeout"`** 으로 끝남 | grok이 아직 일하는 중에 실행이 `timeout_ms` 예산(도구별 기본값 — delegate 600초, verify 900초, plan 1200초)을 다 썼습니다. grok의 세션 기록을 읽었으면 결과에 **`partial`**(그때까지의 도구 호출 수, 마지막 메시지, grok 추론 요약의 끝 — 끝난 판정이 아니라 미완료 스냅샷)과 **`filesWritten`**(grok 자신의 쓰기·편집 도구가 쓴 파일 — `filesChanged`가 비는 git 저장소 밖에서도)이 있습니다 | `filesWritten`부터 검토하세요. 그다음 `message`가 드는 수를 따르세요. 예산이 그 도구의 기본값보다 짧았다면 한 작업은 세션을 이어 기본값 이상으로 주세요 — grok이 한 일이 남습니다. 여러 갈래 요청은 한 호출에 주장·작업 하나로 나눠 서로 독립인 것은 병렬로 보내세요(파일 본문 대신 경로를) — 주장 넷을 한 verify로 428초, 하나씩 병렬로 최대 170초. 또는 세션을 이어 grok에게 조사를 멈추고 지금까지 알아낸 것을 정리하라고 하세요 |
-| `/grok:status`가 **`billingMismatch`** 를 보고 | 서버는 구독 모드인데 과거 위임이 종량제로 기록돼 있습니다. 그 위임들은 `api` 모드에서 돌았던 것이며, 키가 샜다는 증거는 아닙니다 — 구독 모드는 키를 제거합니다 | `GROK_BUILD_AUTH_MODE`를 확인해 과금 경로를 정리한 뒤 다시 위임 |
+| `/grok:status`가 **`billingMismatch`** 를 보고 | 서버는 구독 모드인데 과거 위임이 종량제로 기록돼 있습니다. 그 위임들은 `api` 모드에서 돌았던 것이며, 키가 샜다는 증거는 아닙니다 — 구독 모드는 키를 제거합니다 | 지금의 `GROK_BUILD_AUTH_MODE`가 의도한 값인지 확인하세요. 그렇다면 고칠 것은 없습니다 — 종량제 행은 지난 설정의 흔적입니다 |
 | `/grok:status`나 위임 결과가 **`billingCaveat`** 를 보고 | `reason: "config_model_keys"`이면 grok 자체 설정 `config.toml`(`GROK_HOME` 아래, 기본 `~/.grok`)이 목록의 모델에 자체 키를 줍니다. `api_key`이거나, 설정된 변수를 가리키는 `env_key`입니다. 또는 그 모델이 `model_provider`로 `[model_providers."…"]` 표의 키를 물려받습니다(`message`가 그 제공자를 댑니다). grok은 그 키를 구독 세션보다 먼저 쓰므로, 그 모델로 도는 실행은 `billing`이 `subscription`이어도 그 키로 청구될 수 있습니다. 다른 모델로 도는 실행에서 grok이 그 모델로 보내는 부속 요청(제목 생성 같은)도 그렇습니다. grok의 근거가 "Invalid or expired credentials"인 `auth_error` 옆이면, 그 실행이 그 모델로 돌았을 때 거부된 자격증명이 그 키일 수 있다고 `message`가 덧붙입니다. 아무것도 막지 않습니다. `reason: "config_unreadable"`이면 파일을 확인하지 못한 것입니다 | 그런 `auth_error`라면 `grok login` 전에 그 키부터 확인하세요. 의도한 설정이 아니면 해당 `[model."…"]` 표에서 `api_key`·`env_key`를 지우세요. 또는 그 변수를 해제한 뒤 Claude Code를 재시작하세요(서버는 시작할 때의 env를 봅니다). 물려받은 키라면 그 모델의 `model_provider` 줄을 지우세요. 의도한 것이면 무시해도 됩니다. `config_unreadable`이면 1 MiB 이하의 읽을 수 있는 일반 파일이자 올바른 TOML로 고치세요 — grok 자신도 해석 오류가 있으면 실행하지 않습니다 |
 | 플러그인 업데이트 후에도 `serverVersion`이 옛 버전 | MCP 서버 프로세스가 업데이트 이전 것입니다 | Claude Code를 재시작한 뒤 `/grok:status` 재확인. 그래도 옛 버전이면 마켓플레이스 클론이 낡은 것입니다 — [업데이트](#업데이트) 참고 |
 | 모든 `/grok:*` 도구가 `reason: "inside_grok_worker"`로 거절 | 서버가 자신을 **이 플러그인이 띄운 Grok 워커 안**에서 실행 중이라고 판단한 것입니다. 판단 근거는 `GROK_BUILD_WORKER=1`입니다. grok은 설치된 Claude 플러그인을 워커에 로드하므로 이 플러그인의 서버도 거기서 뜨고, 워커가 플러그인을 통해 또 다른 Grok을 띄우지 못하게 거절합니다. Grok 대화 기록에서 보이면 정상입니다 | 내 Claude Code 세션에서 보일 때만: 그 세션이 `GROK_BUILD_WORKER=1`을 물려받은 것입니다 — 보통 Grok 워커가 먼저 띄운 에디터나 터미널 멀티플렉서에서 왔습니다. 깨끗한 셸에서 Claude Code를 다시 시작 |
@@ -450,6 +452,7 @@ claude-grok-build-plugin/
 ├── CHANGELOG.md               # 이력 색인 (항목마다 한 줄)
 ├── CONTRIBUTING.md            # 브랜치/PR 규칙, dist·버전 규칙
 ├── LICENSE                    # MIT
+├── SECURITY.md                # 서버가 자격증명·기록을 다루는 방식, 취약점 제보
 ├── docs/                      # 설계 문서 (구현과 동기화 유지)
 │   ├── 00-product-vision.md … 11-maintainer-playbook.md
 │   ├── specs/                 # 날짜별 설계/검증 스펙 (예: grok-cli-contract.md)
@@ -457,6 +460,7 @@ claude-grok-build-plugin/
 │   ├── images/                # README 그림 (배너, 실제 grok_build_status 결과)
 │   └── history/               # 옮긴 CHANGELOG 항목 전문: 2026-10-09 (작업일별 파일), 2026-11-28 (2026-10-09 ~ 2026-10-29, 파일 하나)
 ├── examples/                  # 오케스트레이터 소비자 키트
+├── .claude/                          # 유지보수 스킬과 도구 (accept-release, mcpcall)
 ├── .claude-plugin/plugin.json        # 플러그인 매니페스트 (name: grok)
 ├── .claude-plugin/marketplace.json   # 마켓플레이스 엔트리 (grok-marketplace)
 ├── .mcp.json                         # MCP 서버 등록
@@ -465,7 +469,7 @@ claude-grok-build-plugin/
 ├── skills/                           # grok-routing, grok-first-mile
 ├── agents/grok-worker.md             # 볼륨 작업 서브에이전트
 ├── hooks/                            # pre-delegate-auth-check PreToolUse hook
-└── .github/workflows/                # CI (ubuntu + windows, Node 20 잡)
+└── .github/workflows/                # CI (ubuntu + windows, Node 20 잡), 릴리스 태그 확인
 ```
 
 **이 레포 제품 범위는 완료.** 외부 오케스트레이터 실배선은 소비자 레포, GUI 클릭은 수동 수락,

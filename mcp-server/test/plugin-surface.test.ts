@@ -424,6 +424,11 @@ describe('plugin surface', () => {
     expect(review).toContain('If that run\'s own result is still in the conversation, the steps below review that result, not the blocked one');
     expect(review).toContain('Otherwise stop, and do not attribute the tree\'s changes to any run.');
     expect(review).not.toMatch(/as an earlier run's result/);
+    // Bugbot's fourth finding: step 3 still checked billing "on the last Grok tool result" — the refusal, whose billing is
+    // the configured mode and which never has the earlier run's billingCaveat. The steps name their subject once.
+    const steps = review.slice(review.indexOf('## Steps'));
+    expect(steps).toContain('Every "result" below is the result you are reviewing: the last Grok result, or — after a `blocked` one — the earlier result the paragraph above points to, never the refusal itself.');
+    expect(steps).not.toMatch(/last Grok tool result|the last result|the tool result|last Grok result's/i);
   });
 
   // …and the reason review.md gives for it is the code: a usage `recent` row drops the fields a review needs, even

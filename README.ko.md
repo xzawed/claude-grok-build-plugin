@@ -170,9 +170,9 @@ MCP 서버 프로세스를 그대로 물고 있습니다.
 | 좁고 독립적인 범위 — 단일 모듈, 명확한 수용 기준 | 모노레포 전체 맥락이 필요한 작업 |
 | 어차피 검토할 탐색적 프로토타입 | 최종 리뷰와 품질 게이트 |
 
-`/grok:route` 가 이 기준을 대신 적용해 `nextAction`을 돌려줍니다. 추천 자체는 아무것도
-실행하지 않고 과금도 없습니다 — 다만 `nextAction`이 편집 전에 사람의 승인을 요구하면, 커맨드가
-먼저 plan(실제 grok 실행)을 돌리고 승인을 기다립니다. 전체 기준은 [`docs/05-routing-policy.md`](docs/05-routing-policy.md).
+`/grok:route` 가 이 기준을 대신 적용해 `nextAction`을 돌려줍니다. 추천은 아무것도 실행하지
+않고 과금도 없습니다. `nextAction`이 편집 전에 사람의 승인을 요구하면, 커맨드는 다음 단계인
+plan(`/grok:plan` — 실제 grok 실행)을 알리고 돌리기 전에 묻습니다. 전체 기준은 [`docs/05-routing-policy.md`](docs/05-routing-policy.md).
 
 ## 커맨드
 
@@ -184,7 +184,7 @@ MCP 서버 프로세스를 그대로 물고 있습니다.
 
 | 커맨드 | 하는 일 |
 |---|---|
-| `/grok:route` | Claude vs Grok 추천 + **`nextAction`** (추천 자체는 실행·과금 없음 — `nextAction`이 사람의 승인을 요구할 때만 plan을 먼저 실행) |
+| `/grok:route` | Claude vs Grok 추천 + **`nextAction`** (실행·과금 없음 — 사람의 승인이 필요하면 plan을 알리고 돌리기 전에 물음) |
 | `/grok:plan "<작업>"` | 계획 미리보기 — 파일은 읽고, 셸·편집·MCP 도구는 사용자의 허용 규칙이 승인한 것까지 거부됩니다. 지키는 것은 grok이라 `planWroteFiles`는 여전히 확인하세요 |
 | `/grok:delegate "<작업>"` | 작업 위임 — grok이 `cwd`에서 직접 편집, 자동 커밋 없음 |
 | `/grok:verify "<작업>"` | 위임 + grok 자기검증 (프롬프트 체크리스트) |

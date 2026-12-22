@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.66";
+  return "0.2.67";
 }
 
 // src/auth.ts
@@ -27554,7 +27554,7 @@ var INSIDE_WORKER_REFUSAL = {
   message: "\uC774 grok-build \uC11C\uBC84\uB294 \uC774 \uD50C\uB7EC\uADF8\uC778\uC774 \uB744\uC6B4 Grok \uC6CC\uCEE4 \uC548\uC5D0\uC11C \uC2E4\uD589 \uC911\uC774\uB77C \uC5B4\uB5A4 \uB3C4\uAD6C\uB3C4 \uC2E4\uD589\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC5EC\uAE30\uC11C \uB610 \uB2E4\uB978 Grok\uC744 \uB744\uC6B0\uBA74 \uADF8 \uD3B8\uC9D1\uC740 \uC704\uC784\uD55C \uCABD\uC774 \uAC80\uD1A0\uD558\uB294 \uBC94\uC704 \uBC16\uC5D0 \uB0A8\uC744 \uC218 \uC788\uACE0, \uCFFC\uD130\uB3C4 \uB450 \uBC88 \uC501\uB2C8\uB2E4. \uBC1B\uC740 \uC791\uC5C5\uC740 \uC774 \uB3C4\uAD6C \uC5C6\uC774 \uC9C1\uC811 \uC218\uD589\uD558\uC138\uC694."
 };
 var COMMIT_SIGNALS = 'committed:true means grok made a git commit (this wrapper never does) \u2014 its files are then missing from filesChanged, and message names the folder and the commit to inspect or undo from; absent means it could not be checked, not "no commit". resumedCwd names the folder a resume/continue ran in instead of cwd \u2014 review there (a timed-out run may have stopped before doing anything; a run grok refused before starting has none). Show message whenever a result carries one, completed included: it can also say that the prompt, with any files it @-mentions or skill it invokes, was too long for grok \u2014 its request to the model left out part of the prompt or of what grok added to it \u2014 so the result may not reflect the whole prompt.';
-var RECORD_SIGNALS = `A timeout carries partial \u2014 incomplete: true, toolCalls, lastMessage and reasoningTail (the end of grok's reasoning summary, not a verified verdict) \u2014 when grok's session record could be read. Every result but an auth_error may carry filesWritten: the files grok's own write/edit tools wrote, by grok's session record, also outside a git repository where filesChanged is empty; files a shell command, an MCP tool or a sub-agent wrote are not in it, and an absent filesWritten means the record could not be read, not "no files".`;
+var RECORD_SIGNALS = `A timeout carries partial \u2014 incomplete: true, toolCalls, lastMessage and reasoningTail (the end of grok's reasoning summary, not a verified verdict) \u2014 when grok's session record could be read. Every result but an auth_error or a blocked refusal (nothing ran) may carry filesWritten: the files grok's own write/edit tools wrote, by grok's session record, also outside a git repository where filesChanged is empty; files a shell command, an MCP tool or a sub-agent wrote are not in it, and an absent filesWritten means the record could not be read, not "no files".`;
 var SIZING_GUIDANCE = "Sizing (measured 2026-12-21, grok 1.0.116): one claim or task per call, and independent ones as separate calls in parallel \u2014 four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to read rather than pasting file bodies into the prompt: pasted bodies were slower and used more tokens, and one such run reported a file write it never made. After a timeout, its message gives the next moves: a single task cut short below the tool's default budget can resume the session with at least that default; a many-part request is split (a larger budget alone did not finish those); or resume and ask grok to stop and write up what it has. ";
 var MEDIA_SIGNALS = "Media: grok's media tools (image_gen, image_edit, image_to_video, reference_to_video) are off unless allow_media is true \u2014 then image_gen and image_edit are on, and the result lists the images grok made in mediaFiles (they stay in grok's session folder). ";
 var TIMEOUT_MS_DESCRIPTION = `Default per tool: delegate ${DEFAULT_TIMEOUT_MS.delegate}, verify ${DEFAULT_TIMEOUT_MS.verify}, plan ${DEFAULT_TIMEOUT_MS.plan}. Measured completed runs (2026-11/12): delegate p50 140 s, p95 430 s; verify p50 220 s, p95 700 s; plan p50 300 s, p95 850 s. Give one task at least the default; a long verify can pass 1200000. A long budget does not block: Claude Code moves a call past 120 s to the background. Split a many-part request into parallel calls \u2014 a larger budget alone did not finish those. At most 2147483647 (a longer timer fires at once \u2014 A46).`;
@@ -27617,7 +27617,13 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     const pre = deps.checkAuth(mode, base);
     if (!pre.ok) {
       const note2 = pre.reason === "not_logged_in" ? noteFor(base) : void 0;
-      return { content: [{ type: "text", text: note2 ? `${pre.message} ${note2}` : pre.message }], isError: true };
+      return json({
+        status: "blocked",
+        reason: pre.reason,
+        mode,
+        billing: billingFor(mode),
+        message: note2 ? `${pre.message} ${note2}` : pre.message
+      }, true);
     }
     const caveat = caveatFor(mode, base);
     const t0 = deps.now();

@@ -264,6 +264,7 @@ describe('plugin surface', () => {
   const POINTS_ONLY: Record<string, string> = {
     'commands/cli.md': 'a passthrough — it points at /grok:delegate for edits and reports grok_cli output, not a delegation',
     'commands/import.md': 'explains that there is no import and points at /grok:resume',
+    'commands/route.md': 'recommends only — on a human gate it names the plan and asks, it does not run it (A89)',
     'commands/sessions.md': 'lists sessions and points at /grok:resume',
     'commands/usage.md': 'summarises the history file; it runs nothing',
   };
@@ -363,6 +364,67 @@ describe('plugin surface', () => {
       .toContain('result.resumedCwd ?? result.worktreePath ?? task.cwd');
     expect(readFileSync(join(repoRoot, 'docs/07-orchestrator-integration.md'), 'utf8').replace(/\s+/g, ' '))
       .toContain('`resumedCwd` → `worktreePath` → 요청한 `cwd`');
+  });
+
+  // A89 (v0.2.67): /grok:route is described as "no execution", and its body said to run the plan first — a real grok run
+  // (billing, p50 300 s, not guaranteed read-only) on exactly the unclear tasks people route. The command now names the
+  // plan and asks; the routing skill splits step 2 so only a turn that already asked for Grok plans without a question.
+  it('/grok:route asks before a plan instead of running one, and the skill says when to ask', () => {
+    const route = readFileSync(join(repoRoot, 'commands/route.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(route).toContain('(no execution)');
+    expect(route).not.toMatch(/run \*\*plan first\*\*/);
+    expect(route).toContain('do **not** call `grok_build_plan`');
+    expect(route).toContain('do **not** follow `nextAction.instruction`');
+    expect(route).toMatch(/is a real Grok run \(it carries `billing`.*not guaranteed read-only, ask whether to run it, and stop/);
+    const skill = readFileSync(join(repoRoot, 'skills/grok-routing/SKILL.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(skill).toContain('`/grok:route` is only this step: it recommends and stops.');
+    expect(skill).toMatch(/follow that agent's rule 3/);
+    // Grok's refutation: the worker bullet and the /grok:delegate bullet can both apply — the first that applies wins.
+    expect(skill).toContain('Use the first of these that applies:');
+    expect(skill).toMatch(/Then wait for approval before any edit tool — step 3 runs only after that approval\./);
+    expect(skill).toMatch(/\*\*Otherwise ask and stop\*\*.*is not guaranteed read-only, and ask\. Do not call it, and do not continue to step 3\./);
+  });
+
+  // A90 (v0.2.67): the pre-check refusal is now `status: "blocked"`. Every shipped surface that stops on a failed run also
+  // stops on it, apart from the failures that may have left edits — the old "not completed (auth_error, timeout, or
+  // grok_error) … partial edits" sentence would have told a reader a run that never started may have edited files.
+  it('every surface that stops on a failed run has its own blocked branch', () => {
+    const failing = shippedSurfaces().filter((rel) => readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' ')
+      .includes('`auth_error`, `timeout`, or `grok_error`'));
+    expect(failing.length).toBeGreaterThanOrEqual(9);
+    for (const rel of failing) {
+      const text = readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' ');
+      expect(text, rel).not.toContain('is not `completed` (`auth_error`, `timeout`, or `grok_error`)');
+      expect(text, rel).toMatch(/If (the result's )?`status` is `blocked`, the server refused before grok started/);
+      const blocked = text.indexOf('`status` is `blocked`');
+      expect(blocked, `${rel}: blocked first`).toBeLessThan(text.indexOf('`auth_error`, `timeout`, or `grok_error`'));
+      // Grok's refutation of this release: verify.md said "an absent committed means the run could not be checked" before
+      // its blocked stop, so a reader of a refusal reported an unreadable git state for a run that never started.
+      const absent = text.indexOf('`committed` is absent');
+      if (absent >= 0) expect(blocked, `${rel}: blocked before "committed is absent"`).toBeLessThan(absent);
+    }
+    // …and every plan gate: a blocked plan has nothing to approve (the same refutation found four gates that waited for
+    // approval of a plan that never ran).
+    for (const [rel, words] of [['commands/delegate.md', 'there is no plan to approve'], ['skills/grok-routing/SKILL.md',
+      'there is no plan to approve'], ['agents/grok-worker.md', 'If it is `blocked`, there is no plan'],
+    ['docs/07-orchestrator-integration.md', '승인할 plan이 없으니']] as const) {
+      expect(readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' '), rel).toContain(words);
+    }
+  });
+
+  // A90 (v0.2.67): a delegation the auth pre-check refused (`status: "blocked"`) ran nothing, yet names billing. The loop
+  // consumers copy stops on it AFTER the billing comparison — so a wrong tag is still caught — and BEFORE the diff review,
+  // which would otherwise review a run that never happened (the agreed review placed it there; before the comparison, a
+  // blocked body with the wrong tag would slip past).
+  it('the orchestrator loop stops on a blocked result between the billing check and the review', () => {
+    const loop = readFileSync(join(repoRoot, 'examples/orchestrator-consumer.md'), 'utf8');
+    const billing = loop.indexOf('if (result.billing !== expectedBilling)');
+    const blocked = loop.indexOf('if (result.status === "blocked")');
+    const review = loop.indexOf('await reviewDiff(');
+    expect(billing).toBeGreaterThan(-1);
+    expect(blocked).toBeGreaterThan(billing);
+    expect(review).toBeGreaterThan(blocked);
+    expect(loop.slice(blocked, loop.indexOf('}', blocked))).toMatch(/notifyHuman\(result\.message\);\s*return result;/);
   });
 
   // A57 (v0.2.42; contract §9). MEASURED 2026-09-30 on grok 1.0.41/1.0.44 and RE-DERIVED 2026-10-09 by a second harness (grok 1.0.44, a

@@ -170,9 +170,9 @@ keeps the MCP server process it started with.
 | Narrow, independent scope — one module, clear acceptance criteria | Anything needing whole-monorepo context |
 | Exploratory prototypes you were going to review anyway | The final review and quality gate |
 
-`/grok:route` applies this for you and returns a `nextAction`. The recommendation itself runs
-nothing and never bills; when the `nextAction` asks for a human gate before editing, the command
-runs a plan first — a real grok run — and waits for your approval. Full criteria: [`docs/05-routing-policy.md`](docs/05-routing-policy.md).
+`/grok:route` applies this for you and returns a `nextAction`. The recommendation runs nothing
+and never bills. When the `nextAction` asks for a human gate before editing, the command names the
+plan step (`/grok:plan` — a real grok run) and asks before running it. Full criteria: [`docs/05-routing-policy.md`](docs/05-routing-policy.md).
 
 ## Commands
 
@@ -184,7 +184,7 @@ collapsed under the tables.
 
 | Command | What it does |
 |---|---|
-| `/grok:route` | Recommend Claude vs Grok + **`nextAction`** (the recommendation runs and bills nothing; a plan runs first only when `nextAction` asks for a human gate) |
+| `/grok:route` | Recommend Claude vs Grok + **`nextAction`** (runs and bills nothing; on a human gate it names the plan and asks before running it) |
 | `/grok:plan "<task>"` | Plan preview — reads files; the shell, edits and MCP tools are denied, even ones your own allow rules approve. grok enforces that, so still check `planWroteFiles` |
 | `/grok:delegate "<task>"` | Delegate a task; grok edits in `cwd`, no auto-commit |
 | `/grok:verify "<task>"` | Delegate + grok self-verification (prompt checklist) |

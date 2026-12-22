@@ -140,14 +140,17 @@ describe('A35 — relative GROK_HOME through the committed bundles', () => {
   it('a delegation into a folder with no session is refused, naming the home it checked', async () => {
     const r = await callServer('grok_build_delegate', { prompt: 'e2e', cwd: other, best_of_n: 2 });
     expect(r.isError).toBe(true);
-    expect(text(r)).toContain('grok login');
-    expect(text(r)).toContain(resolve(other, REL));
+    // A90 (v0.2.67): the refusal is a JSON object now, so the message — and on win32 its backslashes — is read parsed.
+    expect(body(r)).toMatchObject({ status: 'blocked', reason: 'not_logged_in', mode: 'subscription', billing: 'subscription' });
+    expect(String(body(r).message)).toContain('grok login');
+    expect(String(body(r).message)).toContain(resolve(other, REL));
   }, TEST_TIMEOUT);
 
   it('a worktree delegation asks about a new worktree folder, and creates nothing', async () => {
     const r = await callServer('grok_build_delegate', { prompt: 'e2e', cwd: task, worktree: true, best_of_n: 2 });
     expect(r.isError).toBe(true);
-    expect(text(r)).toContain(join(home, '.grok-build', 'worktrees'));
+    expect(body(r).status).toBe('blocked');
+    expect(String(body(r).message)).toContain(join(home, '.grok-build', 'worktrees'));
     const worktrees = join(home, '.grok-build', 'worktrees');
     expect(existsSync(worktrees) ? readdirSync(worktrees) : []).toEqual([]);
   }, TEST_TIMEOUT);
@@ -187,7 +190,7 @@ describe.skipIf(process.platform !== 'win32')('A36 — GROK_HOME spellings Windo
     expect(String(status.grokHomeNote)).toContain('&&');
     const refused = await callServer('grok_build_delegate', { prompt: 'e2e', cwd: task, best_of_n: 2 }, spaced);
     expect(refused.isError).toBe(true);
-    expect(text(refused)).toContain('&&');
+    expect(String(body(refused).message)).toContain('&&');
     const denied = hookSays('grok_build_delegate', { prompt: 'e2e', cwd: task }, spaced);
     expect(denied).toContain('"deny"');
     expect(denied).toContain('&&');

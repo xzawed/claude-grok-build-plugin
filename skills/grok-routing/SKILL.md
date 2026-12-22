@@ -36,10 +36,22 @@ the folder before and after the run, so your own changes would read as grok's. O
 **Tools (prefer this order):**
 
 1. **Route first (no side effects):** `grok_build_route` or `/grok:route` — read **`nextAction`**
-   (`handle_with_claude` | `call_mcp_tool` + tool/flags). Do not re-derive the plan.
-2. If `nextAction.requiresHumanGateBeforeDelegate`: **plan** (`grok_build_plan` / `/grok:plan`)
-   then wait for approval before any edit tool. If the plan result has `planWroteFiles` or `committed`
-   set to `true`, the tree already changed before any approval — say so first.
+   (`handle_with_claude` | `call_mcp_tool` + tool/flags). Do not re-derive the plan. `/grok:route` is only
+   this step: it recommends and stops.
+2. If `nextAction.requiresHumanGateBeforeDelegate` is true, a **plan** (`grok_build_plan` / `/grok:plan`) comes
+   before any edit. Use the first of these that applies:
+   - **In the `grok-worker` subagent:** follow that agent's rule 3 — run the plan, return it, and stop (a
+     subagent has no question tool).
+   - **Plan with no new question** when the user invoked `/grok:delegate`, asked to delegate or to plan, or
+     already agreed to a Grok run (the posture above: agreed, or already asked to use Grok). Then wait for
+     approval before any edit tool — step 3 runs only after that approval.
+   - **Otherwise ask and stop** — this includes `/grok:route` and a turn that only asks whether Grok should take
+     the work. Name `grok_build_plan` or `/grok:plan`, say that a plan is a real Grok run (it carries `billing`)
+     and is not guaranteed read-only, and ask. Do not call it, and do not continue to step 3.
+
+   After a plan on either plan branch, if its result has `planWroteFiles` or `committed` set to `true`, the
+   tree already changed before any approval — say so first. If the plan result's `status` is `blocked`, nothing
+   ran: show its `message` and stop — there is no plan to approve.
 3. Execute: `grok_build_delegate` / `/grok:delegate` or verify `/grok:verify` as `nextAction.tool` says.
 4. **Review gate:** `/grok:review` — diff + `billing`; never auto-commit.
 5. Multi-turn: `/grok:resume` using `usage.lastSession.sessionId` or the last result’s `sessionId`.
@@ -103,16 +115,19 @@ External orchestrators: copy the loop in `examples/orchestrator-consumer.md` and
 
 ## After every Grok run
 
-1. If `status` is not `completed` (`auth_error`, `timeout`, or `grok_error`), show the returned
+1. If `status` is `blocked`, the server refused before grok started (grok is not installed, not signed in, or
+   API mode has no key — `reason` says which): show the returned `message` and stop. Nothing ran, so there are no
+   files to review. If `status` is `auth_error`, `timeout`, or `grok_error`, show the returned
    `message` and stop — do not report the run as done. A `timeout` stopped grok mid-work. When grok's session record
    could be read, the result carries **`partial`**: the tool calls made, the last message, and the end of grok's
    reasoning summary in `reasoningTail` (an unfinished snapshot, not a verdict — never report it as one). It also carries
    **`filesWritten`**. Review those files before anything else, then follow the steps the message lists. If the budget
    was below the tool's default, a single task can resume the session with at least that default. A many-part request
-   is split, or the session resumed to have grok write up what it found. Every result except `auth_error` can carry
-   `filesWritten` — the files grok's own write/edit tools wrote, even outside a git repository, where `filesChanged` stays
-   empty. Files written by shell commands, MCP tools or sub-agents are not in it, and an absent `filesWritten` means the
-   record could not be read, not that no files were written. When `status` is `completed`, show `summary`,
+   is split, or the session resumed to have grok write up what it found. Every result except `auth_error` (and
+   `blocked`, where nothing ran) can carry `filesWritten` — the files grok's own write/edit tools wrote, even outside
+   a git repository, where `filesChanged` stays empty. Files written by shell commands, MCP tools or sub-agents are
+   not in it, and an absent `filesWritten` means the record could not be read, not that no files were written. When
+   `status` is `completed`, show `summary`,
    `filesChanged`, and especially **`billing`** (`subscription` vs `metered_api`) — with the
    `message` of **`billingCaveat`** beside it when the result carries one. If **`committed`** is
    `true`, grok made a git commit although the server never commits: show the returned `message`

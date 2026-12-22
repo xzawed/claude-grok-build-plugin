@@ -11,7 +11,9 @@ Preset: use Grok for **test backfill / expansion** — a strong Grok fit (low ri
    - Done criteria (tests run or at least compile; no production behavior change unless asked)
 3. Prefer `grok_build_verify` (self-check) with absolute `cwd`. If the user wants a plan only, use `grok_build_plan` first.
 4. For large or risky suites touching many packages, set `worktree: true`.
-5. If `status` is not `completed` (`auth_error`, `timeout`, or `grok_error`), show the
+5. If `status` is `blocked`, the server refused before grok started (grok is not installed, not
+   signed in, or API mode has no key — `reason` says which): show the returned `message` and stop —
+   nothing ran. If `status` is `auth_error`, `timeout`, or `grok_error`, show the
    returned `message` and stop — do not report the run as done; `filesChanged` may still
    list partial edits. Otherwise show `summary`, `filesChanged`, and **`billing`** — plus the
    `message` of `billingCaveat` when the result carries one (a warning; do not stop on it).

@@ -10,9 +10,10 @@ grok's `config.toml` gives some model its own key or one inherited from `[model_
 checked), so do not stop on it. A completed result can also carry a `message` — show it whenever there is one:
 besides the notices below, it can say that the prompt, with any files it @-mentions or skill it invokes, was too long for
 grok (its request to the model left out part of the prompt or of what grok added to it), so the plan may not cover
-the whole prompt. If `status` is not
-`completed` (`auth_error`, `timeout`, or `grok_error`), show the returned `message` and stop — do
-not report the run as done.
+the whole prompt. If `status` is `blocked`, the server refused before grok started (grok is not
+installed, not signed in, or API mode has no key — `reason` says which): show the returned `message`
+and stop — nothing ran, so there is no plan and no `filesChanged`. If `status` is `auth_error`,
+`timeout`, or `grok_error`, show the returned `message` and stop — do not report the run as done.
 
 ⚠️ **A plan is not guaranteed read-only.** The run passes deny rules for the shell, edits, writes and
 MCP tools (`--deny Bash --deny Edit --deny Write --deny MCPTool(*)`), so grok declines those calls even
@@ -21,9 +22,9 @@ when the user's own allow rules approve them; reading files still works, and a p
 scheduler_create,scheduler_delete,scheduler_list,workflow`) — the deny rules did not cover those on older
 grok, where a plan created a recurring task and started a background workflow while its result said nothing.
 grok enforces all of this, not this wrapper, and the CLI updates itself — the response
-reports what happened in THIS run. Always check `planWroteFiles` and `filesChanged`
-in the response: if `planWroteFiles` is `true`, tell the user the tree was modified and show
-`filesChanged`; if it is absent, the check could not run — say so, and never report the plan as
+reports what happened in THIS run. Unless the result is `blocked` (nothing ran), always check
+`planWroteFiles` and `filesChanged` in the response: if `planWroteFiles` is `true`, tell the user the
+tree was modified and show `filesChanged`; if it is absent, the check could not run — say so, and never report the plan as
 read-only. A folder grok may have worked in could not be read, or the run continued in a folder that
 was not known before it. On a completed plan the returned `message` says which; on a failed ending
 the `message` starts with the failure's own text, which is not the reason, so do not present it as

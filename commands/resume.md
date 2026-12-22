@@ -23,7 +23,9 @@ Continue Grok work **in the same session** instead of starting cold.
      original session as it was: the run then continues that conversation under a **new**
      `sessionId` (the result names it), and the original session stays resumable unchanged. It
      still runs in the original session's folder, like any resume.
-6. If `status` is not `completed` (`auth_error`, `timeout`, or `grok_error`), show the
+6. If `status` is `blocked`, the server refused before grok started (grok is not installed, not
+   signed in, or API mode has no key — `reason` says which): show the returned `message` and stop —
+   nothing ran. If `status` is `auth_error`, `timeout`, or `grok_error`, show the
    returned `message` and stop — do not report the run as done; `filesChanged` may still
    list partial edits. Otherwise show `summary`, `filesChanged`, `billing`, and the new
    `sessionId` if returned — plus the `message` of `billingCaveat` when the result carries one

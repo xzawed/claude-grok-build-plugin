@@ -23,7 +23,8 @@ If the task's fit for Grok is unclear, call `grok_build_route` and follow **`nex
 When it says `handle_with_claude`, do not force Grok. When
 `nextAction.requiresHumanGateBeforeDelegate` is set, run `grok_build_plan` and wait for the
 user's approval before any edit. If the plan result has `planWroteFiles` or `committed` set to `true`,
-the tree already changed before any approval — say so first.
+the tree already changed before any approval — say so first. If the plan result's `status` is `blocked`,
+nothing ran: show its `message` and stop — there is no plan to approve.
 
 Otherwise call `grok_build_delegate` with the user's task as `prompt` and an absolute `cwd`.
 For wide or risky edits pass `worktree: true`, so changes land in an isolated worktree instead
@@ -36,9 +37,11 @@ Such a result lists the images in `mediaFiles` — they are in grok's session fo
 tree — and its `message` says what they cost and what to check: show both, and offer to open an
 image (the Read tool shows it) before anyone uses it.
 
-If `status` is not `completed` (`auth_error`, `timeout`, or `grok_error`), show the
-returned `message` and stop — do not report the run as done; `filesChanged` may still
-list partial edits.
+If `status` is `blocked`, the server refused before grok started (grok is not installed, not
+signed in, or API mode has no key — `reason` says which): show the returned `message` and stop.
+Nothing ran, so there is no `filesChanged` and nothing to review. If `status` is `auth_error`,
+`timeout`, or `grok_error`, show the returned `message` and stop — do not report the run as done;
+`filesChanged` may still list partial edits.
 
 Show the returned `summary`, `filesChanged`, and — importantly — the `billing` field, so the
 user sees which mode the server was configured in. It is a tag derived from

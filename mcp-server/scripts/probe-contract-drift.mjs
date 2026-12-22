@@ -54,6 +54,10 @@
  *   node scripts/probe-contract-drift.mjs --update   # accept the current CLI as the new snapshot
  *   node scripts/probe-contract-drift.mjs --offline  # skip both network checks (published version, worker marker)
  *
+ * When grok could not be run, or refused `--no-auto-update`, nothing was read: no snapshot is written (--update then exits
+ * 1), the lists are null rather than "everything removed", and --strict fails. `drifted` is null for a grok that did not
+ * run, or failed for another reason, true for one that refused a flag it used to take (A98).
+ *
  * A drift report is NOT a failure. It is a prompt to go re-measure the affected contract section
  * and say so in docs/specs/grok-cli-contract.md — which is the step that was missing.
  */
@@ -125,6 +129,10 @@ function grok(args, env = READ_ENV) {
  * would invite the auto-update this whole file exists to observe rather than cause — so a
  * rejection is reported as a rejection, and the rest of the capture is skipped rather than
  * gathered from a grok that may have just updated itself mid-probe.
+ *
+ * `accepted` is false only when grok exited with a code and its stderr names the flag. Anything else says nothing about
+ * the flag, and is null (A98): a grok that is not on PATH or that the timeout stopped (no exit code), or one that failed
+ * for a reason of its own (Grok's refutation of the first fix, which read every non-zero exit as a refusal).
  */
 function acceptsRequiredFlag() {
   try {
@@ -134,9 +142,12 @@ function acceptsRequiredFlag() {
       maxBuffer: 1024 * 1024,
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    return true;
-  } catch {
-    return false;
+    return { accepted: true };
+  } catch (err) {
+    if (err?.status == null) return { accepted: null, reason: `grok did not run to an exit: ${err?.code ?? err?.signal ?? 'unknown error'}` };
+    const stderr = String(err.stderr ?? '').trim();
+    const reason = `grok exited ${err.status}${stderr ? ` — ${stderr.split('\n')[0].trim()}` : ''}`;
+    return { accepted: stderr.includes(REQUIRED_UNDOCUMENTED_FLAG) ? false : null, reason };
   }
 }
 
@@ -205,15 +216,19 @@ function parseModels(text) {
 function capture() {
   // Checked FIRST: every call below sends the flag, so if it is gone they would all throw with no
   // way to say why. Reporting it is the whole point of this addition.
-  const acceptsRequiredFlag_ = acceptsRequiredFlag();
-  if (!acceptsRequiredFlag_) {
-    return { version: '(unreadable — the required flag was rejected)', flags: [], subcommands: [], models: [], acceptsRequiredFlag: false };
+  const { accepted, reason } = acceptsRequiredFlag();
+  if (accepted !== true) {
+    const why = accepted === false ? 'the required flag was rejected' : 'grok did not answer';
+    return { version: `(unreadable — ${why})`, acceptsRequiredFlag: accepted, requiredFlagReason: reason };
   }
   const help = grok(['--help']);
   // Your environment: the trailing [stable]/[alpha] comes from version.json in your GROK_HOME, which a throwaway
   // home has none of (published-version.mjs). The comparison drops that label either way.
   const version = grok(['--version'], process.env).trim();
+  const flags = parseFlags(help);
   const subcommands = parseSubcommands(help);
+  // A grok always has both. Empty lists mean the page was not read as a help page, and must not become a baseline (A98).
+  if (!flags.length || !subcommands.length) throw new Error('grok --help listed no flags or no subcommands — nothing was compared or written');
   // One level down (nested-subcommands.mjs says why). clap's own `help` entry is skipped at both levels'
   // edges: `grok help --help` is not a listing, and every parent lists a `help` child. A read that fails
   // is recorded as unreadable — never as "this parent has no children".
@@ -256,7 +271,7 @@ function capture() {
   }
   return {
     version,
-    flags: parseFlags(help),
+    flags,
     subcommands,
     completionsSubcommands,
     nested,
@@ -280,8 +295,15 @@ function diffLists(was, now) {
 }
 
 const now = capture();
+// Nothing below was read unless the flag was accepted: an unread surface is never a baseline, and never "removed" (A98).
+const surfaceRead = now.acceptsRequiredFlag === true;
 
 if (update || !existsSync(SNAPSHOT)) {
+  if (!surfaceRead) {
+    console.error(`snapshot NOT written — ${now.version.slice(1, -1)}: ${now.requiredFlagReason}`);
+    if (existsSync(SNAPSHOT)) console.error('The committed snapshot is unchanged.');
+    process.exit(1);
+  }
   writeFileSync(SNAPSHOT, `${JSON.stringify({ measuredAgainst: now.version, ...now }, null, 2)}\n`);
   console.log(`snapshot written for ${now.version}`);
   console.log('Re-measure the affected sections of docs/specs/grok-cli-contract.md before trusting it.');
@@ -299,18 +321,18 @@ if (update || !existsSync(SNAPSHOT)) {
 }
 
 const was = JSON.parse(readFileSync(SNAPSHOT, 'utf8'));
-const flags = diffLists(was.flags, now.flags);
-const subs = diffLists(was.subcommands, now.subcommands);
+const flags = surfaceRead ? diffLists(was.flags, now.flags) : null;
+const subs = surfaceRead ? diffLists(was.subcommands, now.subcommands) : null;
 // Hidden + visible top-level names (A79). A snapshot taken before this field existed has it undefined;
 // diffLists treats that as [], so the first run after this lands reports every name as added — expected,
 // clear with --update once the names are classified.
-const completionsSubs = diffLists(was.completionsSubcommands, now.completionsSubcommands);
-const models = diffLists(was.models, now.models);
+const completionsSubs = surfaceRead ? diffLists(was.completionsSubcommands, now.completionsSubcommands) : null;
+const models = surfaceRead ? diffLists(was.models, now.models) : null;
 // Without the trailing [stable]/[alpha]: that label flipped on an unchanged binary (published-version.mjs
 // says when). Both whole lines stay in the report below, so a label change is still visible.
-const versionMoved = versionMovedBetween(was.version, now.version);
-// null when the snapshot predates the nested capture, or when the required flag was rejected (nothing was read).
-const nested = now.acceptsRequiredFlag
+const versionMoved = surfaceRead ? versionMovedBetween(was.version, now.version) : null;
+// null when the snapshot predates the nested capture, or when nothing was read.
+const nested = surfaceRead
   ? nestedDiff(was.nested, now.nested, now.nestedUnreadable, was.nestedUnreadable)
   : null;
 // The parents that comparison left out, by side, because the two sides call for different actions: one unreadable
@@ -318,9 +340,9 @@ const nested = now.acceptsRequiredFlag
 // snapshot could not read is recorded again by a later --update (with its children only if that run reads them, and
 // not at all if it is gone), but its current children were never compared. The
 // now side is known whenever this run read the subcommands, even against a snapshot without the nested map;
-// nothing is known when the required flag was rejected.
+// nothing is known when nothing was read.
 // The snapshot side is null (not known), not [], against a snapshot without the map: nothing was compared there.
-const notCompared = now.acceptsRequiredFlag
+const notCompared = surfaceRead
   ? {
       now: [...(now.nestedUnreadable ?? [])].sort(),
       snapshot: nested ? [...(was.nestedUnreadable ?? [])].sort() : null,
@@ -336,14 +358,13 @@ const helpBodies = helpBodyReport(was, now);
 const wasAccepted = was.acceptsRequiredFlag !== false;
 const requiredFlagLost = wasAccepted && now.acceptsRequiredFlag === false;
 
-const drifted = versionMoved
+const moved = (d) => Boolean(d && (d.added.length || d.removed.length));
+const anyMove = versionMoved
   || requiredFlagLost
-  || flags.added.length || flags.removed.length
-  || subs.added.length || subs.removed.length
-  || completionsSubs.added.length || completionsSubs.removed.length
-  || (nested && (nested.added.length || nested.removed.length))
   || helpBodies.drifts
-  || models.added.length || models.removed.length;
+  || [flags, subs, completionsSubs, nested, models].some(moved);
+// null — not false — when grok did not answer: nothing was compared.
+const drifted = now.acceptsRequiredFlag === null ? null : Boolean(anyMove);
 
 // The channel the installer would use for this machine, so an alpha user is not told about stable.
 const channel = process.env.GROK_CHANNEL || 'stable';
@@ -381,9 +402,9 @@ console.log(JSON.stringify({
   helpBodiesChanged: helpBodies.changed,
   ...(helpBodies.anyNotCompared ? { helpBodiesNotCompared: helpBodies.notCompared } : {}),
   models,
-  requiredFlag: { name: REQUIRED_UNDOCUMENTED_FLAG, accepted: now.acceptsRequiredFlag, lost: requiredFlagLost },
+  requiredFlag: { name: REQUIRED_UNDOCUMENTED_FLAG, accepted: now.acceptsRequiredFlag, lost: requiredFlagLost, ...(now.requiredFlagReason ? { reason: now.requiredFlagReason } : {}) },
   ...(now.modelsNote ? { modelsNote: now.modelsNote } : {}),
-  drifted: Boolean(drifted),
+  drifted,
   publishedChannel: { channel, ...latest },
   snapshotBehindLatest,
   workerMarker,
@@ -405,7 +426,7 @@ if (note.length) {
   console.error(`NOTE — ${note[0]}`);
   for (const line of note.slice(1)) console.error(`       ${line}`);
 }
-if (nested === null && now.acceptsRequiredFlag) {
+if (nested === null && surfaceRead) {
   console.error('');
   console.error('NOTE — the snapshot has no nested subcommands, so they were not compared ("not compared",');
   console.error('       not "unchanged"). Accept a baseline with --update once the contract is re-measured.');
@@ -439,6 +460,12 @@ if (nested === null && now.acceptsRequiredFlag) {
 if (helpBodies.note.length) {
   console.error('');
   for (const line of helpBodies.note) console.error(line);
+}
+
+if (now.acceptsRequiredFlag === null) {
+  console.error('');
+  console.error(`NOT MEASURED — ${now.requiredFlagReason}. Nothing was compared: this says nothing about`);
+  console.error(`       ${REQUIRED_UNDOCUMENTED_FLAG} or the contract. Get \`grok --version\` to work here and run this again.`);
 }
 
 if (drifted) {
@@ -504,4 +531,4 @@ if (workerMarker.reached === false) {
 
 // A68: a sign-in grok began means the probe session was rejected despite the loopback — the probe's footing moved.
 const markerFailed = workerMarker.sessionAccepted || workerMarker.reached === false || workerMarker.blind || workerMarker.signInStarted;
-if (strict && (drifted || markerFailed)) process.exit(1);
+if (strict && (drifted || !surfaceRead || markerFailed)) process.exit(1);

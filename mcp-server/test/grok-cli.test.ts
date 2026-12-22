@@ -377,6 +377,12 @@ describe('runGrokCli', () => {
     expect(r.message).toContain('grok login');
     expect(r.promptRun).toBe(true);
   });
+  it('without a timeout_ms the run gets 60 s, which the tool description states', async () => {
+    let given: number | undefined;
+    const spawn: SpawnFn = async (_args, _cwd, _env, timeoutMs) => { given = timeoutMs; return { code: 0, stdout: 'x', stderr: '', timedOut: false }; };
+    await runGrokCli('subscription', ['models'], { spawn, env: {} });
+    expect(given).toBe(60_000);
+  });
   it('timeout preserves the captured stdout/stderr tails (not discarded)', async () => {
     const r = await runGrokCli('subscription', ['export', 'big'], deps({ timedOut: true, code: null, stdout: 'partial output', stderr: 'warn' }));
     expect(r.status).toBe('timeout');

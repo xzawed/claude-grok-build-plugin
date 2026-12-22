@@ -36,6 +36,18 @@ const mk = (over: Partial<HistoryEntry> = {}): HistoryEntry => ({
 });
 
 describe('buildStatusSnapshot', () => {
+  // The other cases all use one auth answer, so a literal in place of either field passed them.
+  it('repeats the auth answer: its billing and its server version', () => {
+    const s = buildStatusSnapshot({ ...authOk, mode: 'api', billing: 'metered_api', serverVersion: '9.8.7-test' }, summarizeHistory([]));
+    expect([s.mode, s.billing, s.serverVersion]).toEqual(['api', 'metered_api', '9.8.7-test']);
+  });
+
+  it('not ready with a past session → no step that needs a login grok does not have', () => {
+    const s = buildStatusSnapshot(authBad, summarizeHistory([mk({ sessionId: 'sid-9' })]));
+    expect(s.lastSession?.sessionId).toBe('sid-9');
+    expect(s.nextSteps.join(' ')).not.toMatch(/resume/i);
+  });
+
   it('not ready → setup next step, no lastSession pressure', () => {
     const usage = summarizeHistory([]);
     const s = buildStatusSnapshot(authBad, usage);

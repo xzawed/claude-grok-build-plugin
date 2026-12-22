@@ -1,3 +1,4 @@
+import { getServerVersion } from '../src/version.js';
 import { describe, it, expect } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -31,7 +32,7 @@ describe('checkAuth', () => {
   it('always reports billing + serverVersion (SSOT surface)', () => {
     const sub = checkAuth('subscription', deps({}));
     expect(sub.billing).toBe('subscription');
-    expect(sub.serverVersion).toMatch(/^\d+\.\d+\.\d+/);
+    expect(sub.serverVersion).toBe(getServerVersion());
     const api = checkAuth('api', deps({ env: { XAI_API_KEY: 'sk-x' } }));
     expect(api.billing).toBe('metered_api');
     expect(api.serverVersion).toBe(sub.serverVersion);

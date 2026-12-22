@@ -57,5 +57,8 @@ describe('A48 — the unauth probe is wired to it', () => {
   });
   it('no longer spreads the parent env itself', () => {
     expect(src.includes('...process.env')).toBe(false);
+    // …nor by any other route: the parent env is named once, as the input of throwawayHomeEnv.
+    expect(src.match(/process\.env/g)).toHaveLength(1);
+    expect(src).toContain('const env = throwawayHomeEnv(process.env, home);');
   });
 });

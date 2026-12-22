@@ -16,4 +16,12 @@ describe('smoke', () => {
     expect(pkgVersion).toMatch(/^\d+\.\d+\.\d+/);
     expect(getServerVersion()).toBe(pkgVersion);
   });
+
+  // A99 (docs/10, MEASURED 2026-12-23): a bare `tsc` in mcp-server/ replaced the committed dist/index.js bundle
+  // (1,155,771 bytes) with its own 2,032-byte output, and exited 0. esbuild makes dist/; tsc only checks types.
+  it('tsc never writes into dist/', () => {
+    const { compilerOptions } = JSON.parse(readFileSync(join(here, '../tsconfig.json'), 'utf8')) as { compilerOptions: Record<string, unknown> };
+    expect(compilerOptions.noEmit).toBe(true);
+    expect(compilerOptions.outDir).toBeUndefined();
+  });
 });

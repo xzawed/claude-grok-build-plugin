@@ -26,6 +26,10 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 지금 상태는 루트 `CLAUDE.md`, 제품 본질은 `docs/00-product-vision.md`. 이 머리말과 파일의 모양은
 `mcp-server/test/changelog-shape.test.ts`가 지킨다.
 
+## 2026-12-23
+
+- 전체 코드 감사(Claude·Grok 교차 검증 4차) — `docs/10` §A에 A91 ~ A97을 열고, 유지보수 도구의 A98(`probe:contract --update`가 grok을 못 읽고도 스냅샷을 덮음)·A99(맨 `tsc`가 번들을 덮음)를 고쳤다. 변이 25개로 확인한 테스트 빈틈도 메웠다. 배포 파일은 그대로라 릴리스는 없다.
+
 ## 2026-12-22
 
 - v0.2.67 수락 — 머지 트리 = 검토 머리, 릴리스 본문 = 태그 파일, dist = 태그 = 캐시, `accept-release` 레포·캐시 29/29, 캐시 번들의 A90·A89 재현, 새 세션의 `serverVersion` 0.2.67. 원천 `docs/09` §5.

@@ -1004,6 +1004,14 @@ describe('probe:metered — a response cannot forge its verdict, drive the termi
     expect(hiddenIn(r.out)).toEqual([]);
   }, 30_000);
 
+  it('the cap holds for a non-2xx too: what was left out of a 3 MiB body is under one cap (A72)', () => {
+    // The row above cannot tell: a body a few units over the cap looks the same read whole.
+    const r = runProbe({ status: 400, stream: { chunk: 'x'.repeat(MAX_BODY), count: 3 } });
+    expect(r.code).toBe(1);
+    expect(r.lines).toContain(NOT_BILLED);
+    expect(Number(/\.\.\.\(\+(\d+)\)/.exec(r.out)?.[1])).toBeLessThan(MAX_BODY);
+  }, 30_000);
+
   it('stops reading a huge 2xx body at the cap and reports UNKNOWN, instead of draining it whole (A72)', () => {
     // the body offers far more than the cap (4 GiB in 1 MiB chunks, enqueued only as the reader pulls). Reading it whole
     // — as the res.text() this replaced did — would exhaust memory and abort (exit 134, not 0/1/2); the capped stream

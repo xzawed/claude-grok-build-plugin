@@ -101,6 +101,8 @@ describe('parseSessionRecord — what one run did, from the lines it appended', 
   it('joins consecutive message chunks into one message (a grok that streams them) and keeps only the last group', () => {
     const text = [message('old'), thought('t'), message('Hel'), message('lo')].join('\n');
     expect(parseSessionRecord(text)?.lastMessage).toBe('Hello');
+    // A CRLF file's blank line is blank too: read as a broken line, it split the message and only "lo" was kept.
+    expect(parseSessionRecord([message('Hel'), '', message('lo')].join('\r\n'))?.lastMessage).toBe('Hello');
   });
 
   it('skips a broken line, a cut last line, a CRLF ending and a line it does not know, and reads the rest', () => {

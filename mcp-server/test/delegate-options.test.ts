@@ -85,6 +85,7 @@ describe('verify passes VERIFY_OUTPUT_SCHEMA as --json-schema', () => {
   });
 
   it('the schema is strict-shaped: every object closed, every property required', () => {
+    expect(VERIFY_OUTPUT_SCHEMA.type).toBe('object'); // or the walk below checks nothing
     const walk = (s: Record<string, unknown>): void => {
       if (s.type === 'object') {
         expect(s.additionalProperties).toBe(false);

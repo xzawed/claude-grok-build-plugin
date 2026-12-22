@@ -8,9 +8,11 @@ Post-delegation **quality gate**. Use after `grok_build_delegate` / `verify` / `
 If the last Grok result's `status` is `blocked`, the server refused before grok started (grok is not installed,
 not signed in, or API mode has no key — `reason` says which): show its `message`. Nothing ran in that call, so it
 changed nothing — do not review the tree as its work. Edits an earlier Grok run left uncommitted can still be
-there (this plugin never commits), and a refusal writes no usage row, so `grok_build_usage`'s `recent` lists only
-the runs before it. Review such edits through the steps below, as an earlier run's result, only if the user wants
-them reviewed; otherwise stop.
+there (this plugin never commits). If that run's own result is still in the conversation, the steps below
+review that result, not the blocked one — its `filesChanged`, `committed`, `worktreePath` and `resumedCwd` say
+what to review and where. `grok_build_usage`'s `recent` carries no `filesChanged`, `committed`, `worktreePath` or
+`resumedCwd`, so it cannot stand in for that result. Otherwise stop, and do not attribute the tree's changes to
+any run.
 
 ## Steps
 

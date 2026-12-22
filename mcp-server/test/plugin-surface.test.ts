@@ -417,6 +417,28 @@ describe('plugin surface', () => {
     }
     const review = readFileSync(join(repoRoot, 'commands/review.md'), 'utf8').replace(/\s+/g, ' ');
     expect(review).toMatch(/Edits an earlier Grok run left uncommitted can still be there \(this plugin never commits\)/);
+    // Bugbot's third finding: the stop then offered to review those edits "as an earlier run's result", which the usage
+    // record cannot identify — it has no folder, file list or commit check. Only that run's own result can.
+    // Grok round 7: and when that result is still there, the steps must run on it — step 2's "the tool result" would
+    // otherwise be the blocked one, with no filesChanged, and fall to the whole project's git diff.
+    expect(review).toContain('If that run\'s own result is still in the conversation, the steps below review that result, not the blocked one');
+    expect(review).toContain('Otherwise stop, and do not attribute the tree\'s changes to any run.');
+    expect(review).not.toMatch(/as an earlier run's result/);
+  });
+
+  // …and the reason review.md gives for it is the code: a usage `recent` row drops the fields a review needs, even
+  // when the history row has them (filesChanged, worktreePath) — committed and resumedCwd are never recorded at all.
+  it('a usage recent row carries none of the fields review.md says it lacks', async () => {
+    const { summarizeHistory } = await import('../src/usage.js');
+    const row = {
+      ts: '2026-12-22T00:00:00.000Z', mode: 'subscription', billing: 'subscription', status: 'completed', cwd: '/p',
+      promptPreview: 'x', filesChanged: ['a.ts'], filesTruncated: false, filesCount: 1, durationMs: 1,
+      worktreePath: '/w', committed: true, resumedCwd: '/r', sessionId: 's',
+    } as unknown as Parameters<typeof summarizeHistory>[0][number];
+    const [recent] = summarizeHistory([row]).recent;
+    for (const key of ['filesChanged', 'committed', 'worktreePath', 'resumedCwd']) expect(recent, key).not.toHaveProperty(key);
+    const review = readFileSync(join(repoRoot, 'commands/review.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(review).toContain('`recent` carries no `filesChanged`, `committed`, `worktreePath` or `resumedCwd`');
   });
 
   it('every surface that stops on a failed run has its own blocked branch', () => {

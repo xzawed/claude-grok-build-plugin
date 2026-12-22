@@ -10,7 +10,7 @@ describe('planNextAction', () => {
     const n = planNextAction(d);
     expect(n.phase).toBe('handle_with_claude');
     expect(n.tool).toBeUndefined();
-    expect(n.instruction).toMatch(/Grok tool|호출하지/);
+    expect(n.instruction).toContain('Grok tool을 호출하지 마세요');
   });
 
   it('MEDIUM/plan_then_grok → plan tool + human gate', () => {

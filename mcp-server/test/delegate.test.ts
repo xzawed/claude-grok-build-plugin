@@ -1071,6 +1071,8 @@ describe('A39 — a spawn that throws is a structured spawn error, not a rejecti
   });
 });
 
+const ELLIPSIS = String.fromCharCode(0x2026);
+
 describe('A39 — a long prompt reaches grok through a private file, not argv', () => {
   const withSpawn = (spawn: SpawnFn): DelegateDeps => ({ ...deps({}), spawn });
   // Over the limit on every platform: past win32's units and past the POSIX bytes.
@@ -1089,7 +1091,7 @@ describe('A39 — a long prompt reaches grok through a private file, not argv', 
       return { code: 0, stdout: okJson(), stderr: '', timedOut: false };
     }));
     expect(r.status).toBe('completed');
-    expect(seenContent.startsWith(prompt)).toBe(true); // the no-commit suffix follows, as on argv
+    expect(seenContent).toBe(`${prompt}${NO_COMMIT_PROMPT_SUFFIX}`); // the whole suffix, as on argv (principle 1)
     if (process.platform !== 'win32') expect(seenMode).toBe(0o600);
     expect(existsSync(seenPath), 'a leftover file would hold the whole prompt').toBe(false);
   });
@@ -3777,6 +3779,12 @@ describe('A42 — a plan run reports what it spent and what it did', () => {
       writeFileSync(join(repo, 'notes.txt'), 'two');
       expect(await defaultGitDirtyFingerprint(repo)).not.toBe(fromRoot);
       expect(await defaultGitDirtyFingerprint(join(repo, 'sub'))).not.toBe(fromSub);
+      // In a folder that was already untracked git lists only `newdir/` without -uall, and the rewrite went unseen.
+      mkdirSync(join(repo, 'newdir'));
+      writeFileSync(join(repo, 'newdir', 'a.txt'), 'one');
+      const nested = await defaultGitDirtyFingerprint(repo);
+      writeFileSync(join(repo, 'newdir', 'a.txt'), 'two');
+      expect(await defaultGitDirtyFingerprint(repo), 'inside an untracked folder').not.toBe(nested);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
@@ -3798,8 +3806,10 @@ describe('A42 — a plan run reports what it spent and what it did', () => {
       writeFileSync(join(repo, 'c.txt'), 'two');
       utimesSync(join(repo, 'c.txt'), later, later);
       expect(await defaultGitDirtyFingerprint(repo, 2), 'c.txt is past the cap: its mtime moved').not.toBe(before);
+      utimesSync(join(repo, 'c.txt'), later, later); // the same mtime on both sides, so only the size can tell
       before = await defaultGitDirtyFingerprint(repo, 2);
       writeFileSync(join(repo, 'c.txt'), 'twenty bytes of text');
+      utimesSync(join(repo, 'c.txt'), later, later);
       expect(await defaultGitDirtyFingerprint(repo, 2), 'past the cap: its size moved').not.toBe(before);
       // Inside the cap the content counts: a same-size rewrite with the mtime put back is still seen. A
       // whole-second mtime, because restoring from a Date drops the sub-millisecond part NTFS keeps — the
@@ -3821,7 +3831,7 @@ describe('A42 — a plan run reports what it spent and what it did', () => {
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }
-  });
+  }, 30_000);
 
   // A symlink is hashed by what it points at, not by reading through it (git keeps a link as its target
   // text too). Reading through it followed `/proc/self/pagemap` on Linux — stat says a regular file of
@@ -4931,6 +4941,20 @@ describe('A33 — a run that ends without an envelope must not assert a cause it
     expect(r.status).toBe('grok_error');
     expect(r.message).toMatch(/rawStderrTail/);
     expect(r.rawStderrTail).toBe('segfault\n');
+  });
+
+  // Every fixture above is shorter than the tail, so its length could change on any path unseen.
+  it.each([
+    ['a spawn that failed', { spawnError: true, code: -1 }],
+    ['a stopped sign-in', { signInStarted: true, code: null }],
+    ['a plain failure', { code: 1 }],
+    ['an auth error', { code: 1, stderr: `${'e'.repeat(2_000)}Not signed in. Run grok login` }],
+    ['an answer that is not JSON', { code: 0, stdout: 'not json' }],
+  ] as [string, Partial<SpawnResult>][])('rawStderrTail is the last 500 characters: %s', async (_label, ending) => {
+    const stderr = ending.stderr ?? `${'e'.repeat(2_000)}THE END`;
+    const r = await runDelegate('subscription', input, deps({ stdout: '', ...ending, stderr }));
+    expect(r.status).not.toBe('completed');
+    expect(r.rawStderrTail).toBe(stderr.slice(stderr.length - 500));
   });
 
   // The signals are deliberately stderr-only. A delegation whose ASSISTANT TEXT discusses
@@ -6062,6 +6086,7 @@ describe('a timed-out run returns what grok had done, read from its session reco
     const tail = r.partial?.reasoningTail ?? '';
     expect(tail.startsWith(REASONING_LABEL)).toBe(true);
     expect(tail.length).toBeLessThanOrEqual(REASONING_LABEL.length + PARTIAL_REASONING_MAX_CHARS + 1);
+    expect(tail[REASONING_LABEL.length], 'a cut start says it was cut').toBe(ELLIPSIS);
     expect(tail).toContain('T39');
     expect(tail).not.toContain('T00');
     const msg = r.partial?.lastMessage ?? '';

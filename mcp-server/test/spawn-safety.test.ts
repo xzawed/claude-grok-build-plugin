@@ -16,19 +16,29 @@ function readSrc(name: string): string {
   return readFileSync(join(srcDir, name), 'utf8');
 }
 
+const NAMED_IMPORT = /import\s*\{([^}]+)\}\s*from\s*'node:child_process'/g;
+const childProcessNames = (text: string): string[] =>
+  [...text.matchAll(NAMED_IMPORT)].flatMap((m) => m[1].split(',').map((s) => s.trim().split(/\s+as\s+/)[0]));
+
 describe('spawn safety', () => {
   it('source never imports exec or execSync (shell-string injection surface)', () => {
     for (const f of srcFiles()) {
       const text = readSrc(f);
       expect(text, f).not.toMatch(/\bexecSync\b/);
-      expect(text, f).not.toMatch(/from 'node:child_process'.*\bexec\b/);
-      const named = /import\s*\{([^}]+)\}\s*from\s*'node:child_process'/.exec(text);
-      if (named) {
-        const names = named[1].split(',').map((s) => s.trim().split(/\s+as\s+/)[0]);
-        expect(names, f).not.toContain('exec');
-        expect(names, f).not.toContain('execSync');
-      }
+      expect(childProcessNames(text), f).not.toContain('exec');
+      // Any other way in (a namespace, a require, a dynamic import) would reach exec without naming it here.
+      expect(text.match(/child_process/g)?.length ?? 0, `${f}: only named imports`).toBe([...text.matchAll(NAMED_IMPORT)].length);
     }
+  });
+
+  // The first import of a file was the only one read, so an `exec` in a second import passed.
+  it('reads every child_process import of a file (positive control)', () => {
+    const two = "import { execFile } from 'node:child_process';\nimport { exec as run } from 'node:child_process';";
+    expect(childProcessNames(two)).toEqual(['execFile', 'exec']);
+  });
+
+  it('git calls are bounded unless a caller says otherwise', () => {
+    expect(readSrc('worktree.ts')).toMatch(/export async function runGitBounded\(\s*args: string\[\],\s*timeoutMs: number = GIT_TIMEOUT_MS,/);
   });
 
   // The file's own docstring says "grok and git must be argv arrays, never a shell string",
@@ -111,7 +121,9 @@ describe('spawn safety', () => {
     // existence — never opened, logged, or parsed.
     expect(auth).toMatch(/existsSync\(authFilePath\(env, baseDir\)\)/);
     expect(auth).toMatch(/grokHome\(env\) : grokHomeFor\(env, baseDir\), 'auth\.json'\)/);
-    expect(auth).not.toMatch(/readFileSync\([^)]*auth\.json/);
-    expect(auth).not.toMatch(/readFile\([^)]*auth\.json/);
+    // Nothing in the file can read one: existsSync is all it takes from fs. (The two patterns that were here looked for
+    // the name "auth.json" inside the call, and a read through authFilePath() has no such name.)
+    expect([...auth.matchAll(/^import .*fs.*$/gm)].map((m) => m[0].trim())).toEqual(["import { existsSync } from 'node:fs';"]);
+    expect(auth).not.toMatch(/\bread(File|Sync)|\bopen(Sync)?\(|createReadStream|require\(|\bimport\(/);
   });
 });

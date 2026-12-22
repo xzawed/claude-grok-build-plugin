@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, statSync, symlinkSync, realpathSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join, dirname, resolve } from 'node:path';
+import { basename, join, dirname, resolve } from 'node:path';
 import {
   createGrokWorktree,
   parseWorktreePorcelain,
@@ -549,6 +549,17 @@ describe('pruneGrokWorktrees', () => {
     expect(r.candidates.map((c) => c.path)).toEqual([join(baseDir, 'grok-old')]);
     expect(r.removed).toEqual([]);
     expect(calls).toEqual([]);
+  });
+
+  it('without maxAgeDays the age is 7 days, which the tool description states', async () => {
+    const r = await pruneGrokWorktrees('/abs/repo', {}, {
+      baseDir: mkBase(),
+      listBaseDir: () => ['grok-8d', 'grok-6d'],
+      dirMtimeMs: (p) => NOW - (p.endsWith('8d') ? 8 : 6) * DAY,
+      now: () => NOW,
+      runGit: async () => {},
+    });
+    expect(r.candidates.map((c) => basename(c.path))).toEqual(['grok-8d']);
   });
 
   it('honours maxAgeDays', async () => {

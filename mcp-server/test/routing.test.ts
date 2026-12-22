@@ -355,6 +355,22 @@ describe('A1 — the escape hatch for a caller who really does know better', () 
   });
 });
 
+// Each of the four plan_then_grok answers builds its own flags; only the LOW answer's were checked.
+describe('every plan_then_grok answer suggests an isolated worktree', () => {
+  it.each([
+    ['one danger signal', { task: 'truncate the analytics table across all 40 files' }],
+    ['no signal', { task: 'do something vague' }],
+    ['metered with one weak signal', { signals: { exploratory: true }, meteredBilling: true }],
+    ['one weak signal', { signals: { exploratory: true } }],
+  ] as [string, Parameters<typeof routeTask>[0]][])('%s', (_label, input) => {
+    const d = routeTask(input);
+    expect(d.risk).toBe('MEDIUM');
+    expect(d.worker).toBe('plan_then_grok');
+    expect(d.suggestedTool).toBe('grok_build_plan');
+    expect(d.suggestedFlags).toEqual({ worktree: true });
+  });
+});
+
 // A43 (docs/10, MEASURED 2026-09-25 on the committed tree): four patterns in inferSignalsFromTask
 // backtracked QUADRATICALLY — each 4x of input cost ~16x of time, and a 64,000-char task took 2.1–5.3 s
 // per pattern. grok_build_route's `task` has no length cap and the server is one event loop, so one
@@ -371,6 +387,12 @@ describe('A43 — the task scan is linear on the inputs that made it quadratic',
     const t0 = performance.now();
     inferSignalsFromTask(task);
     expect(performance.now() - t0).toBeLessThan(250);
+  });
+
+  // Fast must not mean "gave up": a scan that returned nothing for a long task passed every timing above.
+  it('still reads the danger at the end of a long task', () => {
+    const s = inferSignalsFromTask(`${'context line\n'.repeat(5_000)}truncate the analytics table`);
+    expect(s.destructive).toBe(true);
   });
 
   // The rewrite must not move the language boundary: every particle and spacing the old patterns took.

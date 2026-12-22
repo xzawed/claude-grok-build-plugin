@@ -602,7 +602,9 @@ describe('liveModelCredentials — what a model inherits from [model_providers.<
     for (let k = 0; k < n; k++) decls.push({ model: `o${k}`, via: 'env_key', names: ['UNSET_C'] });
     const t0 = Date.now();
     expect(liveModelCredentials(decls, env, 'win32')).toEqual([]);
-    expect(Date.now() - t0).toBeLessThan(1000);
+    // 2 s: about 0.2 s alone, but 1,034 ms once with the suite split three ways (2026-12-23). Not more: a machine three
+    // times faster would run the 11 s version inside 4 s.
+    expect(Date.now() - t0).toBeLessThan(2000);
   });
 });
 

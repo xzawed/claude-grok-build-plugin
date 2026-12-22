@@ -447,6 +447,26 @@ grep -rlnE "FOUND BY GROK|AUDITED BY GROK" mcp-server/src/
 않으면 사라진다**(v0.2.30에서 그 결함을 내가 직접 만들었다). ③ Grok의 답이 **참이면서 결함이
 아닐 수 있다** — `auth.ts`가 그랬고, 구분하지 못하면 없는 일을 만든다.
 
+### 실행 기록 — v0.2.68 (2026-12-23) · 전체 코드 감사가 연 A91–A97, Grok 반증 3회차 뒤
+
+| 단계 | 결과 |
+|---|---|
+| 머지 내용 검증 | 오너가 감사 뒤 "네 Grok과 함께 작업을 수행하길 원합니다. 머지 및 릴리즈 권한 승인합니다."라고 했다. 배포 파일을 바꾸지 않는 PR #267(A98·A99, 테스트 빈틈)을 먼저 머지했고(`d3c42df`, 머리의 트리와 같다), PR #268을 머리에 고정해 squash-merge했다(`7502774`, 02:19:15 KST). 머지된 트리 `fbb60d1…`은 검토한 머리의 트리와 같다 — git으로도 GitHub REST로도 |
+| CI·검토 | PR #268 머리에서 세 작업(ubuntu·windows, 필수가 아닌 Node 20)이 green, Cursor Bugbot과 Security Reviewer가 pass이고 지적은 없었다 |
+| Grok 반증 | 정적 분석, 파일을 그대로, 주장 하나씩. 자기점검 주장(A93)은 3회차에 HOLDS, 커맨드 문서(A91·A96·A97)는 2회차에 HOLDS였다. worktree(A92·A95)·`keepsHead`(A94)·정리 묶음은 마지막 회차에서 동작 주장이 모두 맞고 주석만 틀렸다 — 고친 주석 셋은 3회차가 다시 읽었고, stderr 꼬리 상수와 `routing.ts`는 다시 묻지 않았다. 처분은 릴리스 노트의 검증 절에 있다 |
+| 변이 | 고친 곳마다 심은 변이 14개가 모두 잡혔고 변이 없는 기준선은 통과했다. 처음에는 `remove`의 `dirty` 판정 하나가 살아남아 테스트를 더했다 |
+| 태그·릴리스 | `v0.2.68` 태그는 머지 13초 뒤(02:19:28 KST, → `7502774`), GitHub 릴리스는 27초 뒤(02:19:42 KST)다. REST 응답의 본문은 태그 파일과 바이트로 같다. `scripts/check-release-tag.mjs`의 답은 "*0.2.68 is tagged and released*"다 |
+| 산출물 동일성 | 태그·`origin/main`의 dist blob이 같다: `index.js` `c84e2e3`, `hook.js` `617a503`, `THIRD_PARTY_NOTICES.md` `4f8df65`(바뀌지 않았다) |
+| 설치본 갱신 | Claude Code 2.1.355·grok 1.0.116. 마켓플레이스 클론의 HEAD가 `7502774`가 된 뒤 `claude plugin update`가 **0.2.67 → 0.2.68**이라고 알렸다. 캐시 폴더 시각은 02:20:33 KST다 |
+| 캐시 바이트 신원 | 캐시 dist 셋이 `git hash-object --path`로 태그 blob과 같다. 원바이트는 CR만큼 길다(`index.js` 1,156,730, CR 27,973) |
+| 5a 헤드리스 | `accept-release` 레포 29/29, 캐시 29/29(`serverVersion=0.2.68`, 두 프로토콜 계열) |
+| 배포 번들 재현 | 릴리스 노트 "잰 것"의 입력을 캐시 번들에 다시 보냈다(쿼터 0). A92의 `diff`·`remove`, A95, A94의 셋 모두 노트의 표와 같다 |
+
+**마지막 칸 — 2026-12-23, 헤드리스 새 세션이 닫았다.** v0.2.67과 같은 방법으로 `claude -p`를 띄웠다(Claude Code 2.1.355, `claude-haiku-5-5`, 허용 도구는
+`grok_build_status` 하나). 세션 자신(pid 52184)의 시작은 `Win32_Process`로 02:21:05.041125 KST — 캐시 폴더보다 뒤다. 그 직계 MCP 자식(pid 64324, 02:21:06.202252)의 명령줄은
+`node …/grok-marketplace/grok/0.2.68/mcp-server/dist/index.js`였다. 도구의 원래 결과는 `serverVersion: 0.2.68`·`ready: true`·`billing: subscription`이고, Claude Code의 디버그 로그도
+그 연결을 버전 0.2.68, `protocolEra: modern`(2026-07-28)으로 적었다. Claude 비용은 USD 0.0072다.
+
 ### 실행 기록 — v0.2.67 (2026-12-22) · `/grok:route`의 승인 관문과 사전 확인 거절의 `blocked`(A89·A90 — 오너가 승인한 Claude·Grok 합의안), Grok 반증 9회차·Bugbot 지적 넷 뒤
 
 | 단계 | 결과 |

@@ -28,6 +28,7 @@ GitHub가 취소선으로 짝지으면 색인에는 `\~`로 적었다. 전문은
 
 ## 2026-12-22
 
+- `docs/10` §A에 A89·A90을 열었다 — `/grok:route`는 "실행 없음"이라는 설명과 달리 plan을 먼저 돌릴 수 있다(A89). 인증 사전 확인이 거절한 위임 응답에는 `mode`·`billing`이 없다(A90, v0.2.66 번들로 쿼터 0 재현). 고칠 쪽은 오너가 정한다. 문서만이라 릴리스는 없다.
 - README 감사(EN·KO, Grok 교차 검증) — 코드와 어긋난 곳을 맞췄다: 다이어그램의 `grok_build_sessions`, 위임 argv의 `--disallowed-tools`, 승인 관문에서 plan을 먼저 도는 `/grok:route`, 이력의 요약 미리보기, 429·`billingMismatch` 안내, 실측 버전(Claude Code 2.1.354·grok 1.0.116), 폴더 구조. 문서만이라 릴리스는 없다.
 - v0.2.65·v0.2.66 수락 — 머지 트리 = 검토 머리, 릴리스 본문 = 태그 파일, dist = 태그 = 캐시, `accept-release` 레포·캐시 29/29, 캐시 번들의 재현이 릴리스 노트와 같다, 새 세션의 `serverVersion` 0.2.66. 원천 `docs/09` §5.
 - v0.2.66 — 행동 변화: Grok의 미디어 도구 넷을 모든 실행에서 기본으로 빼고, `allow_media`(delegate·verify)가 이미지 둘만 열며 결과에 `mediaFiles`와 사용량·확인 문장을 싣는다. `npm run probe:media`(쿼터 0)가 다시 잰다 — 오너 승인 설계 2026-12-21 §6.5·6.6, 계약 §24. 원천 `docs/releases/v0.2.66.md`.

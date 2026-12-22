@@ -45,6 +45,8 @@ Then guide a **short first win** (do not run destructive work):
 2. If the result's `status` is `blocked`, the server refused before grok started — nothing ran, and its
    `billing` is the configured mode, not a sign that the sample worked. Show its `message`, fix it as
    "If not ready" says for its `reason`, and stop.
+   If `status` is `auth_error`, `timeout`, or `grok_error`, show the returned `message` and stop — the sample did
+   not work; `filesChanged` may still list partial edits.
    Otherwise, after the run, highlight **`billing`**: users on SuperGrok / X Premium+ should see
    `"subscription"` (not `"metered_api"`), and relay `billingCaveat` if the result carries one. If they see metered unexpectedly, the server is
    running with `GROK_BUILD_AUTH_MODE=api` — that setting alone decides the tag. Point them

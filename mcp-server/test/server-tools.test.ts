@@ -21,9 +21,10 @@ import { dirname, join } from 'node:path';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { buildServer, defaultServerDeps, type BuildServerOptions, type ServerDeps } from '../src/server.js';
 import { buildHistoryEntry, recordDelegation } from '../src/history.js';
-import { runGrokCli, type GrokCliDeps } from '../src/grok-cli.js';
+import { runGrokCli, GROK_CLI_DEFAULT_TIMEOUT_MS, MAX_STDOUT_CHARS, STDOUT_TAIL_CHARS, type GrokCliDeps } from '../src/grok-cli.js';
+import { PRUNE_DEFAULT_MAX_AGE_DAYS } from '../src/worktree.js';
 import {
-  PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE, MEDIA_CAVEAT_NOTE, authNeededMessage, signInStartedMessage,
+  MAX_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE, MEDIA_CAVEAT_NOTE, authNeededMessage, signInStartedMessage,
 } from '../src/delegate.js';
 import type { AuthMode, AuthCheckResult } from '../src/types.js';
 
@@ -188,6 +189,17 @@ describe('served sizing guidance and the session-record fields (design 2026-12-2
       expect(description, name).not.toMatch(/\.(In|May) /);
     }
     expect(tools.find((t) => t.name === 'grok_build_verify')!.description).toContain('message warns that the item is unconfirmed');
+  });
+
+  // Audit 2026-12-23: these were typed into the text again, so moving the constant left the description wrong, unseen.
+  it('worktree and grok_cli are served the defaults the code applies', async () => {
+    const tools = (await (await connect()).listTools()).tools;
+    const field = (tool: string, name: string) =>
+      (tools.find((x) => x.name === tool)!.inputSchema as unknown as { properties: Record<string, { description: string }> }).properties[name].description;
+    expect(field('grok_build_worktree', 'max_age_days')).toContain(`default ${PRUNE_DEFAULT_MAX_AGE_DAYS};`);
+    expect(field('grok_cli', 'timeout_ms')).toContain(`Default ${GROK_CLI_DEFAULT_TIMEOUT_MS}. At most ${MAX_TIMEOUT_MS}.`);
+    expect(field('grok_cli', 'max_chars')).toContain(`(default ${STDOUT_TAIL_CHARS}, ceiling ${MAX_STDOUT_CHARS})`);
+    expect([PRUNE_DEFAULT_MAX_AGE_DAYS, GROK_CLI_DEFAULT_TIMEOUT_MS, STDOUT_TAIL_CHARS, MAX_STDOUT_CHARS]).toEqual([7, 60_000, 4_000, 100_000]);
   });
 
   // Design 2026-12-21 §6.5: a behaviour change — before it, an ordinary delegation could run grok's media tools. The

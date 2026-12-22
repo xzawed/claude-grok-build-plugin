@@ -9,7 +9,7 @@ import { buildGrokEnv, grokHome, grokHomeFor, win32FolderAsEntered } from './env
 import { normalizeCwd } from './usage.js';
 import { isSuccessfulStopReason, parseGrokResult } from './grok-result.js';
 import { createGrokWorktree } from './worktree.js';
-import { parsePorcelain, untrackedPaths } from './git-porcelain.js';
+import { parsePorcelain, STATUS_ARGS, untrackedPaths } from './git-porcelain.js';
 import { startSignInWatch, signInLogForRun } from './sign-in-watch.js';
 import { readSessionRecord, updatesSize, type SessionRecord } from './session-record.js';
 import type {
@@ -869,7 +869,7 @@ export const defaultGitChangedFiles: GitChangedFilesFn = async (cwd) => {
     // untracked for every follow-up delegation into the same cwd.
     const { stdout } = await execFileAsync(
       'git',
-      ['-C', cwd, '-c', 'core.quotepath=false', 'status', '--porcelain', '-z', '-uall'],
+      ['-C', cwd, ...STATUS_ARGS],
       { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 },
     );
     return parsePorcelain(stdout as string);
@@ -923,7 +923,7 @@ export const defaultGitDirtyFingerprint = async (
 ): Promise<string | null> => {
   try {
     const [status, diff, top] = await Promise.all([
-      execFileAsync('git', ['-C', cwd, '-c', 'core.quotepath=false', 'status', '--porcelain', '-z', '-uall'],
+      execFileAsync('git', ['-C', cwd, ...STATUS_ARGS],
         { encoding: 'utf8', timeout: 10_000, maxBuffer: 16 * 1024 * 1024 }),
       execFileAsync('git', ['-C', cwd, 'diff', 'HEAD'],
         { encoding: 'utf8', timeout: 10_000, maxBuffer: 64 * 1024 * 1024 }),
@@ -1615,6 +1615,9 @@ export function timeoutMessage(timeoutMs: number, next: TimeoutNext, recordRead:
   return `${happened}${kept} 다음 수: ${moves.map((m, i) => `${marks[i]} ${m}.`).join(' ')}`;
 }
 
+/** How much a result carries in `rawStderrTail`, on every path. */
+const RAW_STDERR_TAIL_CHARS = 500;
+
 /** The last `max` characters, after "…" when cut — never starting on the second half of a surrogate pair. */
 function tailText(s: string, max: number): string {
   if (s.length <= max) return s;
@@ -1718,7 +1721,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
   if (r.signInStarted) {
     return handle({
       status: 'auth_error', mode, billing, message: signInStartedMessage(mode),
-      ...(r.stderr ? { rawStderrTail: r.stderr.slice(-500) } : {}), filesChanged, worktreePath,
+      ...(r.stderr ? { rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) } : {}), filesChanged, worktreePath,
     });
   }
 
@@ -1728,7 +1731,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
       return handle({
         status: 'auth_error', mode, billing,
         message: authNeededMessage(mode, { timedOutDeviceFlow: true }),
-        rawStderrTail: (r.stderr || '').slice(-500), filesChanged, worktreePath,
+        rawStderrTail: (r.stderr || '').slice(-RAW_STDERR_TAIL_CHARS), filesChanged, worktreePath,
       });
     }
     // Design 2026-12-21 §6.2: what grok had done when the budget ran out, from its own record — status stays timeout.
@@ -1747,7 +1750,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
   try {
     parsed = parseGrokResult(r.stdout);
   } catch {
-    const tail = (r.stderr || r.stdout).slice(-500);
+    const tail = (r.stderr || r.stdout).slice(-RAW_STDERR_TAIL_CHARS);
     if (looksLikeAuthFailure(r.stderr, r.stdout)) {
       return handle({
         status: 'auth_error', mode, billing, message: authNeededMessage(mode),
@@ -1807,7 +1810,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
     return finish({
       status: 'auth_error', mode, billing,
       message: authNeededMessage(mode),
-      rawStderrTail: (r.stderr || '').slice(-500) || undefined,
+      rawStderrTail: (r.stderr || '').slice(-RAW_STDERR_TAIL_CHARS) || undefined,
       filesChanged, worktreePath,
       ...(saysCredentialRefused(r.stderr, r.stdout, parsed.text) ? { credentialRefused: true as const } : {}),
     });
@@ -1820,14 +1823,14 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
     if (refusal) {
       return finish({
         status: 'grok_error', mode, billing, ...refusal,
-        rawStderrTail: (r.stderr || '').slice(-500) || undefined,
+        rawStderrTail: (r.stderr || '').slice(-RAW_STDERR_TAIL_CHARS) || undefined,
         filesChanged, worktreePath,
       });
     }
     return finish({
       status: 'grok_error', mode, billing,
       message: (parsed.text || 'Grok Build가 오류로 종료했습니다.').trim(),
-      rawStderrTail: (r.stderr || '').slice(-500) || undefined,
+      rawStderrTail: (r.stderr || '').slice(-RAW_STDERR_TAIL_CHARS) || undefined,
       filesChanged, worktreePath,
     });
   }
@@ -1845,7 +1848,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
       if (refusal) {
         return finish({
           status: 'grok_error', mode, billing, ...refusal,
-          rawStderrTail: r.stderr.slice(-500) || undefined,
+          rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || undefined,
           filesChanged, worktreePath,
         });
       }
@@ -1883,7 +1886,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
       return finish({
         status: 'auth_error', mode, billing,
         message: authNeededMessage(mode),
-        rawStderrTail: r.stderr.slice(-500) || undefined,
+        rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || undefined,
         filesChanged, worktreePath,
         ...(saysCredentialRefused(r.stderr) ? { credentialRefused: true as const } : {}),
       });
@@ -1894,14 +1897,14 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
     if (refusal) {
       return finish({
         status: 'grok_error', mode, billing, ...refusal,
-        rawStderrTail: r.stderr.slice(-500) || undefined,
+        rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || undefined,
         filesChanged, worktreePath,
       });
     }
     return finish({
       status: 'grok_error', mode, billing,
       message: `Grok Build가 완료되지 않았습니다 (stopReason: ${parsed.stopReason || 'unknown'}). ${parsed.text}`.trim(),
-      rawStderrTail: r.stderr.slice(-500) || undefined,
+      rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || undefined,
       filesChanged, worktreePath,
     });
   }
@@ -2969,35 +2972,59 @@ const FILE_EXTENSIONS: ReadonlySet<string> = new Set([
   'gql', 'proto', 'dart', 'ex', 'exs', 'erl', 'hs', 'ml', 'r', 'jl', 'clj', 'tf', 'hcl', 'lock', 'log', 'patch', 'diff',
   'svg', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'pdf', 'gradle', 'mk', 'cmake', 'nix', 'zig', 'sol',
 ]);
-const CLAIMS_WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|creat(?:e|ed|es|ing)|sav(?:e|ed|es|ing))\b/i;
-const URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
+/**
+ * A93: a claim is a sentence that OPENS with the write and goes on to the file — "Wrote verdict.md", "Created the report in
+ * out/a.md". Any file name beside any write word used to count, so a pass that cited `x.test.ts:338` near "write and exit 0"
+ * was told grok had not written that file, and "Re-read verdict.md after writing" was a claim too. In the 126 passes this
+ * repository's own verify runs had returned (2026-12-23) every true claim had this shape, bar two that named the file first
+ * ("Only verdict.md was created"). Those are missed on purpose: a miss leaves the message as it was, a false warning tells
+ * the caller to doubt good work (v0.2.64).
+ */
+const CLAIM_OPENS = /^(?:write|wrote|create|created|save|saved)\s+(?:(?:the|a|an|its|new|full|final|file|files|report|results?|verdict|summary|notes|output|to|in|into|as|at)\s+){0,6}/i;
+/** A line break, or a mark before a space — so `verdict.md` stays whole. */
+const SENTENCE_END = /[.;!?](?=\s)|\n/;
+/** More files count only when the list runs to the end of the sentence: "Created a.ts, b.ts:12 shows it" wrote one. */
+const NEXT_IN_LIST = /^[`'"*)]*(?:,\s*(?:and\s+)?|\s+and\s+)/i;
+const LIST_ENDS = /^[`'"*)]*[.;!?]?\s*$/;
 /**
  * A name with an extension (a letter, then up to seven more), optionally inside a path; the extension is checked after. A
  * drive (`C:` before a separator) and a home `~` stay part of the name — cut there, `C:\…\verdict.md` was claimed as the
- * rooted `\…\verdict.md` (PR review, Cursor Bugbot). A word before a colon is not a drive: `Note:b.md` names `b.md`.
+ * rooted `\…\verdict.md` (PR review, Cursor Bugbot).
  */
-const NAMED_FILE = /(?:\b[A-Za-z]:(?=[\\/]))?[\w.\\/~-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
+const NAMED_FILE = /^[`'"*(]*((?:[A-Za-z]:(?=[\\/]))?[\w.\\/~-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b)/;
+/** What follows the name in the same word: `:338` cites a line of the file, and `://` makes the word an address. */
+const NOT_THE_FILE = /^(?::\d|[^\s,]*:\/\/)/;
 
-/** The files a verify run's self-check says it wrote: `pass` items that name a write and a file. */
+/** The files a verify run's self-check says it wrote (A93). */
 export function claimedWrites(report: VerifyReport): string[] {
-  const names: string[] = [];
+  const names = new Set<string>();
   for (const c of report.checklist) {
-    const text = `${c.item} ${c.note}`;
-    if (c.result !== 'pass' || !CLAIMS_WRITE.test(text)) continue;
-    for (const m of text.replace(URL_TOKEN, ' ').matchAll(NAMED_FILE)) {
-      const name = m[0];
-      if (!FILE_EXTENSIONS.has(m[1].toLowerCase()) || NOT_FILE_NAMES.has(name.toLowerCase())) continue;
-      if (!names.includes(name)) names.push(name);
+    if (c.result !== 'pass') continue;
+    for (const sentence of [c.item, c.note].flatMap((text) => text.split(SENTENCE_END))) {
+      const said = sentence.trimStart();
+      const opens = CLAIM_OPENS.exec(said);
+      if (!opens) continue;
+      const listed: string[] = [];
+      let rest = said.slice(opens[0].length);
+      for (let m = NAMED_FILE.exec(rest); m; m = NAMED_FILE.exec(rest)) {
+        rest = rest.slice(m[0].length);
+        const file = FILE_EXTENSIONS.has(m[2].toLowerCase()) && !NOT_FILE_NAMES.has(m[1].toLowerCase())
+          && !NOT_THE_FILE.test(rest) && !m[1].includes('://');
+        listed.push(file ? m[1] : '');
+        const next = NEXT_IN_LIST.exec(rest);
+        if (!next) break;
+        rest = rest.slice(next[0].length);
+      }
+      for (const name of LIST_ENDS.test(rest) ? listed : listed.slice(0, 1)) if (name) names.add(name);
     }
   }
-  return names;
+  return [...names];
 }
 
 /**
  * Whether a claimed name is one grok's record says it wrote (the path ends in it, at a segment boundary) or is on disk in a
  * folder it worked in. A leading home segment (`~`, `~alice` — a home folder, whatever it is called), `./` or separator is
- * dropped before the record comparison: whatever the pattern could not take in front of a name (`$HOME/`,
- * `%USERPROFILE%\`) leaves a separator, and a rooted name no written path ends in after a `/` would warn about a write the
+ * dropped before the record comparison: a rooted name no written path ends in after a `/` would warn about a write the
  * record shows. That makes the comparison looser — a missed warning leaves the message as it was before this check, a
  * false one tells the caller to doubt a write grok made.
  */
@@ -3225,7 +3252,7 @@ export async function runDelegate(
     return {
       status: 'grok_error', mode, billing,
       message: startFailureMessage(effectiveCwd, r.stderr),
-      rawStderrTail: r.stderr.slice(-500) || undefined,
+      rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || undefined,
       worktreePath,
     };
   }

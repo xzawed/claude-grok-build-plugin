@@ -9,6 +9,13 @@
  */
 
 /**
+ * The arguments, after `git -C <folder>`, whose output these readers take. Without -uall an untracked folder is one
+ * `?? dir/` entry and the files in it are invisible. Four call sites spelled the list out: one lacked -z and quotepath
+ * (A92), and one losing -uall passed every test (audit 2026-12-23).
+ */
+export const STATUS_ARGS: readonly string[] = ['-c', 'core.quotepath=false', 'status', '--porcelain', '-z', '-uall'];
+
+/**
  * Entry fields: two status columns (X = index, Y = work tree), a space, the path. A rename or copy
  * is followed by ONE more field holding the original path, which is not an entry of its own.
  *

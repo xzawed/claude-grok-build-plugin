@@ -1014,6 +1014,63 @@ describe('diffGrokWorktree diffStat (audit: blind to staged and untracked)', () 
   }, 60_000);
 });
 
+// A92 (docs/10, reproduced on the v0.2.67 bundle 2026-12-23): `filesChanged` said 한글.txt while `diffStat` and the remove
+// refusal said "\\355\\225\\234…" — git C-quotes such a name unless core.quotepath=false goes with the call.
+describe('A92, A95 — worktree answers read by a person', () => {
+  const repo = (commit: boolean) => {
+    const dir = mkdtempSync(join(tmpdir(), 'grok-wt-names-'));
+    const git = (...args: string[]) => execFileSync('git', ['-C', dir, ...args], { encoding: 'utf8', stdio: 'pipe' });
+    git('init', '-q');
+    git('config', 'core.quotepath', 'true'); // the default, whatever this machine's own config says
+    writeFileSync(join(dir, '한글.txt'), 'one\n');
+    if (commit) {
+      git('add', '-A');
+      git('-c', 'user.email=a@b', '-c', 'user.name=t', 'commit', '-qm', 'init');
+      writeFileSync(join(dir, '한글.txt'), 'two\n');
+      writeFileSync(join(dir, '새 파일.txt'), 'new\n');
+    }
+    return dir;
+  };
+
+  it('diffStat names a non-ASCII file as filesChanged does, in the tracked-only fallback too', async () => {
+    const dir = repo(true);
+    try {
+      const r = await diffGrokWorktree(dir);
+      expect(r.filesChanged.sort()).toEqual(['새 파일.txt', '한글.txt']);
+      expect(r.diffStat).toContain('한글.txt');
+      expect(r.diffStat).toContain('새 파일.txt');
+      const fallback = await diffGrokWorktree(dir, {
+        captureGit: async (args, opts) => {
+          if (args.includes('read-tree')) throw new Error('no index');
+          return runGitBounded(args, undefined, opts?.env);
+        },
+      });
+      expect(fallback.diffStat).toContain('한글.txt');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  it('the remove refusal names it too', async () => {
+    const dir = repo(true);
+    try {
+      const r = await removeGrokWorktree(dir, dir, { baseDir: dirname(dir), runGit: async () => { throw new Error('must not run'); } });
+      expect(r.ok).toBe(false);
+      expect(r.message).toContain(' — 한글.txt, 새 파일.txt. ');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+
+  // A95: the list was read, then thrown away because the stat has no HEAD to compare with.
+  it('a repository without a commit still returns the file list, and says the stat is missing', async () => {
+    const dir = repo(false);
+    try {
+      const r = await diffGrokWorktree(dir);
+      expect(r.ok).toBe(true);
+      expect(r.filesChanged).toEqual(['한글.txt']);
+      expect(r.diffStat).toBeUndefined();
+      expect(r.message).toContain('diffStat');
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  }, 60_000);
+});
+
 describe('pruneGrokWorktrees unknown dirty state (audit: undefined read as clean)', () => {
   // The catch deliberately leaves `dirty` undefined rather than guessing "clean", but both
   // consumers tested `if (c.dirty)` — so the one state meaning "unknown" was the one that
@@ -1054,7 +1111,7 @@ describe('pruneGrokWorktrees unknown dirty state (audit: undefined read as clean
 describe('A4 — remove must not silently destroy unapplied work', () => {
   const dirtyDeps = (over: Record<string, unknown> = {}) => ({
     gitEntryKind: () => 'file',
-    captureGit: async () => ({ stdout: [" M a.ts", "?? new.ts", ""].join(String.fromCharCode(10)), stderr: "" }),
+    captureGit: async () => ({ stdout: [" M a.ts", "?? new.ts", ""].join(String.fromCharCode(0)), stderr: "" }),
     ...over,
   });
 
@@ -1069,6 +1126,18 @@ describe('A4 — remove must not silently destroy unapplied work', () => {
     expect(r.ok).toBe(false);
     expect(calls.some((c) => c.includes('remove')), 'nothing may be deleted').toBe(false);
     expect(r.message).toMatch(/force/);
+  });
+
+  it('refuses on output it cannot take apart: dirty is "git said anything", not "a path was parsed"', async () => {
+    const baseDir = mkdtempSync(join(tmpdir(), 'grok-base-'));
+    const wt = join(baseDir, 'w1');
+    mkdirSync(wt);
+    const calls: string[][] = [];
+    const r = await removeGrokWorktree('/abs/repo', wt, dirtyDeps({
+      baseDir, captureGit: async () => ({ stdout: '??', stderr: '' }), runGit: async (a: string[]) => { calls.push(a); },
+    }) as never);
+    expect(r.ok).toBe(false);
+    expect(calls).toEqual([]);
   });
 
   it('names what would be lost, so the caller can decide', async () => {

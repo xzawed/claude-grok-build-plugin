@@ -373,9 +373,10 @@ resume한 두 실행에서 grok이 앞 실행의 턴 줄까지 기록에서 잃�
 - **git으로 읽지 못한 폴더.** HEAD를 읽지 못한 폴더가 있고(`committed`가 없다 — 저장소가 아니거나 커밋이 없거나 git이 실패했다) 기록을
   읽었으면, timeout이 아닌 결말의 `message`가 `filesWritten`을 가리킨다(쓰기가 없으면 "기록에 grok의 쓰기·편집 도구 호출이 없었다") —
   기록이 보지 못하는 것(셸·MCP·하위 에이전트)도 함께 말한다. 기록을 읽지 못했으면 문장을 붙이지 않는다(가리킬 `filesWritten`이 없다).
-- **verify 자기점검 경고.** 끝난 verify에서, 기록을 읽었고 `verification.checklist`의 `pass` 항목이(항목과 note) 쓰기 동사(write·wrote·
-  written·create·created·save·saved 등)와 파일 이름(알려진 확장자 — 코드 이름 `path.join`·`expect.toEqual`과 `console.log` 따위는
-  빼고, URL은 지운다. 구분자 앞의 드라이브 `C:`와 `~`는 이름에 든다)을 함께 담았는데 그 이름이 `filesWritten`의 어느 경로의 끝(경로 마디
+- **verify 자기점검 경고.** 끝난 verify에서, 기록을 읽었고 `verification.checklist`의 `pass` 항목이 파일을 썼다고 말하는데 — 항목이나
+  note의 한 문장이 쓰기 동사(write·wrote·create·created·save·saved)로 시작하고 파일 이름(알려진 확장자 — 코드 이름 `path.join`·`expect.toEqual`과
+  `console.log` 따위는 뺀다. 구분자 앞의 드라이브 `C:`와 `~`는 이름에 든다)이 그 목적어로 이어질 때다. 뒤따르는 이름은 쉼표·and 목록이 문장
+  끝까지 갈 때만 세고, 줄 인용(`x.ts:12`)과 주소는 세지 않는다(A93, v0.2.68 — 놓치는 쪽을 택한다) — 그 이름이 `filesWritten`의 어느 경로의 끝(경로 마디
   경계에서, 구분자 무관, win32는 대소문자 무관, 이름 앞의 홈 마디 `~`·`~user`와 `./`·구분자는 떼고)도 아니고 작업
   폴더(또는 절대 경로)에도 없으면, `message`가 그 이름(셋까지)을 대며 확인되지 않았다고 경고한다. status는 `completed` 그대로다.
   근거: 실제 verify에서 파일 본문을 붙인 요청이 쓰기 호출도 파일도 없이 verdict.md를 썼다고 `pass`했다(2026-12-21, 변형 C).
@@ -745,7 +746,8 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
 
 - **Input:** `{ action: "list"|"diff"|"apply"|"remove"|"prune"|"grok_du"|"grok_gc_preview", cwd: string, worktree_path?: string, max_age_days?: number, apply?: boolean, force?: boolean }`
 - **list** — `git worktree list --porcelain` (cwd 절대경로 필수)
-- **diff** — worktree uncommitted 파일 + `diff --stat`
+- **diff** — worktree uncommitted 파일 + `diff --stat`. 통계만 만들지 못하면(커밋이 없는 저장소) 목록은 그대로 `ok: true`로 돌려주고
+  `message`가 까닭을 말한다(A95)
 - **apply** — worktree에서 `git add -A` 후 `diff --cached`(untracked 신규 파일 포함)를
   cwd에 `git apply --check` → `git apply` (worktree는 즉시 `reset HEAD`; 커밋 안 함)
 - **remove** — 커밋되지 않았거나 상태를 읽을 수 없는 worktree는 `force: true`가 아니면 **거절**한다.
@@ -878,7 +880,7 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
   stdoutTail?: string;      // stdout 끝부분만 (전체 덤프 금지 — 토큰 절약, 컷 4,000자)
   stdoutTruncated?: boolean;   // stdoutTail이 잘린 "꼬리"인지 (v0.2.14~)
   stdoutTotalChars?: number;   // 잘렸을 때 원본 전체 길이 (v0.2.14~)
-  stdoutKept?: "head" | "tail";  // 잘렸을 때 어느 쪽을 남겼는지 (v0.2.21~ — inspect/help는 head)
+  stdoutKept?: "head" | "tail";  // 잘렸을 때 어느 쪽을 남겼는지 (v0.2.21~ — inspect/help는 head, 앞에 스위치가 와도(A94); 프롬프트 실행은 tail)
   stdoutCutShort?: boolean;    // 출력이 글 중간에서 끝날 수 있음 — 캡에 걸렸거나(읽은 것과 상관없이 — grok을 죽였다), grok이
                                // 끝난 뒤 유예가 지나도록 grok이 띄운 것이 stdout을 쥐었다(A41; stderr만 쥔 것은 해당하지 않는다) (v0.2.36~)
   stderrTail?: string;      // stderr 끝부분만

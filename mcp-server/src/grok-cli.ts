@@ -653,6 +653,8 @@ export interface GrokCliResult {
  * 4000-char slice is under 5% and does not parse as JSON.
  */
 export const STDOUT_TAIL_CHARS = 4000;
+/** What a call without timeout_ms gets; the tool description states it. */
+export const GROK_CLI_DEFAULT_TIMEOUT_MS = 60_000;
 /** Ceiling for an explicit max_chars. Big enough for `inspect --json` (~81 KB), and no bigger. */
 export const MAX_STDOUT_CHARS = 100_000;
 
@@ -666,11 +668,17 @@ export const MAX_STDOUT_CHARS = 100_000;
  * and `grok --help` lost its head to this rule in the very session that fixed it.
  *
  * Everything else keeps the tail, because a command log ends with its outcome.
+ *
+ * A94: read with parseGrokArgs, so a switch in front (`--debug inspect`, `-c inspect`, `-vh`) does not lose the head. A
+ * run that only prints help or its version keeps it whatever else it carries. A flag no table knows may have taken the word
+ * as its value, a word after a leading `--` is the prompt, and in a run that sends one it is part of it: all keep the tail.
  */
 export function keepsHead(args: string[]): boolean {
-  if (args.some((a) => a === '--help' || a === '-h')) return true;
-  const { positionals, subcommandCertain } = grokPositionals(args);
-  if (!subcommandCertain || positionals.length === 0) return false;
+  const parse = parseGrokArgs(args);
+  const { positionals, separator, unknownFlags, printsAndExits } = parse;
+  if (printsAndExits) return true;
+  if (promptRunOf(args, parse) !== undefined) return false;
+  if (unknownFlags.length > 0 || separator?.positionalsBefore === 0) return false;
   return positionals[0] === 'inspect' || positionals[0] === 'help';
 }
 
@@ -1023,7 +1031,7 @@ export async function runGrokCli(
       message: `디렉토리가 존재하지 않습니다: ${opts.cwd}`,
     };
   }
-  const timeoutMs = opts.timeoutMs ?? 60000;
+  const timeoutMs = opts.timeoutMs ?? GROK_CLI_DEFAULT_TIMEOUT_MS;
   const keep: 'head' | 'tail' = keepsHead(args) ? 'head' : 'tail';
   const maxChars = resolveMaxChars(opts.maxChars);
   const env = buildGrokEnv(mode, deps.env);

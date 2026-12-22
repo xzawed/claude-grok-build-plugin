@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.67";
+  return "0.2.68";
 }
 
 // src/auth.ts
@@ -23163,6 +23163,7 @@ import { homedir as homedir3, tmpdir } from "node:os";
 import { basename, dirname as dirname3, isAbsolute, join as join5, resolve, sep } from "node:path";
 
 // src/git-porcelain.ts
+var STATUS_ARGS = ["-c", "core.quotepath=false", "status", "--porcelain", "-z", "-uall"];
 function* entries(zOutput) {
   const fields = zOutput.split("\0");
   for (let i = 0; i < fields.length; i++) {
@@ -23325,6 +23326,7 @@ async function listRepoWorktrees(cwd, deps = {}) {
     };
   }
 }
+var PLAIN_NAMES = ["-c", "core.quotepath=false"];
 async function captureDiffStat(worktreePath, capture) {
   let dir;
   try {
@@ -23332,10 +23334,10 @@ async function captureDiffStat(worktreePath, capture) {
     const env = { GIT_INDEX_FILE: join5(dir, "index") };
     await capture(["-C", worktreePath, "read-tree", "HEAD"], { env });
     await capture(["-C", worktreePath, "add", "-A"], { env });
-    const { stdout } = await capture(["-C", worktreePath, "diff", "--cached", "--stat", "HEAD"], { env });
+    const { stdout } = await capture(["-C", worktreePath, ...PLAIN_NAMES, "diff", "--cached", "--stat", "HEAD"], { env });
     return stdout;
   } catch {
-    const { stdout } = await capture(["-C", worktreePath, "diff", "HEAD", "--stat"]);
+    const { stdout } = await capture(["-C", worktreePath, ...PLAIN_NAMES, "diff", "HEAD", "--stat"]);
     return stdout;
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -23353,20 +23355,22 @@ async function diffGrokWorktree(worktreePath, deps = {}) {
       // `worktree apply` (add -A) enumerates in full — one tool disagreeing with itself.
       "-C",
       worktreePath,
-      "-c",
-      "core.quotepath=false",
-      "status",
-      "--porcelain",
-      "-z",
-      "-uall"
+      ...STATUS_ARGS
     ]);
     const filesChanged = parsePorcelain(zStatus);
-    const stat = await captureDiffStat(worktreePath, capture);
+    let stat = "";
+    let message;
+    try {
+      stat = await captureDiffStat(worktreePath, capture);
+    } catch (e) {
+      message = `diffStat\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uCEE4\uBC0B\uC774 \uC5C6\uB294 \uC800\uC7A5\uC18C\uC5D0\uB294 \uBE44\uAD50\uD560 HEAD\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4) \u2014 filesChanged\uB294 \uC815\uC0C1\uC785\uB2C8\uB2E4: ${e instanceof Error ? e.message : String(e)}`;
+    }
     return {
       ok: true,
       worktreePath,
       filesChanged,
-      diffStat: (stat || "").trim() || void 0
+      diffStat: stat.trim() || void 0,
+      ...message ? { message } : {}
     };
   } catch (e) {
     return {
@@ -23468,12 +23472,8 @@ async function worktreeDirtyState(worktreePath, deps) {
   const entryKind = deps.gitEntryKind ?? defaultGitEntryKind;
   if (entryKind(worktreePath) === "none") return { dirty: void 0, entries: [] };
   try {
-    const { stdout } = await capture(["-C", worktreePath, "status", "--porcelain", "-uall"]);
-    const lines = stdout.split(String.fromCharCode(10)).map((l) => l.trim()).filter((l) => l.length > 0);
-    return {
-      dirty: lines.length > 0,
-      entries: lines.slice(0, 10).map((l) => l.replace(/^[^ ]+ +/, String()))
-    };
+    const { stdout } = await capture(["-C", worktreePath, ...STATUS_ARGS]);
+    return { dirty: stdout.length > 0, entries: parsePorcelain(stdout).slice(0, 10) };
   } catch {
     return { dirty: void 0, entries: [] };
   }
@@ -24289,7 +24289,7 @@ var defaultGitChangedFiles = async (cwd) => {
   try {
     const { stdout } = await execFileAsync2(
       "git",
-      ["-C", cwd, "-c", "core.quotepath=false", "status", "--porcelain", "-z", "-uall"],
+      ["-C", cwd, ...STATUS_ARGS],
       { encoding: "utf8", timeout: 1e4, maxBuffer: 16 * 1024 * 1024 }
     );
     return parsePorcelain(stdout);
@@ -24305,7 +24305,7 @@ var defaultGitDirtyFingerprint = async (cwd, maxUntrackedFiles = UNTRACKED_HASH_
     const [status, diff, top] = await Promise.all([
       execFileAsync2(
         "git",
-        ["-C", cwd, "-c", "core.quotepath=false", "status", "--porcelain", "-z", "-uall"],
+        ["-C", cwd, ...STATUS_ARGS],
         { encoding: "utf8", timeout: 1e4, maxBuffer: 16 * 1024 * 1024 }
       ),
       execFileAsync2(
@@ -24634,6 +24634,7 @@ function timeoutMessage(timeoutMs, next, recordRead, defaultMs) {
   const marks = ["\u2460", "\u2461", "\u2462", "\u2463"];
   return `${happened}${kept} \uB2E4\uC74C \uC218: ${moves.map((m, i) => `${marks[i]} ${m}.`).join(" ")}`;
 }
+var RAW_STDERR_TAIL_CHARS = 500;
 function tailText(s, max) {
   if (s.length <= max) return s;
   let cut = s.slice(s.length - max);
@@ -24691,7 +24692,7 @@ function classifySpawnResult(r, input, ctx) {
       mode,
       billing,
       message: signInStartedMessage(mode),
-      ...r.stderr ? { rawStderrTail: r.stderr.slice(-500) } : {},
+      ...r.stderr ? { rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) } : {},
       filesChanged,
       worktreePath
     });
@@ -24703,7 +24704,7 @@ function classifySpawnResult(r, input, ctx) {
         mode,
         billing,
         message: authNeededMessage(mode, { timedOutDeviceFlow: true }),
-        rawStderrTail: (r.stderr || "").slice(-500),
+        rawStderrTail: (r.stderr || "").slice(-RAW_STDERR_TAIL_CHARS),
         filesChanged,
         worktreePath
       });
@@ -24723,7 +24724,7 @@ function classifySpawnResult(r, input, ctx) {
   try {
     parsed = parseGrokResult(r.stdout);
   } catch {
-    const tail = (r.stderr || r.stdout).slice(-500);
+    const tail = (r.stderr || r.stdout).slice(-RAW_STDERR_TAIL_CHARS);
     if (looksLikeAuthFailure(r.stderr, r.stdout)) {
       return handle({
         status: "auth_error",
@@ -24789,7 +24790,7 @@ function classifySpawnResult(r, input, ctx) {
       mode,
       billing,
       message: authNeededMessage(mode),
-      rawStderrTail: (r.stderr || "").slice(-500) || void 0,
+      rawStderrTail: (r.stderr || "").slice(-RAW_STDERR_TAIL_CHARS) || void 0,
       filesChanged,
       worktreePath,
       ...saysCredentialRefused(r.stderr, r.stdout, parsed.text) ? { credentialRefused: true } : {}
@@ -24803,7 +24804,7 @@ function classifySpawnResult(r, input, ctx) {
         mode,
         billing,
         ...refusal2,
-        rawStderrTail: (r.stderr || "").slice(-500) || void 0,
+        rawStderrTail: (r.stderr || "").slice(-RAW_STDERR_TAIL_CHARS) || void 0,
         filesChanged,
         worktreePath
       });
@@ -24813,7 +24814,7 @@ function classifySpawnResult(r, input, ctx) {
       mode,
       billing,
       message: (parsed.text || "Grok Build\uAC00 \uC624\uB958\uB85C \uC885\uB8CC\uD588\uC2B5\uB2C8\uB2E4.").trim(),
-      rawStderrTail: (r.stderr || "").slice(-500) || void 0,
+      rawStderrTail: (r.stderr || "").slice(-RAW_STDERR_TAIL_CHARS) || void 0,
       filesChanged,
       worktreePath
     });
@@ -24828,7 +24829,7 @@ function classifySpawnResult(r, input, ctx) {
           mode,
           billing,
           ...refusal2,
-          rawStderrTail: r.stderr.slice(-500) || void 0,
+          rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || void 0,
           filesChanged,
           worktreePath
         });
@@ -24861,7 +24862,7 @@ function classifySpawnResult(r, input, ctx) {
         mode,
         billing,
         message: authNeededMessage(mode),
-        rawStderrTail: r.stderr.slice(-500) || void 0,
+        rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || void 0,
         filesChanged,
         worktreePath,
         ...saysCredentialRefused(r.stderr) ? { credentialRefused: true } : {}
@@ -24874,7 +24875,7 @@ function classifySpawnResult(r, input, ctx) {
         mode,
         billing,
         ...refusal2,
-        rawStderrTail: r.stderr.slice(-500) || void 0,
+        rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || void 0,
         filesChanged,
         worktreePath
       });
@@ -24884,7 +24885,7 @@ function classifySpawnResult(r, input, ctx) {
       mode,
       billing,
       message: `Grok Build\uAC00 \uC644\uB8CC\uB418\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 (stopReason: ${parsed.stopReason || "unknown"}). ${parsed.text}`.trim(),
-      rawStderrTail: r.stderr.slice(-500) || void 0,
+      rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || void 0,
       filesChanged,
       worktreePath
     });
@@ -25515,21 +25516,34 @@ var FILE_EXTENSIONS = /* @__PURE__ */ new Set([
   "zig",
   "sol"
 ]);
-var CLAIMS_WRITE = /\b(?:writ(?:e|es|ing|ten)|wrote|creat(?:e|ed|es|ing)|sav(?:e|ed|es|ing))\b/i;
-var URL_TOKEN = /\b[a-z][a-z0-9+.-]*:\/\/\S+/gi;
-var NAMED_FILE = /(?:\b[A-Za-z]:(?=[\\/]))?[\w.\\/~-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b/g;
+var CLAIM_OPENS = /^(?:write|wrote|create|created|save|saved)\s+(?:(?:the|a|an|its|new|full|final|file|files|report|results?|verdict|summary|notes|output|to|in|into|as|at)\s+){0,6}/i;
+var SENTENCE_END = /[.;!?](?=\s)|\n/;
+var NEXT_IN_LIST = /^[`'"*)]*(?:,\s*(?:and\s+)?|\s+and\s+)/i;
+var LIST_ENDS = /^[`'"*)]*[.;!?]?\s*$/;
+var NAMED_FILE = /^[`'"*(]*((?:[A-Za-z]:(?=[\\/]))?[\w.\\/~-]*\w\.([A-Za-z][A-Za-z0-9]{0,7})\b)/;
+var NOT_THE_FILE = /^(?::\d|[^\s,]*:\/\/)/;
 function claimedWrites(report) {
-  const names = [];
+  const names = /* @__PURE__ */ new Set();
   for (const c of report.checklist) {
-    const text = `${c.item} ${c.note}`;
-    if (c.result !== "pass" || !CLAIMS_WRITE.test(text)) continue;
-    for (const m of text.replace(URL_TOKEN, " ").matchAll(NAMED_FILE)) {
-      const name = m[0];
-      if (!FILE_EXTENSIONS.has(m[1].toLowerCase()) || NOT_FILE_NAMES.has(name.toLowerCase())) continue;
-      if (!names.includes(name)) names.push(name);
+    if (c.result !== "pass") continue;
+    for (const sentence of [c.item, c.note].flatMap((text) => text.split(SENTENCE_END))) {
+      const said = sentence.trimStart();
+      const opens = CLAIM_OPENS.exec(said);
+      if (!opens) continue;
+      const listed = [];
+      let rest = said.slice(opens[0].length);
+      for (let m = NAMED_FILE.exec(rest); m; m = NAMED_FILE.exec(rest)) {
+        rest = rest.slice(m[0].length);
+        const file = FILE_EXTENSIONS.has(m[2].toLowerCase()) && !NOT_FILE_NAMES.has(m[1].toLowerCase()) && !NOT_THE_FILE.test(rest) && !m[1].includes("://");
+        listed.push(file ? m[1] : "");
+        const next = NEXT_IN_LIST.exec(rest);
+        if (!next) break;
+        rest = rest.slice(next[0].length);
+      }
+      for (const name of LIST_ENDS.test(rest) ? listed : listed.slice(0, 1)) if (name) names.add(name);
     }
   }
-  return names;
+  return [...names];
 }
 function shownWritten(name, written, dirs, platform) {
   const norm = (p) => {
@@ -25660,7 +25674,7 @@ async function runDelegate(mode, input, deps = {}) {
       mode,
       billing,
       message: startFailureMessage(effectiveCwd, r.stderr),
-      rawStderrTail: r.stderr.slice(-500) || void 0,
+      rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || void 0,
       worktreePath
     };
   }
@@ -26115,11 +26129,14 @@ function promptGrokSends(args) {
   return [...words.slice(0, before), ...value, ...words.slice(before)].join(" ");
 }
 var STDOUT_TAIL_CHARS = 4e3;
+var GROK_CLI_DEFAULT_TIMEOUT_MS = 6e4;
 var MAX_STDOUT_CHARS = 1e5;
 function keepsHead(args) {
-  if (args.some((a) => a === "--help" || a === "-h")) return true;
-  const { positionals, subcommandCertain } = grokPositionals(args);
-  if (!subcommandCertain || positionals.length === 0) return false;
+  const parse2 = parseGrokArgs(args);
+  const { positionals, separator, unknownFlags, printsAndExits } = parse2;
+  if (printsAndExits) return true;
+  if (promptRunOf(args, parse2) !== void 0) return false;
+  if (unknownFlags.length > 0 || separator?.positionalsBefore === 0) return false;
   return positionals[0] === "inspect" || positionals[0] === "help";
 }
 function resolveMaxChars(requested) {
@@ -26286,7 +26303,7 @@ async function runGrokCli(mode, args, deps, opts = {}) {
       message: `\uB514\uB809\uD1A0\uB9AC\uAC00 \uC874\uC7AC\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${opts.cwd}`
     };
   }
-  const timeoutMs = opts.timeoutMs ?? 6e4;
+  const timeoutMs = opts.timeoutMs ?? GROK_CLI_DEFAULT_TIMEOUT_MS;
   const keep = keepsHead(args) ? "head" : "tail";
   const maxChars = resolveMaxChars(opts.maxChars);
   const env = buildGrokEnv(mode, deps.env);
@@ -26553,58 +26570,36 @@ function routeTask(input) {
       safetyNotes
     };
   }
+  const planFirst = (...reasons2) => ({
+    risk: "MEDIUM",
+    worker: "plan_then_grok",
+    reasons: reasons2,
+    suggestedTool: "grok_build_plan",
+    suggestedFlags: { worktree: true },
+    safetyNotes
+  });
   if (s.destructive || s.production) {
-    return {
-      risk: "MEDIUM",
-      worker: "plan_then_grok",
-      reasons: [
-        s.destructive ? "\uB418\uB3CC\uB9B4 \uC218 \uC5C6\uB294 \uC791\uC5C5(\uC0AD\uC81C/\uB4DC\uB86D/\uCD08\uAE30\uD654)\uC774 \uD3EC\uD568\uB3FC \uC788\uC2B5\uB2C8\uB2E4 \u2014 plan\uC73C\uB85C \uBC94\uC704\uB97C \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694." : "\uC6B4\uC601/\uC2E4\uC11C\uBC84 \uB300\uC0C1\uC73C\uB85C \uC77D\uD799\uB2C8\uB2E4 \u2014 plan\uC73C\uB85C \uBC94\uC704\uB97C \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694.",
-        "\uB300\uB7C9 \uC791\uC5C5 \uC2E0\uD638\uAC00 \uC788\uC5B4\uB3C4 \uC774 \uBD84\uB958\uB294 \uB0AE\uC544\uC9C0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4."
-      ],
-      suggestedTool: "grok_build_plan",
-      suggestedFlags: { worktree: true },
-      safetyNotes
-    };
+    return planFirst(
+      s.destructive ? "\uB418\uB3CC\uB9B4 \uC218 \uC5C6\uB294 \uC791\uC5C5(\uC0AD\uC81C/\uB4DC\uB86D/\uCD08\uAE30\uD654)\uC774 \uD3EC\uD568\uB3FC \uC788\uC2B5\uB2C8\uB2E4 \u2014 plan\uC73C\uB85C \uBC94\uC704\uB97C \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694." : "\uC6B4\uC601/\uC2E4\uC11C\uBC84 \uB300\uC0C1\uC73C\uB85C \uC77D\uD799\uB2C8\uB2E4 \u2014 plan\uC73C\uB85C \uBC94\uC704\uB97C \uBA3C\uC800 \uD655\uC778\uD558\uC138\uC694.",
+      "\uB300\uB7C9 \uC791\uC5C5 \uC2E0\uD638\uAC00 \uC788\uC5B4\uB3C4 \uC774 \uBD84\uB958\uB294 \uB0AE\uC544\uC9C0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4."
+    );
   }
   const lowCount = countTrue(s, LOW_KEYS);
   const metered = !!input.meteredBilling;
   if (lowCount === 0) {
-    return {
-      risk: "MEDIUM",
-      worker: "plan_then_grok",
-      reasons: [
-        "\uBA85\uD655\uD55C \uC800\uC704\uD5D8/\uB300\uB7C9 \uC2E0\uD638\uAC00 \uC5C6\uC5B4 \uC911\uAC04 \uC704\uD5D8\uC73C\uB85C \uBD84\uB958\uD588\uC2B5\uB2C8\uB2E4.",
-        "\uBA3C\uC800 plan\uC73C\uB85C \uC811\uADFC\uC744 \uBCF8 \uB4A4, \uC801\uD569\uD560 \uB54C\uB9CC \uC704\uC784\uD558\uC138\uC694."
-      ],
-      suggestedTool: "grok_build_plan",
-      suggestedFlags: { worktree: true },
-      safetyNotes
-    };
+    return planFirst(
+      "\uBA85\uD655\uD55C \uC800\uC704\uD5D8/\uB300\uB7C9 \uC2E0\uD638\uAC00 \uC5C6\uC5B4 \uC911\uAC04 \uC704\uD5D8\uC73C\uB85C \uBD84\uB958\uD588\uC2B5\uB2C8\uB2E4.",
+      "\uBA3C\uC800 plan\uC73C\uB85C \uC811\uADFC\uC744 \uBCF8 \uB4A4, \uC801\uD569\uD560 \uB54C\uB9CC \uC704\uC784\uD558\uC138\uC694."
+    );
   }
   if (metered && lowCount < 2) {
-    return {
-      risk: "MEDIUM",
-      worker: "plan_then_grok",
-      reasons: [
-        "\uC885\uB7C9\uC81C(API) \uACFC\uAE08 \uCEE8\uD14D\uC2A4\uD2B8\uC5D0\uC11C\uB294 \uC704\uC784 \uAE30\uC900\uC744 \uB354 \uC5C4\uACA9\uD788 \uC801\uC6A9\uD569\uB2C8\uB2E4.",
-        "LOW \uC2E0\uD638\uAC00 \uCDA9\uBD84\uD558\uC9C0 \uC54A\uC544 plan \uD6C4 \uD310\uB2E8\uC774 \uC548\uC804\uD569\uB2C8\uB2E4."
-      ],
-      suggestedTool: "grok_build_plan",
-      suggestedFlags: { worktree: true },
-      safetyNotes
-    };
+    return planFirst(
+      "\uC885\uB7C9\uC81C(API) \uACFC\uAE08 \uCEE8\uD14D\uC2A4\uD2B8\uC5D0\uC11C\uB294 \uC704\uC784 \uAE30\uC900\uC744 \uB354 \uC5C4\uACA9\uD788 \uC801\uC6A9\uD569\uB2C8\uB2E4.",
+      "LOW \uC2E0\uD638\uAC00 \uCDA9\uBD84\uD558\uC9C0 \uC54A\uC544 plan \uD6C4 \uD310\uB2E8\uC774 \uC548\uC804\uD569\uB2C8\uB2E4."
+    );
   }
   if (lowCount === 1 && !s.bulk && !s.lowRiskDomain) {
-    return {
-      risk: "MEDIUM",
-      worker: "plan_then_grok",
-      reasons: [
-        "LOW \uC2E0\uD638\uAC00 \uC57D\uD569\uB2C8\uB2E4 (\uD0D0\uC0C9/\uC881\uC740 \uBC94\uC704\uB9CC). plan \uD6C4 \uC704\uC784\uC744 \uAD8C\uC7A5\uD569\uB2C8\uB2E4."
-      ],
-      suggestedTool: "grok_build_plan",
-      suggestedFlags: { worktree: true },
-      safetyNotes
-    };
+    return planFirst("LOW \uC2E0\uD638\uAC00 \uC57D\uD569\uB2C8\uB2E4 (\uD0D0\uC0C9/\uC881\uC740 \uBC94\uC704\uB9CC). plan \uD6C4 \uC704\uC784\uC744 \uAD8C\uC7A5\uD569\uB2C8\uB2E4.");
   }
   const reasons = LOW_KEYS.filter((k) => s[k]).map((k) => lowReason(k));
   const useVerify = !!s.lowRiskDomain && !!s.bulk;
@@ -27500,7 +27495,7 @@ function readGrokDu(run, mode, input) {
 }
 var GC_MAX_AGE_DAYS = 36500;
 function previewGrokGc(run, mode, input) {
-  const days = input.maxAgeDays ?? 7;
+  const days = input.maxAgeDays ?? PRUNE_DEFAULT_MAX_AGE_DAYS;
   if (!(Number.isFinite(days) && days > 0 && days <= GC_MAX_AGE_DAYS)) {
     return Promise.resolve(fail(`grok_gc_preview\uC758 max_age_days\uB294 0\uBCF4\uB2E4 \uD06C\uACE0 ${GC_MAX_AGE_DAYS}\uC77C\uAE4C\uC9C0\uC785\uB2C8\uB2E4.`));
   }
@@ -27831,7 +27826,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         action: _enum(["list", "diff", "apply", "remove", "prune", "grok_du", "grok_gc_preview"]).describe("Lifecycle action, or one of the two reads of grok's own home (grok_du, grok_gc_preview)."),
         cwd: string2().describe("Absolute path of the main repository. For grok_du and grok_gc_preview: the folder grok runs in (a relative GROK_HOME resolves there)."),
         worktree_path: string2().optional().describe("Absolute worktree path (required for diff/apply/remove)."),
-        max_age_days: number2().positive().optional().describe(`prune and grok_gc_preview: age threshold in days (default 7; grok_gc_preview takes at most ${GC_MAX_AGE_DAYS}).`),
+        max_age_days: number2().positive().optional().describe(`prune and grok_gc_preview: age threshold in days (default ${PRUNE_DEFAULT_MAX_AGE_DAYS}; grok_gc_preview takes at most ${GC_MAX_AGE_DAYS}).`),
         apply: boolean2().optional().describe("prune only: actually remove. Omitted or false = dry run that only reports candidates."),
         force: boolean2().optional().describe("remove only: delete even though the worktree still holds uncommitted work. This plugin never commits, so that work cannot be recovered \u2014 run diff or apply first.")
       }).strict()
@@ -27926,8 +27921,8 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       inputSchema: object({
         args: array(string2()).min(1).max(GROK_CLI_MAX_ARGS).describe('grok subcommand + args, e.g. ["sessions","list"] or ["inspect","--json"]. At most 256.'),
         cwd: string2().optional().describe("Working directory (absolute)."),
-        timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe("Default 60000. At most 2147483647."),
-        max_chars: number2().int().positive().optional().describe("Raise the stdout budget for this call (default 4000, ceiling 100000). Only worth it when you need a whole document \u2014 `grok inspect --json` measured ~81 KB \u2014 and you accept the token cost.")
+        timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe(`Default ${GROK_CLI_DEFAULT_TIMEOUT_MS}. At most ${MAX_TIMEOUT_MS}.`),
+        max_chars: number2().int().positive().optional().describe(`Raise the stdout budget for this call (default ${STDOUT_TAIL_CHARS}, ceiling ${MAX_STDOUT_CHARS}). Only worth it when you need a whole document \u2014 \`grok inspect --json\` measured ~81 KB \u2014 and you accept the token cost.`)
       }).strict()
     },
     async ({ args, cwd, timeout_ms, max_chars }) => {

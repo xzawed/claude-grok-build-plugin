@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { mkdirSync, realpathSync, writeFileSync, mkdtempSync, rmSync, readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { parsePorcelain } from './git-porcelain.js';
+import { parsePorcelain, STATUS_ARGS } from './git-porcelain.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -276,6 +276,9 @@ export interface DiffWorktreeResult {
   message?: string;
 }
 
+/** A92: without it git C-quotes a non-ASCII name into octal escapes. A git option, so it goes before the subcommand. */
+const PLAIN_NAMES = ['-c', 'core.quotepath=false'];
+
 /**
  * The stat that agrees with the file list beside it.
  *
@@ -295,8 +298,8 @@ export interface DiffWorktreeResult {
  * index, ref or file in the repository is written. It does write loose blob objects for the
  * staged content — unreferenced, and pruned by the next gc — which is the one trace it leaves.
  *
- * Falls back to the tracked-only stat rather than failing the inspection: an unborn HEAD has no
- * tree to read-tree, and that is worth a partial answer, not an error.
+ * Falls back to the tracked-only stat rather than failing the inspection. An unborn HEAD fails both, and this throws:
+ * diffGrokWorktree then answers with the file list and says the stat is missing (A95).
  */
 export async function captureDiffStat(worktreePath: string, capture: GitCapture): Promise<string> {
   // Declared out here so the finally can clean up, but CREATED inside the try: a tmpdir that
@@ -308,10 +311,10 @@ export async function captureDiffStat(worktreePath: string, capture: GitCapture)
     const env = { GIT_INDEX_FILE: join(dir, 'index') };
     await capture(['-C', worktreePath, 'read-tree', 'HEAD'], { env });
     await capture(['-C', worktreePath, 'add', '-A'], { env });
-    const { stdout } = await capture(['-C', worktreePath, 'diff', '--cached', '--stat', 'HEAD'], { env });
+    const { stdout } = await capture(['-C', worktreePath, ...PLAIN_NAMES, 'diff', '--cached', '--stat', 'HEAD'], { env });
     return stdout;
   } catch {
-    const { stdout } = await capture(['-C', worktreePath, 'diff', 'HEAD', '--stat']);
+    const { stdout } = await capture(['-C', worktreePath, ...PLAIN_NAMES, 'diff', 'HEAD', '--stat']);
     return stdout;
   } finally {
     if (dir) rmSync(dir, { recursive: true, force: true });
@@ -331,15 +334,23 @@ export async function diffGrokWorktree(
       // -uall for the same reason delegate.ts uses it: an untracked directory otherwise
       // collapses to one entry, so `worktree diff` under-reports exactly the new files that
       // `worktree apply` (add -A) enumerates in full — one tool disagreeing with itself.
-      '-C', worktreePath, '-c', 'core.quotepath=false', 'status', '--porcelain', '-z', '-uall',
+      '-C', worktreePath, ...STATUS_ARGS,
     ]);
     const filesChanged = parsePorcelain(zStatus);
-    const stat = await captureDiffStat(worktreePath, capture);
+    // A95: the stat needs a HEAD. In a repository without a commit it failed, and took the list just read down with it.
+    let stat = '';
+    let message: string | undefined;
+    try {
+      stat = await captureDiffStat(worktreePath, capture);
+    } catch (e) {
+      message = `diffStat을 만들지 못했습니다(커밋이 없는 저장소에는 비교할 HEAD가 없습니다) — filesChanged는 정상입니다: ${e instanceof Error ? e.message : String(e)}`;
+    }
     return {
       ok: true,
       worktreePath,
       filesChanged,
-      diffStat: (stat || '').trim() || undefined,
+      diffStat: stat.trim() || undefined,
+      ...(message ? { message } : {}),
     };
   } catch (e) {
     return {
@@ -505,12 +516,9 @@ async function worktreeDirtyState(
     // would make `remove` refuse essentially every worktree — a gate that always fires protects
     // nothing and gets forced past out of habit. Grok's OUTPUT is tracked or untracked, and both
     // are listed here.
-    const { stdout } = await capture(['-C', worktreePath, 'status', '--porcelain', '-uall']);
-    const lines = stdout.split(String.fromCharCode(10)).map((l) => l.trim()).filter((l) => l.length > 0);
-    return {
-      dirty: lines.length > 0,
-      entries: lines.slice(0, 10).map((l) => l.replace(/^[^ ]+ +/, String())),
-    };
+    const { stdout } = await capture(['-C', worktreePath, ...STATUS_ARGS]);
+    // Dirty is "git said anything", not "a path was parsed": output this reader cannot take apart must not license a delete.
+    return { dirty: stdout.length > 0, entries: parsePorcelain(stdout).slice(0, 10) };
   } catch {
     return { dirty: undefined, entries: [] };
   }

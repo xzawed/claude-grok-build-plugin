@@ -11,6 +11,7 @@
  * --no-auto-update, the time cap and the sign-in watch (A68). The result there clips stdout, so the read takes the
  * untruncated output through onOutput. No read writes a delegation-history row: a wrong row poisons lastSession (A53).
  */
+import { PRUNE_DEFAULT_MAX_AGE_DAYS } from './worktree.js';
 import type { AuthMode } from './types.js';
 import type { GrokCliResult, GrokCliRunOptions } from './grok-cli.js';
 
@@ -464,7 +465,7 @@ export function previewGrokGc(
   mode: AuthMode,
   input: { cwd?: string; maxAgeDays?: number; timeoutMs?: number },
 ): Promise<GcPreview | ReadFailure> {
-  const days = input.maxAgeDays ?? 7;
+  const days = input.maxAgeDays ?? PRUNE_DEFAULT_MAX_AGE_DAYS;
   if (!(Number.isFinite(days) && days > 0 && days <= GC_MAX_AGE_DAYS)) {
     return Promise.resolve(fail(`grok_gc_preview의 max_age_days는 0보다 크고 ${GC_MAX_AGE_DAYS}일까지입니다.`));
   }

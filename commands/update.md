@@ -7,8 +7,8 @@ version?" must not become a binary replacement.
 
 Call `grok_cli` with:
 
-- `["update","--check","--json"]` — **the default for any question about versions.** Returns
-  `currentVersion` / `latestVersion` / `updateAvailable` and changes nothing.
+- `["update","--check","--json"]` — **the default for any question about versions.** Changes nothing.
+  `stdoutTail` holds grok's JSON, with `currentVersion` / `latestVersion` / `updateAvailable` in it.
 - `["update"]` — downloads and installs. Only when the user explicitly asked to update.
 - `["update","--version","<v>"]` to pin a version, `--alpha` / `--stable` to switch channel,
   `--force-reinstall` to re-download the current version.

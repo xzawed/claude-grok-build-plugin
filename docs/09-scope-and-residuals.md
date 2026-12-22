@@ -12,7 +12,7 @@
 
 ## 1. 한 줄 결론
 
-**이 플러그인 레포의 의도된 제품 범위(다리 + 협업 표면 + first-mile + 소비자 계약/키트)는 완료다 (최신 릴리스 `v0.2.67`).**  
+**이 플러그인 레포의 의도된 제품 범위(다리 + 협업 표면 + first-mile + 소비자 계약/키트)는 완료다 (최신 릴리스 `v0.2.68`).**  
 남아 있는 문구는 “미구현 기능 백로그”가 아니라 **다른 레포 / 사람 손 / 의도적 보류**다.
 
 > ⚠️ **범위가 끝난 것과 고장난 데가 없는 것은 다르다.** 2026-09-05 기능 감사(배포 번들 53개
@@ -87,6 +87,7 @@ Latest는 그 버전의 태그여야 한다 — 확인은 `gh release list`. 이
 | 위임의 시간 예산(오너 목표 2026-12-21, §4 J): 도구별 기본 `timeout_ms` — delegate 600초·verify 900초·plan 1200초(전에는 셋 다 180초), 설명이 잰 p50·p95를 싣고, timeout 문장은 멈춘 예산이 그 도구의 기본값보다 짧을 때만 기본값 이상으로 이어가기를 첫 수로 말한다 | ✅ v0.2.65 (`docs/specs/2026-12-22-delegation-time-budget.md`, `docs/releases/v0.2.65.md`) |
 | Grok의 미디어 도구(오너 승인 설계 2026-12-21 §6.5·6.6, §4 J): 모든 실행이 미디어 도구 넷을 빼고(plan은 A60의 넷과 한 인자로), `allow_media`가 delegate·verify에서 이미지 둘만 열며, 결과가 `mediaFiles`와 사용량·확인·실존 인물 문장을 싣는다. `npm run probe:media`가 설치된 grok으로 다시 잰다 | ✅ v0.2.66 (`docs/releases/v0.2.66.md`, 계약 §24) |
 | A89·A90(2026-12-22 README 감사, 오너가 Claude·Grok 합의안을 승인): `/grok:route`가 "(no execution)"이라면서 사람의 승인이 필요한 작업이면 plan(실제 grok 실행)을 묻지 않고 먼저 돌리던 것을 — plan을 알리고 묻고 멈추게 하고(라우팅 스킬은 이미 Grok을 청하거나 동의한 턴만 묻지 않고 plan을 돌린다), 인증 사전 확인이 거절한 delegate·plan·verify 응답이 문장 하나뿐이라 `mode`·`billing`이 없던 것(절대 원칙 1)을 `{ status: "blocked", reason, mode, billing, message }`로 | ✅ v0.2.67 (`docs/releases/v0.2.67.md`) |
+| A91–A97(2026-12-23 전체 코드 감사, 오너 승인): 실패한 실행에서 먼저 멈추는 안내, worktree의 비ASCII 파일 이름, verify 자기점검의 거짓 경고, 스위치 뒤 `inspect`의 머리, 커밋 없는 저장소의 `diff`, `/grok:update`·`/grok:plan`의 문장 | ✅ v0.2.68 (`docs/releases/v0.2.68.md`) |
 | 신뢰 게이트 v0.2.17 (툴 핸들러 in-memory e2e, 배포 프론트매터, 태그·릴리스 검사, marketplace.json) | ✅ |
 | 플랫폼 실측 (Win32 핵심 경로, sandbox/unauth 문서화) | ✅ (GUI 클릭 e2e 제외) |
 

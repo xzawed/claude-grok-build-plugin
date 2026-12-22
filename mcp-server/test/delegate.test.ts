@@ -6387,7 +6387,7 @@ describe('a timed-out run returns what grok had done, read from its session reco
     });
     expect(claimedWrites(report([
       ['Wrote verdict.md', 'pass', ''],
-      ['Created out/report.json and saved it', 'pass', 'see docs/notes.txt'],
+      ['Created out/report.json and saved it', 'pass', 'see docs/notes.txt'], // a file it points at is not one it wrote
       ['Writes nothing, e.g. i.e. Node.js', 'pass', 'https://x.ai/a.html'],
       ['Wrote skipped.md', 'not_run', ''],
       ['Checked verdict.md', 'pass', 'reads only'],
@@ -6397,9 +6397,52 @@ describe('a timed-out run returns what grok had done, read from its session reco
       // A drive before a separator, and a home `~`, are part of the name the warning shows (PR review); a letter before a
       // colon with no separator after it is not a drive.
       ['Wrote C:\\work\\a.ts', 'pass', 'Note:b.md, item A:c.md, then ~/notes/d.md'],
+      ['Saved ~/notes/d.md', 'pass', ''],
     ]))).toEqual([
-      'verdict.md', 'out/report.json', 'docs/notes.txt', 'README.MD', 'C:\\work\\a.ts', 'b.md', 'c.md', '~/notes/d.md',
+      'verdict.md', 'out/report.json', 'README.MD', 'C:\\work\\a.ts', '~/notes/d.md',
     ]);
+  });
+
+  // A93 (docs/10, 2026-12-23): any file name beside any write word was read as a claim, so a pass that only cited
+  // `help-bodies.test.ts:338-341` got "the self-check says it wrote that file". Judged on the 126 passes this
+  // repository's own verify runs had returned: every true claim opens a sentence with the verb and names the file next.
+  describe('A93 — a claim is a sentence that opens with the write and names the file', () => {
+    const names = (item: string, note = '') => claimedWrites({ summary: '', remainingRisks: [], checklist: [{ item, result: 'pass', note }] });
+    it.each([
+      ['Claim 1 evidence against the sources', 'write and exit 0:284-298, STOP:447-451. help-bodies.test.ts:338-341 pins the spawn'],
+      ['Re-read verdict.md after writing', 'last line matches'],
+      ['Re-read foo.test.ts after the last write', ''],
+      ['No files edited', 'Nothing wrote config.json. Did not create a.ts'],
+      ['The script writes out.json', 'and it creates cache.json when asked'],
+      ['Snapshot path checked', 'the old probe wrote snapshot.json on failure'],
+      ['Create reads config.json first', ''],
+      ['Wrote tests for parser.ts', ''],
+      ['Wrote foo.ts://bar.com/z.md', ''],
+      ['Wrote foo.ts.bar.md://x/z.md', ''],
+      ['Write x.test.ts:338 and exit 0', ''], // a line of a file is a citation
+    ])('not a claim: %s', (item, note) => { expect(names(item, note)).toEqual([]); });
+
+    it.each([
+      ['Write verdict.md with one row per file', 'facts.md and CLAUDE.md are cited', ['verdict.md']],
+      ['Checked the claim', 'Created verdict.md only.', ['verdict.md']],
+      ['Read the sources. Wrote the full report to `out/report.md`', '', ['out/report.md']],
+      ['Created a.ts, b.ts and c.ts', '', ['a.ts', 'b.ts', 'c.ts']],
+      ['Saved the results in results.csv', '', ['results.csv']],
+      ['Saved verdict.md: 12 rows', '', ['verdict.md']],
+      ['Wrote `a.ts`, and `b.ts`.', '', ['a.ts', 'b.ts']],
+      // Grok's refutation: the words after a comma or an "and" are often the next clause, not the next file.
+      ['Created a.ts, claims.ts:12 shows the regex', '', ['a.ts']],
+      ['Saved a.ts and b.ts was already on disk', '', ['a.ts']],
+      ['Created a.ts, b.ts remains the source we read', '', ['a.ts']],
+    ])('a claim: %s', (item, note, expected) => { expect(names(item, note)).toEqual(expected); });
+
+    it('reads a very long item in linear time', () => {
+      const t0 = Date.now();
+      names(`Wrote ${'the '.repeat(50_000)}`, `Wrote ${'a.'.repeat(50_000)}`);
+      names(`Wrote ${'a.md, '.repeat(20_000)}`, '. '.repeat(100_000));
+      names(`Wrote ${'a.md,'.repeat(20_000)}`, `Wrote ${'a.md:'.repeat(20_000)}`);
+      expect(Date.now() - t0).toBeLessThan(2_000);
+    });
   });
 
   // §6.4: a request over 20,000 characters gets one sentence of advice at the end of its message — never a refusal.

@@ -21,7 +21,9 @@ import {
   runDelegate, defaultSpawn, MAX_TIMEOUT_MS, DEFAULT_TIMEOUT_MS, PAYMENT_CAVEAT_NOTE, RATE_LIMIT_CAVEAT_NOTE, AUTH_CAVEAT_NOTE,
   MEDIA_CAVEAT_NOTE, billingFor,
 } from './delegate.js';
-import { runGrokCli, promptGrokSends } from './grok-cli.js';
+import {
+  runGrokCli, promptGrokSends, GROK_CLI_DEFAULT_TIMEOUT_MS, MAX_STDOUT_CHARS, STDOUT_TAIL_CHARS,
+} from './grok-cli.js';
 import { recordDelegation } from './history.js';
 import { readHistory, summarizeHistory } from './usage.js';
 import {
@@ -31,6 +33,7 @@ import {
   removeGrokWorktree,
   pruneGrokWorktrees,
   newWorktreeStandIn,
+  PRUNE_DEFAULT_MAX_AGE_DAYS,
 } from './worktree.js';
 import { routeTask } from './routing.js';
 import { planNextAction } from './orchestrator.js';
@@ -489,7 +492,7 @@ export function buildServer(
         action: z.enum(['list', 'diff', 'apply', 'remove', 'prune', 'grok_du', 'grok_gc_preview']).describe('Lifecycle action, or one of the two reads of grok\'s own home (grok_du, grok_gc_preview).'),
         cwd: z.string().describe('Absolute path of the main repository. For grok_du and grok_gc_preview: the folder grok runs in (a relative GROK_HOME resolves there).'),
         worktree_path: z.string().optional().describe('Absolute worktree path (required for diff/apply/remove).'),
-        max_age_days: z.number().positive().optional().describe(`prune and grok_gc_preview: age threshold in days (default 7; grok_gc_preview takes at most ${GC_MAX_AGE_DAYS}).`),
+        max_age_days: z.number().positive().optional().describe(`prune and grok_gc_preview: age threshold in days (default ${PRUNE_DEFAULT_MAX_AGE_DAYS}; grok_gc_preview takes at most ${GC_MAX_AGE_DAYS}).`),
         apply: z.boolean().optional().describe('prune only: actually remove. Omitted or false = dry run that only reports candidates.'),
         force: z.boolean().optional().describe('remove only: delete even though the worktree still holds uncommitted work. This plugin never commits, so that work cannot be recovered — run diff or apply first.'),
       }).strict(),
@@ -598,8 +601,8 @@ export function buildServer(
       inputSchema: z.object({
         args: z.array(z.string()).min(1).max(GROK_CLI_MAX_ARGS).describe('grok subcommand + args, e.g. ["sessions","list"] or ["inspect","--json"]. At most 256.'),
         cwd: z.string().optional().describe('Working directory (absolute).'),
-        timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe('Default 60000. At most 2147483647.'),
-        max_chars: z.number().int().positive().optional().describe('Raise the stdout budget for this call (default 4000, ceiling 100000). Only worth it when you need a whole document — `grok inspect --json` measured ~81 KB — and you accept the token cost.'),
+        timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe(`Default ${GROK_CLI_DEFAULT_TIMEOUT_MS}. At most ${MAX_TIMEOUT_MS}.`),
+        max_chars: z.number().int().positive().optional().describe(`Raise the stdout budget for this call (default ${STDOUT_TAIL_CHARS}, ceiling ${MAX_STDOUT_CHARS}). Only worth it when you need a whole document — \`grok inspect --json\` measured ~81 KB — and you accept the token cost.`),
       }).strict(),
     },
     async ({ args, cwd, timeout_ms, max_chars }) => {

@@ -6,6 +6,7 @@ import { describe, it, expect } from 'vitest';
 import { readdirSync, readFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MEDIA_DISALLOWED_TOOLS_ARGS, PLAN_DISALLOWED_TOOLS_ARGS } from '../src/delegate.js';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
 
@@ -444,6 +445,29 @@ describe('plugin surface', () => {
     for (const key of ['filesChanged', 'committed', 'worktreePath', 'resumedCwd']) expect(recent, key).not.toHaveProperty(key);
     const review = readFileSync(join(repoRoot, 'commands/review.md'), 'utf8').replace(/\s+/g, ' ');
     expect(review).toContain('`recent` carries no `filesChanged`, `committed`, `worktreePath` or `resumedCwd`');
+  });
+
+  // A91 (docs/10, 2026-12-23): setup.md stopped on `blocked` alone, so a failed sample went on to "highlight billing"; and
+  // plan.md and verify.md said to show the result before they said to stop on a failure.
+  it('every surface that runs a delegation stops on a failed run before it shows a result', () => {
+    // review.md reads a result another command reported; the agent's own list covers its failed runs.
+    for (const rel of REPORTS_A_RESULT.filter((r) => r !== 'commands/review.md' && r !== 'agents/grok-worker.md')) {
+      const text = readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' ');
+      const failed = text.indexOf('`auth_error`, `timeout`, or `grok_error`, show the returned `message` and stop');
+      expect(failed, `${rel}: no stop on a failed run`).toBeGreaterThanOrEqual(0);
+      const shown = text.search(/[Ss]how (the )?(returned )?(plan )?`summary`|highlight \*\*`billing`\*\*/);
+      expect(shown, `${rel}: shows no result`).toBeGreaterThanOrEqual(0);
+      expect(failed, `${rel}: the stop comes first`).toBeLessThan(shown);
+      // Without it "stop" is followed at once by "Show the returned summary" (Grok's refutation of verify.md).
+      expect(text.slice(failed, shown), `${rel}: a result is shown otherwise`).toMatch(/\b[Oo]therwise\b|\bcompleted\b/);
+    }
+  });
+
+  it('plan.md names every tool a plan runs without (A97), and update.md says where the version fields are (A96)', () => {
+    const plan = readFileSync(join(repoRoot, 'commands/plan.md'), 'utf8').replace(/\s+/g, ' ');
+    for (const tool of [...PLAN_DISALLOWED_TOOLS_ARGS[1].split(','), ...MEDIA_DISALLOWED_TOOLS_ARGS[1].split(',')]) expect(plan, tool).toContain(tool);
+    const update = readFileSync(join(repoRoot, 'commands/update.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(update).toMatch(/`stdoutTail` holds grok's JSON[^.]*`currentVersion`/);
   });
 
   it('every surface that stops on a failed run has its own blocked branch', () => {

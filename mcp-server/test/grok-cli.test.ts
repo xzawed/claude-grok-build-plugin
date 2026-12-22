@@ -5,7 +5,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, mkdtempSync, openSync, rea
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { runGrokCli, isBlockedGrokCommand, extractPromptRun, promptGrokSends, unknownGrokSubcommand, grokFlagTables, grokSubcommandSets, defaultFolderStarts, MAX_STDOUT_CHARS, STDOUT_TAIL_CHARS, type GrokCliDeps } from '../src/grok-cli.js';
+import { runGrokCli, keepsHead, isBlockedGrokCommand, extractPromptRun, promptGrokSends, unknownGrokSubcommand, grokFlagTables, grokSubcommandSets, defaultFolderStarts, MAX_STDOUT_CHARS, STDOUT_TAIL_CHARS, type GrokCliDeps } from '../src/grok-cli.js';
 import { mayRunTurn } from '../src/prompt-flags.js';
 import type { SpawnFn, SpawnResult } from '../src/delegate.js';
 import { PAYMENT_LINE, STDERR_402, LINE_404 } from './payment-402-fixtures.js';
@@ -2088,6 +2088,19 @@ describe('output whose meaning is at the top keeps the top (A15)', () => {
       expect(r.stdoutKept, args.join(' ')).toBe('head');
       expect(r.stdoutTail!.startsWith('Usage: grok [OPTIONS]'), args.join(' ')).toBe(true);
     }
+  });
+
+  // A94 (docs/10, MEASURED 2026-12-23): only the first argument was read, so a switch in front of the same command kept
+  // the tail — and `-p -- inspect`, where inspect is the prompt, kept the head.
+  it.each([
+    [['--debug', 'inspect'], 'head'], [['--always-approve', 'inspect'], 'head'], [['--minimal', 'help'], 'head'],
+    [['-c', 'inspect'], 'head'], [['-vh'], 'head'], [['--model', 'grok-4.7', 'inspect', '--json'], 'head'],
+    [['-p', '--', 'inspect'], 'tail'], [['--', 'inspect'], 'tail'], [['-p', 'inspect'], 'tail'],
+    // grok joins the flag's value and every positional into one prompt (A80): a model's answer ends with its outcome.
+    [['-p', 'hello', 'inspect'], 'tail'], [['--single=see', 'help'], 'tail'], [['-p', 'hello', '--help'], 'head'],
+    [['--model', 'inspect', 'sessions', 'list'], 'tail'], [['--no-such-flag', 'inspect'], 'tail'],
+  ] as [string[], string][])('%j keeps the %s', (args, kept) => {
+    expect(keepsHead(args) ? 'head' : 'tail').toBe(kept);
   });
 
   it('still keeps the tail everywhere else — a command log ends with its outcome', async () => {

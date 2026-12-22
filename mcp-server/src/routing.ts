@@ -429,23 +429,26 @@ export function routeTask(input: RouteInput): RouteDecision {
     };
   }
 
+  // Every "plan first" answer, so none of them can lose the worktree advice alone (audit 2026-12-23).
+  const planFirst = (...reasons: string[]): RouteDecision => ({
+    risk: 'MEDIUM',
+    worker: 'plan_then_grok',
+    reasons,
+    suggestedTool: 'grok_build_plan',
+    suggestedFlags: { worktree: true },
+    safetyNotes,
+  });
+
   // Either danger alone is not automatically HIGH — "drop the old columns" on a feature branch is
   // ordinary work, and "fix the production build config" touches nothing live. But neither may
   // fall through to LOW / unattended delegate, which is exactly what a bulk word used to do.
   if (s.destructive || s.production) {
-    return {
-      risk: 'MEDIUM',
-      worker: 'plan_then_grok',
-      reasons: [
-        s.destructive
-          ? '되돌릴 수 없는 작업(삭제/드롭/초기화)이 포함돼 있습니다 — plan으로 범위를 먼저 확인하세요.'
-          : '운영/실서버 대상으로 읽힙니다 — plan으로 범위를 먼저 확인하세요.',
-        '대량 작업 신호가 있어도 이 분류는 낮아지지 않습니다.',
-      ],
-      suggestedTool: 'grok_build_plan',
-      suggestedFlags: { worktree: true },
-      safetyNotes,
-    };
+    return planFirst(
+      s.destructive
+        ? '되돌릴 수 없는 작업(삭제/드롭/초기화)이 포함돼 있습니다 — plan으로 범위를 먼저 확인하세요.'
+        : '운영/실서버 대상으로 읽힙니다 — plan으로 범위를 먼저 확인하세요.',
+      '대량 작업 신호가 있어도 이 분류는 낮아지지 않습니다.',
+    );
   }
 
   const lowCount = countTrue(s, LOW_KEYS);
@@ -453,45 +456,22 @@ export function routeTask(input: RouteInput): RouteDecision {
 
   // MEDIUM: mixed or weak LOW, or metered with only one weak low signal
   if (lowCount === 0) {
-    return {
-      risk: 'MEDIUM',
-      worker: 'plan_then_grok',
-      reasons: [
-        '명확한 저위험/대량 신호가 없어 중간 위험으로 분류했습니다.',
-        '먼저 plan으로 접근을 본 뒤, 적합할 때만 위임하세요.',
-      ],
-      suggestedTool: 'grok_build_plan',
-      suggestedFlags: { worktree: true },
-      safetyNotes,
-    };
+    return planFirst(
+      '명확한 저위험/대량 신호가 없어 중간 위험으로 분류했습니다.',
+      '먼저 plan으로 접근을 본 뒤, 적합할 때만 위임하세요.',
+    );
   }
 
   if (metered && lowCount < 2) {
-    return {
-      risk: 'MEDIUM',
-      worker: 'plan_then_grok',
-      reasons: [
-        '종량제(API) 과금 컨텍스트에서는 위임 기준을 더 엄격히 적용합니다.',
-        'LOW 신호가 충분하지 않아 plan 후 판단이 안전합니다.',
-      ],
-      suggestedTool: 'grok_build_plan',
-      suggestedFlags: { worktree: true },
-      safetyNotes,
-    };
+    return planFirst(
+      '종량제(API) 과금 컨텍스트에서는 위임 기준을 더 엄격히 적용합니다.',
+      'LOW 신호가 충분하지 않아 plan 후 판단이 안전합니다.',
+    );
   }
 
   if (lowCount === 1 && !s.bulk && !s.lowRiskDomain) {
     // Single exploratory or narrow only → medium
-    return {
-      risk: 'MEDIUM',
-      worker: 'plan_then_grok',
-      reasons: [
-        'LOW 신호가 약합니다 (탐색/좁은 범위만). plan 후 위임을 권장합니다.',
-      ],
-      suggestedTool: 'grok_build_plan',
-      suggestedFlags: { worktree: true },
-      safetyNotes,
-    };
+    return planFirst('LOW 신호가 약합니다 (탐색/좁은 범위만). plan 후 위임을 권장합니다.');
   }
 
   // LOW: clear bulk/low-risk/narrow combo

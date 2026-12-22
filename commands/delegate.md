@@ -43,7 +43,7 @@ Nothing ran, so this call changed nothing and has no `filesChanged`. If `status`
 `timeout`, or `grok_error`, show the returned `message` and stop — do not report the run as done;
 `filesChanged` may still list partial edits.
 
-Show the returned `summary`, `filesChanged`, and — importantly — the `billing` field, so the
+Otherwise show the returned `summary`, `filesChanged`, and — importantly — the `billing` field, so the
 user sees which mode the server was configured in. It is a tag derived from
 `GROK_BUILD_AUTH_MODE`, not a measured charge. If the result carries **`billingCaveat`**, show
 its `message` beside `billing`. If the result includes

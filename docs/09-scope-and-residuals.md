@@ -451,6 +451,22 @@ grep -rlnE "FOUND BY GROK|AUDITED BY GROK" mcp-server/src/
 않으면 사라진다**(v0.2.30에서 그 결함을 내가 직접 만들었다). ③ Grok의 답이 **참이면서 결함이
 아닐 수 있다** — `auth.ts`가 그랬고, 구분하지 못하면 없는 일을 만든다.
 
+### 실행 기록 — v0.2.72 (2026-12-23) · 남은 감사 결함을 닫는다 A112–A114·A116·A118–A121
+
+| 단계 | 결과 |
+|---|---|
+| 머지 내용 검증 | PR #273을 머리 `335f870`에 고정해 squash-merge했다(`4d94e88`, 13:07:30 KST). 머지된 트리와 검토한 머리의 차이는 없다 |
+| CI·검토 | `335f870`에서 세 작업(ubuntu·windows, Node 20), Cursor Bugbot, 보안 검토가 green이고 지적은 없다. `release-tag-check`를 머지 전에 이 브랜치에서 돌렸다: 새로 고정한 액션 둘은 돌았고, 태그가 없어 마지막 단계만 실패했다(예상대로다) |
+| 태그·릴리스 | 태그는 머지 13초 뒤(13:07:43 KST, → `4d94e88`), GitHub 릴리스는 28초 뒤(13:07:58 KST)다. 본문은 태그 파일과 같다(끝의 줄바꿈은 빼고 비교했다). `check-release-tag.mjs`의 답은 "*0.2.72 is tagged and released*"다 |
+| 산출물 동일성 | 태그·`origin/main`의 dist blob이 같다: `index.js` `a4a6540`, `hook.js` `36dd417`, `THIRD_PARTY_NOTICES.md` `4f8df65`(바뀌지 않았다) |
+| 설치본 갱신 | Claude Code 2.1.357·grok 1.0.116. 마켓플레이스를 갱신한 뒤 `claude plugin update`가 **0.2.71 → 0.2.72**라고 알렸다. 캐시 폴더 시각은 13:08:37 KST다. 캐시 dist 셋이 줄바꿈을 맞추면 태그 blob과 같다 |
+| 5a 헤드리스 | `accept-release` 레포 29/29(머지 전 같은 트리), 캐시 29/29 |
+| 재현 | 릴리스 노트 표의 다섯 요청을 캐시 번들로 다시 보냈다(버릴 홈, 쿼터 0). 다섯 다 고친 대로다 |
+
+**마지막 칸 — 2026-12-23, 헤드리스 새 세션이 닫았다.** 앞의 셋과 같은 방법이다. 세션(pid 30520)의 시작은 13:08:56.045032 KST로 캐시 폴더(13:08:37.827)보다 뒤이고, 그 직계 MCP
+자식(pid 57868, 13:08:56.733016)의 명령줄은 `node …/grok-marketplace/grok/0.2.72/mcp-server/dist/index.js`였다. 도구의 결과는 `serverVersion: 0.2.72`·`ready: true`·
+`billing: subscription`이다. Claude 비용은 USD 0.0071이다.
+
 ### 실행 기록 — v0.2.71 (2026-12-23) · 위임이 말하는 것이 사실과 같다 A108–A111·A117
 
 | 단계 | 결과 |

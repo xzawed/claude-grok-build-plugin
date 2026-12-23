@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.68";
+  return "0.2.69";
 }
 
 // src/auth.ts
@@ -22474,7 +22474,7 @@ function defaultAuthDeps(env = process.env) {
 import { spawn, execFile as execFile2 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { promisify as promisify2 } from "node:util";
-import { constants as constants3, statSync as statSync3, lstatSync as lstatSync2, existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync4, mkdtempSync as mkdtempSync2, writeFileSync as writeFileSync2, rmSync as rmSync2 } from "node:fs";
+import { constants as constants3, statSync as statSync3, lstatSync as lstatSync3, existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync4, mkdtempSync as mkdtempSync2, writeFileSync as writeFileSync2, rmSync as rmSync2 } from "node:fs";
 import { lstat as lstat2, open as open4, readlink } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
 import { basename as basename2, isAbsolute as isAbsolute2, join as join8, win32 as win322 } from "node:path";
@@ -23158,7 +23158,23 @@ function parseGrokResult(stdout) {
 // src/worktree.ts
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
-import { mkdirSync as mkdirSync2, realpathSync, writeFileSync, mkdtempSync, rmSync, readdirSync, statSync, readFileSync as readFileSync3, existsSync as existsSync2 } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  existsSync as existsSync2,
+  lstatSync,
+  mkdirSync as mkdirSync2,
+  mkdtempSync,
+  readFileSync as readFileSync3,
+  readdirSync,
+  readlinkSync,
+  realpathSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  symlinkSync,
+  writeFileSync
+} from "node:fs";
 import { homedir as homedir3, tmpdir } from "node:os";
 import { basename, dirname as dirname3, isAbsolute, join as join5, resolve, sep } from "node:path";
 
@@ -23173,6 +23189,9 @@ function* entries(zOutput) {
     yield { xy, path: field.slice(3) };
     if (/[RC]/.test(xy)) i += 1;
   }
+}
+function statusEntries(zOutput) {
+  return [...entries(zOutput)].filter(({ path }) => path !== "");
 }
 function parsePorcelain(zOutput) {
   const paths = [];
@@ -23326,14 +23345,62 @@ async function listRepoWorktrees(cwd, deps = {}) {
     };
   }
 }
+function filesUnder(dir, prefix) {
+  let entries2;
+  try {
+    entries2 = readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    if (e.code === "ENOENT") return [];
+    throw e;
+  }
+  return entries2.flatMap((e) => e.isDirectory() ? filesUnder(join5(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]);
+}
+var isRealDirectory = (path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+async function isUnborn(worktreePath, capture) {
+  const { stdout } = await capture(["-C", worktreePath, "status", "--porcelain=v2", "--branch", "-uno", "--ignore-submodules=all"]);
+  return /^# branch\.oid \(initial\)$/m.test(stdout);
+}
+async function submodulePaths(worktreePath, capture) {
+  if (await isUnborn(worktreePath, capture)) return [];
+  const { stdout } = await capture(["-C", worktreePath, "ls-tree", "-r", "-d", "-z", "--full-tree", "HEAD"]);
+  return stdout.split("\0").flatMap((line) => /^160000 commit [0-9a-f]+\t(.+)$/s.exec(line)?.[1] ?? []);
+}
+function readWork(worktreePath, zStatus, submodules) {
+  const links = new Set(submodules ?? []);
+  const undeliverable = [];
+  const nestedRepos = [];
+  const reported = /* @__PURE__ */ new Set();
+  for (const { xy, path } of statusEntries(zStatus)) {
+    const folder = path.replace(/\/$/, "");
+    reported.add(folder);
+    if (path !== folder) nestedRepos.push(folder);
+    if (links.has(folder) || !xy.includes("D") && isRealDirectory(join5(worktreePath, folder))) {
+      undeliverable.push(folder);
+    }
+  }
+  const hidden = [];
+  for (const link of links) {
+    if (reported.has(link) || existsSync2(join5(worktreePath, link, ".git"))) continue;
+    const files = filesUnder(join5(worktreePath, link), `${link}/`);
+    if (files.length === 0) continue;
+    hidden.push(...files);
+    undeliverable.push(link);
+  }
+  return { changed: [...parsePorcelain(zStatus), ...hidden], undeliverable, nestedRepos };
+}
+var WORK_STATUS_ARGS = [...STATUS_ARGS, "--ignore-submodules=none"];
+var undeliverableNote = (paths) => `\uC11C\uBE0C\uBAA8\uB4C8\uC774\uB098 \uBCC4\uB3C4 git \uC800\uC7A5\uC18C\uB77C \uD328\uCE58\uB85C \uC62E\uAE38 \uC218 \uC5C6\uB294 \uD3F4\uB354: ${paths.join(", ")}`;
 var PLAIN_NAMES = ["-c", "core.quotepath=false"];
-async function captureDiffStat(worktreePath, capture) {
+var STAGE_ALL = ["-c", "core.safecrlf=false", "add", "-A"];
+var STAGED_DIFF = ["diff-index", "--cached", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color"];
+async function captureDiffStat(worktreePath, capture, nestedRepos = []) {
   let dir;
   try {
     dir = mkdtempSync(join5(tmpdir(), "grok-diffstat-"));
     const env = { GIT_INDEX_FILE: join5(dir, "index") };
     await capture(["-C", worktreePath, "read-tree", "HEAD"], { env });
-    await capture(["-C", worktreePath, "add", "-A"], { env });
+    const excluded = nestedRepos.length > 0 ? ["--", ".", ...nestedRepos.map((p) => `:(exclude,literal)${p}`)] : [];
+    await capture(["-C", worktreePath, ...STAGE_ALL, ...excluded], { env });
     const { stdout } = await capture(["-C", worktreePath, ...PLAIN_NAMES, "diff", "--cached", "--stat", "HEAD"], { env });
     return stdout;
   } catch {
@@ -23355,15 +23422,20 @@ async function diffGrokWorktree(worktreePath, deps = {}) {
       // `worktree apply` (add -A) enumerates in full — one tool disagreeing with itself.
       "-C",
       worktreePath,
-      ...STATUS_ARGS
+      ...WORK_STATUS_ARGS
     ]);
-    const filesChanged = parsePorcelain(zStatus);
+    const submodules = await submodulePaths(worktreePath, capture).catch(() => void 0);
+    const work = readWork(worktreePath, zStatus, submodules);
+    const filesChanged = work.changed;
     let stat = "";
-    let message;
+    let message = [
+      work.undeliverable.length > 0 ? `${undeliverableNote(work.undeliverable)}. \uC774 \uD3F4\uB354\uAC00 \uC788\uB294 \uB3D9\uC548 apply\uB294 \uC544\uBB34\uAC83\uB3C4 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.` : "",
+      submodules === void 0 ? "\uC11C\uBE0C\uBAA8\uB4C8 \uD3F4\uB354 \uC548\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 \u2014 \uADF8 \uC548\uC758 \uD30C\uC77C\uC740 filesChanged\uC5D0 \uC5C6\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : ""
+    ].filter(Boolean).join(" ") || void 0;
     try {
-      stat = await captureDiffStat(worktreePath, capture);
+      stat = await captureDiffStat(worktreePath, capture, work.nestedRepos);
     } catch (e) {
-      message = `diffStat\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uCEE4\uBC0B\uC774 \uC5C6\uB294 \uC800\uC7A5\uC18C\uC5D0\uB294 \uBE44\uAD50\uD560 HEAD\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4) \u2014 filesChanged\uB294 \uC815\uC0C1\uC785\uB2C8\uB2E4: ${e instanceof Error ? e.message : String(e)}`;
+      message = [message, `diffStat\uC744 \uB9CC\uB4E4\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(\uCEE4\uBC0B\uC774 \uC5C6\uB294 \uC800\uC7A5\uC18C\uC5D0\uB294 \uBE44\uAD50\uD560 HEAD\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4) \u2014 filesChanged\uB294 \uC815\uC0C1\uC785\uB2C8\uB2E4: ${e instanceof Error ? e.message : String(e)}`].filter(Boolean).join(" ");
     }
     return {
       ok: true,
@@ -23381,6 +23453,112 @@ async function diffGrokWorktree(worktreePath, deps = {}) {
     };
   }
 }
+var TargetSnapshot = class {
+  /** Throws when a target cannot be read — before anything was written. */
+  constructor(root, paths, copies) {
+    this.root = root;
+    for (const path of paths) {
+      const full = join5(root, path);
+      const st = statNoFollow(full);
+      if (!st) {
+        this.before.push({ path, kind: "absent" });
+        this.noteMissingParents(full);
+      } else if (st.isSymbolicLink()) {
+        this.before.push({ path, kind: "link", to: readlinkSync(full) });
+      } else if (st.isFile()) {
+        const copy = join5(copies, path);
+        mkdirSync2(dirname3(copy), { recursive: true });
+        copyFileSync(full, copy);
+        this.before.push({ path, kind: "file", copy, mode: st.mode });
+      } else {
+        this.before.push({ path, kind: "other" });
+      }
+    }
+  }
+  root;
+  before = [];
+  /** Folders the patch would have to create, parents first. */
+  newDirs = /* @__PURE__ */ new Set();
+  noteMissingParents(full) {
+    const missing = [];
+    for (let dir = dirname3(full); dir !== this.root && !statNoFollow(dir); dir = dirname3(dir)) missing.unshift(dir);
+    for (const dir of missing) this.newDirs.add(dir);
+  }
+  /** Puts every target back. `failed`: what could not be, each with what was there before. */
+  restore() {
+    let changedAny = false;
+    const failed = [];
+    for (const b of this.before) {
+      try {
+        if (this.isAsBefore(b)) continue;
+        changedAny = true;
+        this.putBack(b);
+        if (!this.isAsBefore(b)) failed.push(b);
+      } catch {
+        failed.push(b);
+      }
+    }
+    for (const dir of [...this.newDirs].reverse()) {
+      try {
+        rmdirSync(dir);
+      } catch {
+      }
+    }
+    return {
+      changedAny,
+      failed: failed.map((b) => `${b.path} (${this.describe(b)})`),
+      copiesNeeded: failed.some((b) => b.kind === "file")
+    };
+  }
+  describe(b) {
+    switch (b.kind) {
+      case "absent":
+        return "\uC801\uC6A9 \uC804\uC5D0\uB294 \uC5C6\uB358 \uACBD\uB85C";
+      case "other":
+        return "\uC801\uC6A9 \uC804\uC5D0\uB294 \uD3F4\uB354";
+      case "link":
+        return `\uC801\uC6A9 \uC804\uC5D0\uB294 ${b.to}(\uC73C)\uB85C \uAC00\uB294 \uB9C1\uD06C`;
+      case "file":
+        return `\uC6D0\uBCF8 \uC0AC\uBCF8: ${b.copy}`;
+    }
+  }
+  isAsBefore(b) {
+    const full = join5(this.root, b.path);
+    const st = statNoFollow(full);
+    switch (b.kind) {
+      case "absent":
+        return !st;
+      case "other":
+        return st !== void 0 && !st.isFile() && !st.isSymbolicLink();
+      case "link":
+        return st?.isSymbolicLink() === true && readlinkSync(full) === b.to;
+      case "file":
+        return st?.isFile() === true && st.mode === b.mode && readFileSync3(full).equals(readFileSync3(b.copy));
+    }
+  }
+  putBack(b) {
+    const full = join5(this.root, b.path);
+    if (b.kind === "other") return;
+    rmSync(full, { force: true });
+    if (b.kind === "absent") return;
+    mkdirSync2(dirname3(full), { recursive: true });
+    if (b.kind === "link") {
+      symlinkSync(b.to, full);
+      return;
+    }
+    copyFileSync(b.copy, full);
+    chmodSync(full, b.mode);
+  }
+};
+function statNoFollow(path) {
+  try {
+    return lstatSync(path);
+  } catch (e) {
+    const code = e.code;
+    if (code === "ENOENT" || code === "ENOTDIR") return void 0;
+    throw e;
+  }
+}
 async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
   if (!isAbsolute(cwd) || !isAbsolute(worktreePath)) {
     return { ok: false, message: "cwd\uC640 worktreePath\uB294 \uC808\uB300 \uACBD\uB85C\uC5EC\uC57C \uD569\uB2C8\uB2E4." };
@@ -23392,31 +23570,41 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
       message: `\uC548\uC804\uC744 \uC704\uD574 ${baseDir} \uC544\uB798 worktree\uB9CC \uC801\uC6A9\uD560 \uC218 \uC788\uC2B5\uB2C8\uB2E4.`
     };
   }
+  if ((deps.gitEntryKind ?? defaultGitEntryKind)(worktreePath) === "none") {
+    return { ok: false, message: `git worktree\uAC00 \uC544\uB2D9\uB2C8\uB2E4: ${worktreePath}. \uC544\uBB34\uAC83\uB3C4 \uBC14\uAFB8\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.` };
+  }
   const capture = deps.captureGit ?? defaultCaptureGit;
   const runGit = deps.runGit ?? defaultRunGit;
   const capturePatch = deps.captureGit ? async (args) => Buffer.from((await deps.captureGit(args)).stdout, "utf8") : defaultCapturePatchBytes;
   try {
-    await runGit(["-C", worktreePath, "add", "-A"], GIT_BULK_TIMEOUT_MS);
+    if (await isUnborn(worktreePath, capture)) {
+      return {
+        ok: false,
+        message: `\uC544\uBB34\uAC83\uB3C4 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 worktree(${worktreePath})\uAC00 \uCEE4\uBC0B\uC774 \uC5C6\uB294 \uBE0C\uB79C\uCE58\uC5D0 \uC788\uC5B4(git checkout --orphan \uB4F1) \uBB34\uC5C7\uC774 \uBC14\uB00C\uACE0 \uC9C0\uC6CC\uC84C\uB294\uC9C0 \uBE44\uAD50\uD560 \uCEE4\uBC0B\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. \uD544\uC694\uD55C \uD30C\uC77C\uC744 \uC9C1\uC811 \uC62E\uAE30\uAC70\uB098, worktree\uB97C \uC6D0\uB798 \uBE0C\uB79C\uCE58\uB85C \uB418\uB3CC\uB9B0 \uB4A4 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.`
+      };
+    }
+    const { stdout: zStatus } = await capture(["-C", worktreePath, ...WORK_STATUS_ARGS]);
+    const work = readWork(worktreePath, zStatus, await submodulePaths(worktreePath, capture));
+    if (work.undeliverable.length > 0) {
+      return {
+        ok: false,
+        notApplied: work.undeliverable,
+        message: `\uC544\uBB34\uAC83\uB3C4 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 ${undeliverableNote(work.undeliverable)}. \uADF8 \uC548\uC758 \uC791\uC5C5\uC740 worktree(${worktreePath})\uC5D0 \uADF8\uB300\uB85C \uC788\uC2B5\uB2C8\uB2E4. \uADF8 \uD3F4\uB354\uC758 \uB0B4\uC6A9\uC744 \uC9C1\uC811 \uC62E\uAE34 \uB4A4 worktree\uC5D0\uC11C \uCE58\uC6B0\uACE0(\uC11C\uBE0C\uBAA8\uB4C8\uC740 \uC6D0\uB798 \uCEE4\uBC0B\uC73C\uB85C \uB418\uB3CC\uB9AC\uACE0) apply\uB97C \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.`
+      };
+    }
+    await runGit(["-C", worktreePath, ...STAGE_ALL], GIT_BULK_TIMEOUT_MS);
     let patch = Buffer.alloc(0);
     let staged = [];
     try {
-      const quoteOff = ["-c", "core.quotepath=false"];
-      patch = await capturePatch([
-        "-C",
-        worktreePath,
-        ...quoteOff,
-        "diff",
-        "--cached",
-        "--binary"
-      ]);
+      patch = await capturePatch(["-C", worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, "-p", "--binary", "HEAD"]);
       const { stdout: namesZ } = await capture([
         "-C",
         worktreePath,
-        ...quoteOff,
-        "diff",
-        "--cached",
+        ...PLAIN_NAMES,
+        ...STAGED_DIFF,
         "--name-only",
-        "-z"
+        "-z",
+        "HEAD"
       ]);
       staged = namesZ.split("\0").filter(Boolean);
     } finally {
@@ -23438,6 +23626,7 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
     }
     const patchDir = mkdtempSync(join5(tmpdir(), "grok-apply-"));
     const patchPath = join5(patchDir, "changes.patch");
+    let keepCopies = false;
     try {
       writeFileSync(patchPath, patch, { mode: 384 });
       let applyRoot = cwd;
@@ -23445,14 +23634,26 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
         const { stdout } = await capture(["-C", cwd, "rev-parse", "--show-toplevel"]);
         const top = stdout.trim();
         if (top) applyRoot = top;
-      } catch {
+      } catch (e) {
+        throw new Error(`${cwd}\uB294 git \uC791\uC5C5 \uD3F4\uB354\uAC00 \uC544\uB2C8\uB77C \uC801\uC6A9\uD560 \uACF3\uC774 \uC5C6\uC2B5\uB2C8\uB2E4 \u2014 ${e instanceof Error ? e.message : String(e)}`);
       }
-      await runGit(["-C", applyRoot, "apply", "--check", patchPath], GIT_BULK_TIMEOUT_MS);
-      await runGit(["-C", applyRoot, "apply", patchPath], GIT_BULK_TIMEOUT_MS);
-    } finally {
+      const replay = ["apply", "-p1", "--whitespace=nowarn"];
+      await runGit(["-C", applyRoot, ...replay, "--check", patchPath], GIT_BULK_TIMEOUT_MS);
+      const targets = new TargetSnapshot(applyRoot, staged, join5(patchDir, "before"));
       try {
-        rmSync(patchDir, { recursive: true, force: true });
-      } catch {
+        await runGit(["-C", applyRoot, ...replay, patchPath], GIT_BULK_TIMEOUT_MS);
+      } catch (e) {
+        const { changedAny, failed, copiesNeeded } = targets.restore();
+        keepCopies = copiesNeeded;
+        const outcome = failed.length > 0 ? `\u26A0\uFE0F \uC77C\uBD80\uB9CC \uC801\uC6A9\uB41C \uC0C1\uD0DC\uC5D0\uC11C \uBA48\uCDC4\uACE0 \uB2E4\uC74C\uC740 \uB418\uB3CC\uB9AC\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 \u2014 \uC9C1\uC811 \uB418\uB3CC\uB9AC\uC138\uC694: ${failed.join(", ")}.` : changedAny ? "\uC77C\uBD80\uB9CC \uC801\uC6A9\uB41C \uD30C\uC77C\uC740 \uBAA8\uB450 \uC801\uC6A9 \uC804 \uC0C1\uD0DC\uB85C \uB418\uB3CC\uB838\uC2B5\uB2C8\uB2E4." : "\uB300\uC0C1\uC740 \uBC14\uB00C\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.";
+        throw new Error(`${e instanceof Error ? e.message : String(e)} \u2014 ${outcome}`);
+      }
+    } finally {
+      if (!keepCopies) {
+        try {
+          rmSync(patchDir, { recursive: true, force: true });
+        } catch {
+        }
       }
     }
     return {
@@ -23472,8 +23673,9 @@ async function worktreeDirtyState(worktreePath, deps) {
   const entryKind = deps.gitEntryKind ?? defaultGitEntryKind;
   if (entryKind(worktreePath) === "none") return { dirty: void 0, entries: [] };
   try {
-    const { stdout } = await capture(["-C", worktreePath, ...STATUS_ARGS]);
-    return { dirty: stdout.length > 0, entries: parsePorcelain(stdout).slice(0, 10) };
+    const { stdout } = await capture(["-C", worktreePath, ...WORK_STATUS_ARGS]);
+    const { changed } = readWork(worktreePath, stdout, await submodulePaths(worktreePath, capture));
+    return { dirty: stdout.length > 0 || changed.length > 0, entries: changed.slice(0, 10) };
   } catch {
     return { dirty: void 0, entries: [] };
   }
@@ -23502,9 +23704,19 @@ async function removeGrokWorktree(cwd, worktreePath, deps = {}, opts = {}) {
   try {
     await runGit(["-C", cwd, "worktree", "remove", "--force", worktreePath], GIT_BULK_TIMEOUT_MS);
   } catch (e) {
+    const failure2 = `worktree \uC81C\uAC70 \uC2E4\uD328: ${e instanceof Error ? e.message : String(e)}`;
+    if (!opts.force || !isWrapperWorktreeName(basename(worktreePath)) || !ownership(worktreePath, deps).forgotten) {
+      return { ok: false, message: failure2 };
+    }
+    try {
+      (deps.removeDir ?? defaultRemoveDir)(worktreePath);
+    } catch (err) {
+      return { ok: false, message: `${failure2} \u2014 \uD3F4\uB354 \uC0AD\uC81C\uB3C4 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4: ${err instanceof Error ? err.message : String(err)}` };
+    }
     return {
-      ok: false,
-      message: `worktree \uC81C\uAC70 \uC2E4\uD328: ${e instanceof Error ? e.message : String(e)}`
+      ok: true,
+      branchDeleted: false,
+      message: `worktree \uD3F4\uB354\uB97C \uC0AD\uC81C\uD588\uC2B5\uB2C8\uB2E4: ${worktreePath} (\uC774 worktree\uC758 \uC800\uC7A5\uC18C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uC5B4 \uBE0C\uB79C\uCE58\uB294 \uAC74\uB4DC\uB9AC\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4).`
     };
   }
   const name = basename(worktreePath);
@@ -23536,6 +23748,11 @@ function isWrapperWorktreeName(name) {
 }
 var PRUNE_DEFAULT_MAX_AGE_DAYS = 7;
 var MS_PER_DAY = 24 * 60 * 60 * 1e3;
+var ORPHAN_NOTE = "\uC800\uC7A5\uC18C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uB294 \uACE0\uC544\uB77C(\uC9C0\uC6CC\uC84C\uAC70\uB098, \uC774\uB984\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098, \uB4DC\uB77C\uC774\uBE0C\uAC00 \uC5F0\uACB0\uB418\uC9C0 \uC54A\uC558\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4) \uC801\uC6A9\uD558\uC9C0 \uC54A\uC740 \uC791\uC5C5\uC774 \uC548\uC5D0 \uB0A8\uC558\uB294\uC9C0 git\uC73C\uB85C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 prune\uC774 \uC9C0\uC6B0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uD3F4\uB354\uB97C \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694";
+function orphanNote(paths) {
+  const foreign = paths.filter((p) => !isWrapperWorktreeName(basename(p)));
+  return ORPHAN_NOTE + (foreign.length < paths.length ? '. \uBC84\uB9B4 \uAC83\uB9CC action:"remove", force:true\uB85C \uD558\uB098\uC529 \uC9C0\uC6B0\uC138\uC694' : "") + (foreign.length > 0 ? `. \uC774 \uD50C\uB7EC\uADF8\uC778\uC774 \uB9CC\uB4E0 \uC774\uB984\uC774 \uC544\uB2CC \uD3F4\uB354\uB294 remove\uB3C4 \uC9C0\uC6B0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${foreign.join(", ")}` : "");
+}
 function parseWorktreeOwner(gitFileText, worktreePath) {
   const m = /^gitdir:[ \t]*(.*)$/m.exec(gitFileText);
   if (!m) return void 0;
@@ -23547,6 +23764,25 @@ function parseWorktreeOwner(gitFileText, worktreePath) {
   const dotGit = /[\\/]\.git$/.exec(commonDir);
   return dotGit ? commonDir.slice(0, dotGit.index) : commonDir;
 }
+var defaultRemoveDir = (path) => rmSync(path, { recursive: true, force: true });
+function ownership(path, deps) {
+  const readGitFile = deps.readGitFile ?? ((wt) => readFileSync3(join5(wt, ".git"), "utf8"));
+  const realPath = deps.realPath ?? ((p) => {
+    try {
+      return realpathSync(p);
+    } catch {
+      return p;
+    }
+  });
+  let owner;
+  try {
+    owner = parseWorktreeOwner(readGitFile(path), realPath(path));
+  } catch {
+  }
+  const kind = (deps.gitEntryKind ?? defaultGitEntryKind)(path);
+  const ownerGone = kind === "file" && owner !== void 0 && !(deps.pathExists ?? existsSync2)(owner);
+  return { owner, forgotten: kind === "none" || ownerGone };
+}
 async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
   const baseDir = deps.baseDir ?? defaultWorktreeBaseDir();
   const apply = opts.apply === true;
@@ -23555,7 +23791,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     baseDir,
     candidates: [],
     removed: [],
-    removedOrphan: [],
+    skippedOrphan: [],
     skippedDirty: [],
     failed: []
   };
@@ -23565,19 +23801,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
   const list = deps.listBaseDir ?? ((dir) => readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
   const mtime = deps.dirMtimeMs ?? ((path) => statSync(path).mtimeMs);
   const now = deps.now ?? (() => Date.now());
-  const readGitFile = deps.readGitFile ?? ((wt) => readFileSync3(join5(wt, ".git"), "utf8"));
-  const removeDir = deps.removeDir ?? ((path) => rmSync(path, { recursive: true, force: true }));
-  const pathExists = deps.pathExists ?? ((path) => existsSync2(path));
-  const realPath = deps.realPath ?? ((path) => {
-    try {
-      return realpathSync(path);
-    } catch {
-      return path;
-    }
-  });
-  const gitEntryKind = deps.gitEntryKind ?? defaultGitEntryKind;
   const capture = deps.captureGit ?? defaultCaptureGit;
-  const runGit = deps.runGit ?? defaultRunGit;
   let names;
   try {
     names = list(baseDir);
@@ -23596,60 +23820,40 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     }
     if (age < maxAgeDays) continue;
     const c = { path, createdDaysAgo: Math.floor(age) };
+    const { owner, forgotten } = ownership(path, deps);
+    c.owner = owner;
+    let answersGit = false;
     try {
-      c.owner = parseWorktreeOwner(readGitFile(path), realPath(path));
+      const { stdout } = await capture(["-C", path, ...WORK_STATUS_ARGS]);
+      answersGit = true;
+      c.dirty = stdout.length > 0 || readWork(path, stdout, await submodulePaths(path, capture)).changed.length > 0;
     } catch {
     }
-    let answersGit = true;
-    try {
-      const { stdout } = await capture(["-C", path, "status", "--porcelain"]);
-      c.dirty = stdout.trim().length > 0;
-    } catch {
-      answersGit = false;
-    }
-    const kind = gitEntryKind(path);
-    const ownerGone = kind === "file" && c.owner !== void 0 && !pathExists(c.owner);
-    if (!answersGit && (kind === "none" || ownerGone)) c.orphan = true;
+    if (!answersGit && forgotten) c.orphan = true;
     candidates.push(c);
   }
   if (!apply) {
-    const collectable = (c) => !!c.orphan && isWrapperWorktreeName(basename(c.path));
-    const orphans = candidates.filter(collectable).length;
-    const dirty = candidates.filter((c) => !collectable(c) && c.dirty !== false).length;
+    const orphans = candidates.filter((c) => c.orphan).map((c) => c.path);
+    const dirty = candidates.filter((c) => !c.orphan && c.dirty !== false).length;
     return {
       ok: true,
       dryRun: true,
       baseDir,
       candidates,
       removed: [],
-      removedOrphan: [],
+      skippedOrphan: [],
       skippedDirty: [],
       failed: [],
-      message: candidates.length ? `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree ${candidates.length}\uAC1C` + (dirty ? ` (\uADF8\uC911 ${dirty}\uAC1C\uB294 \uCEE4\uBC0B\uB418\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uAC70\uB098 \uC0C1\uD0DC\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 apply\uD574\uB3C4 \uAC74\uB108\uB701\uB2C8\uB2E4)` : "") + (orphans ? ` (\uADF8\uC911 ${orphans}\uAC1C\uB294 git\uC774 \uB354 \uC774\uC0C1 \uBAA8\uB974\uB294 \uACE0\uC544 \uB514\uB809\uD1A0\uB9AC\uB77C apply\uD558\uBA74 \uC0AD\uC81C\uB429\uB2C8\uB2E4)` : "") + ". \uC9C0\uC6B0\uB824\uBA74 apply\uB97C \uCF1C\uC138\uC694. \uB098\uC774\uB294 \uC0DD\uC131 \uC2DC\uAC01 \uAE30\uC900\uC774\uC9C0 \uB9C8\uC9C0\uB9C9 \uC0AC\uC6A9 \uC2DC\uAC01\uC774 \uC544\uB2D9\uB2C8\uB2E4." : `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 (${baseDir}).`
+      message: candidates.length ? `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree ${candidates.length}\uAC1C` + (dirty ? ` (\uADF8\uC911 ${dirty}\uAC1C\uB294 \uCEE4\uBC0B\uB418\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uAC70\uB098 \uC0C1\uD0DC\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 apply\uD574\uB3C4 \uAC74\uB108\uB701\uB2C8\uB2E4)` : "") + (orphans.length ? ` (\uADF8\uC911 ${orphans.length}\uAC1C\uB294 ${orphanNote(orphans)})` : "") + ". \uC9C0\uC6B0\uB824\uBA74 apply\uB97C \uCF1C\uC138\uC694. \uB098\uC774\uB294 \uC0DD\uC131 \uC2DC\uAC01 \uAE30\uC900\uC774\uC9C0 \uB9C8\uC9C0\uB9C9 \uC0AC\uC6A9 \uC2DC\uAC01\uC774 \uC544\uB2D9\uB2C8\uB2E4." : `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 (${baseDir}).`
     };
   }
   const removed = [];
-  const removedOrphan = [];
+  const skippedOrphan = [];
   const skippedDirty = [];
   const failed = [];
   for (const c of candidates) {
     if (c.orphan) {
-      if (!isPathInsideBase(c.path, baseDir) || !isWrapperWorktreeName(basename(c.path))) {
-        skippedDirty.push(c.path);
-        continue;
-      }
-      try {
-        removeDir(c.path);
-        removedOrphan.push(c.path);
-        if (c.owner) {
-          try {
-            await runGit(["-C", c.owner, "worktree", "prune"]);
-          } catch {
-          }
-        }
-      } catch (e) {
-        failed.push({ path: c.path, message: e instanceof Error ? e.message : String(e) });
-      }
+      skippedOrphan.push(c.path);
       continue;
     }
     if (c.dirty !== false) {
@@ -23664,7 +23868,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     failed.push({ path: c.path, message: r.message });
   }
   const parts = [`worktree ${removed.length}\uAC1C \uC81C\uAC70`];
-  if (removedOrphan.length) parts.push(`\uACE0\uC544 \uB514\uB809\uD1A0\uB9AC ${removedOrphan.length}\uAC1C \uC0AD\uC81C`);
+  if (skippedOrphan.length) parts.push(`\uAC74\uB108\uB6F4 \uACE0\uC544 ${skippedOrphan.length}\uAC1C \u2014 ${orphanNote(skippedOrphan)}`);
   if (skippedDirty.length) parts.push(`\uBBF8\uCEE4\uBC0B \uBCC0\uACBD \uB610\uB294 \uC0C1\uD0DC \uBD88\uBA85\uC73C\uB85C \uAC74\uB108\uB700 ${skippedDirty.length}\uAC1C`);
   if (failed.length) parts.push(`\uC2E4\uD328 ${failed.length}\uAC1C`);
   return {
@@ -23673,7 +23877,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     baseDir,
     candidates,
     removed,
-    removedOrphan,
+    skippedOrphan,
     skippedDirty,
     failed,
     message: `${parts.join(", ")} (${baseDir}). \uCEE4\uBC0B\uC740 \uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.`
@@ -23770,7 +23974,7 @@ function startSignInWatch(logPath, pidOf, onSignIn, pollMs = SIGN_IN_POLL_MS) {
 
 // src/session-record.ts
 import { constants as constants2 } from "node:fs";
-import { lstatSync } from "node:fs";
+import { lstatSync as lstatSync2 } from "node:fs";
 import { lstat, open as open3 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 var UPDATES_FILE = "updates.jsonl";
@@ -23867,7 +24071,7 @@ function parseSessionRecord(text) {
 }
 function updatesSize(folder) {
   try {
-    const st = lstatSync(join7(folder, UPDATES_FILE));
+    const st = lstatSync2(join7(folder, UPDATES_FILE));
     return st.isFile() ? st.size : 0;
   } catch {
     return 0;
@@ -24085,7 +24289,7 @@ var AUTH_CAVEAT_NOTE = '\uB2E4\uB9CC \uC774 \uC751\uB2F5\uC758 billingCaveat\uB3
 var DOT_CWD_MAX_BYTES = 8192;
 function readLongNameCwdFile(path) {
   try {
-    const st = lstatSync2(path);
+    const st = lstatSync3(path);
     if (!st.isFile() || st.size > DOT_CWD_MAX_BYTES) return void 0;
     const cwd = readFileSync4(path, "utf8").replace(/[\r\n]+$/, "");
     return win322.isAbsolute(cwd) ? cwd : void 0;
@@ -25127,7 +25331,7 @@ function promptFileNames(folder) {
 }
 function stampOf(path) {
   try {
-    const st = lstatSync2(path);
+    const st = lstatSync3(path);
     return st.isFile() ? { stamp: `${st.size}:${st.mtimeMs}`, mtimeMs: st.mtimeMs } : void 0;
   } catch {
     return void 0;
@@ -25135,7 +25339,7 @@ function stampOf(path) {
 }
 function historySize(folder) {
   try {
-    const st = lstatSync2(join8(folder, "chat_history.jsonl"));
+    const st = lstatSync3(join8(folder, "chat_history.jsonl"));
     return st.isFile() ? st.size : 0;
   } catch {
     return 0;
@@ -27821,14 +28025,14 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
   server.registerTool(
     "grok_build_worktree",
     {
-      description: "Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report \u2014 or with apply, remove \u2014 worktrees older than max_age_days; dry run by default). Never auto-commits. Two read-only actions look at GROK'S OWN home (~/.grok) and grok's own worktrees instead, not the wrapper's: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` \u2014 what grok's own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI's API for its settings and bundles (measured on grok 1.0.92 \u2014 no model call). A report grok did not call a dry run, or one without its three counts each on one line, is a failure, never a preview; any other report line rides along in unparsedLines, so the counts may not be all of it.",
+      description: "Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit \u2014 all or nothing: ok:false with notApplied names the submodule folders and nested git repositories whose work a patch cannot carry, and nothing was written; a write that failed half way is undone, and message says so or names the files it could not restore and where their originals are), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report \u2014 or with apply, remove \u2014 worktrees older than max_age_days; dry run by default; a tree whose repository cannot be found is never deleted, only listed in skippedOrphan \u2014 it may be renamed or on an unplugged drive; look inside, then remove it by name with force:true). Never auto-commits. Two read-only actions look at GROK'S OWN home (~/.grok) and grok's own worktrees instead, not the wrapper's: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` \u2014 what grok's own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI's API for its settings and bundles (measured on grok 1.0.92 \u2014 no model call). A report grok did not call a dry run, or one without its three counts each on one line, is a failure, never a preview; any other report line rides along in unparsedLines, so the counts may not be all of it.",
       inputSchema: object({
         action: _enum(["list", "diff", "apply", "remove", "prune", "grok_du", "grok_gc_preview"]).describe("Lifecycle action, or one of the two reads of grok's own home (grok_du, grok_gc_preview)."),
         cwd: string2().describe("Absolute path of the main repository. For grok_du and grok_gc_preview: the folder grok runs in (a relative GROK_HOME resolves there)."),
         worktree_path: string2().optional().describe("Absolute worktree path (required for diff/apply/remove)."),
         max_age_days: number2().positive().optional().describe(`prune and grok_gc_preview: age threshold in days (default ${PRUNE_DEFAULT_MAX_AGE_DAYS}; grok_gc_preview takes at most ${GC_MAX_AGE_DAYS}).`),
         apply: boolean2().optional().describe("prune only: actually remove. Omitted or false = dry run that only reports candidates."),
-        force: boolean2().optional().describe("remove only: delete even though the worktree still holds uncommitted work. This plugin never commits, so that work cannot be recovered \u2014 run diff or apply first.")
+        force: boolean2().optional().describe("remove only: delete even though the worktree still holds uncommitted work, or its repository cannot be found. This plugin never commits, so that work cannot be recovered \u2014 run diff or apply first.")
       }).strict()
     },
     async ({ action, cwd, worktree_path, max_age_days, apply, force }) => {

@@ -746,13 +746,21 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
 
 - **Input:** `{ action: "list"|"diff"|"apply"|"remove"|"prune"|"grok_du"|"grok_gc_preview", cwd: string, worktree_path?: string, max_age_days?: number, apply?: boolean, force?: boolean }`
 - **list** — `git worktree list --porcelain` (cwd 절대경로 필수)
-- **diff** — worktree uncommitted 파일 + `diff --stat`. 통계만 만들지 못하면(커밋이 없는 저장소) 목록은 그대로 `ok: true`로 돌려주고
+- **diff** — worktree uncommitted 파일 + 통계. 서브모듈 폴더 안의 파일도 목록에 넣는다(worktree는 서브모듈을 체크아웃하지 않아 `git status`에는
+  보이지 않는다 — A102). apply가 옮기지 못하는 폴더가 있으면 `message`가 이름을 댄다. 통계만 만들지 못하면(커밋이 없는 저장소) 목록은 그대로 `ok: true`로 돌려주고
   `message`가 까닭을 말한다(A95)
-- **apply** — worktree에서 `git add -A` 후 `diff --cached`(untracked 신규 파일 포함)를
-  cwd에 `git apply --check` → `git apply` (worktree는 즉시 `reset HEAD`; 커밋 안 함)
+- **apply** — worktree에서 `git add -A` 후 스테이지된 변경(untracked 신규 파일 포함)을
+  cwd에 `git apply --check` → `git apply` (worktree는 즉시 `reset HEAD`; 커밋 안 함). `filesChanged`는 이름을 바꾼 파일의 옛 이름도 담는다.
+  - 패치는 plumbing(`diff-index`)으로 만든다 — 사용자의 `diff.*`·`color.*`·`apply.whitespace` 설정과 textconv·외부 diff가 내용이나
+    경로를 바꾸지 않는다(A100).
+  - **전부 아니면 전무다.** 패치로 옮길 수 없는 작업 — 서브모듈 안의 변경, 다른 커밋으로 옮겨진 서브모듈(`git apply`는 exit 0을 주고도
+    옮기지 않는다), grok이 만든 중첩 저장소 — 이 있으면 아무것도 쓰지 않고 `ok: false`와 `notApplied: string[]`(그 폴더들)를
+    돌려준다(A102·A103).
+  - 쓰다가 실패하면(다른 프로그램이 잡고 있는 파일 등) 대상 파일을 적용 전으로 되돌리고 `message`가 그렇게 말한다. 되돌리지 못한
+    파일이 있으면 그 이름과 원본 사본을 남긴 폴더를 말한다(A101).
 - **remove** — 커밋되지 않았거나 상태를 읽을 수 없는 worktree는 `force: true`가 아니면 **거절**한다.
   `force`(remove 전용)는 미커밋 작업이 남아 있어도 지운다. 이 플러그인은 커밋하지 않으므로 그 작업은
-  복구할 수 없다 — 먼저 diff 또는 apply. 통과한 뒤에야 `git worktree remove --force`를 실행한다.
+  복구할 수 없다 — 먼저 diff 또는 apply. 소유 레포를 찾을 수 없는 고아는 이 래퍼가 만든 이름일 때만 `force`로 폴더째 지운다(A104). 통과한 뒤에야 `git worktree remove --force`를 실행한다.
   경로는 `~/.grok-build/worktrees` **하위만** 허용.
   이어서 동반 브랜치 `grok/<name>`을 `git branch -d`로 지운다 — `-D`가 아니라 `-d`이므로
   머지되지 않은 커밋이 있으면 git이 거절하고, 그 경우 `branchDeleted: false`로 보고만 한다.
@@ -763,10 +771,11 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
   (a) **미커밋 변경이 있는 트리는 절대 지우지 않는다**(`skippedDirty`로 보고) — 적용하지 않은
   grok 작업을 나이만 보고 날리지 않기 위해서다.
   (b) base dir는 **전역**인데 `git worktree remove`는 **레포별**이므로, 각 트리의 `.git` 파일에서
-  `gitdir:`을 읽어 **등록한 레포**를 찾아 그쪽에서 제거한다. git이 더 이상 모르는 고아
-  디렉토리는 경로가 base dir 안임을 다시 확인한 뒤 디렉토리째 지우고(`removedOrphan`),
-  소유 레포가 있으면 `git worktree prune`으로 등록을 정리한다. 하나가 실패해도 나머지는
-  계속한다(`removed` / `removedOrphan` / `skippedDirty` / `failed`).
+  `gitdir:`을 읽어 **등록한 레포**를 찾아 그쪽에서 제거한다. 하나가 실패해도 나머지는
+  계속한다(`removed` / `skippedOrphan` / `skippedDirty` / `failed`).
+  (c) **소유 레포를 찾을 수 없는 고아는 지우지 않고 `skippedOrphan`으로 보고한다**(A104) — 레포가 지워진 것과 이름이 바뀌었거나
+  드라이브가 빠진 것을 구별할 수 없고, 안에 적용하지 않은 작업이 남았는지도 물을 수 없다. 버릴 것은 `remove`에 `force: true`로
+  하나씩 지운다.
 - **grok 자신의 홈 읽기 둘(v0.2.58 — `docs/specs/2026-11-29-read-tools-design.md`).** 래퍼의 worktree가 아니라 grok의
   홈(`~/.grok`)과 grok 자신의 worktree를 읽는다. `cwd`는 grok이 실행될 폴더다. `apply`·`force`를 함께 주면 spawn 없이 거절한다.
   - **grok_du** — `grok du --json`. `{ ok: true, schemaVersion?, grokHome?, totalBytes, topLevelDirs?, rootFilesBytes?,

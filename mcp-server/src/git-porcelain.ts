@@ -34,6 +34,11 @@ function* entries(zOutput: string): Generator<{ xy: string; path: string }> {
   }
 }
 
+/** Every entry with its two status columns, for a reader that must tell them apart (worktree.ts). */
+export function statusEntries(zOutput: string): Array<{ xy: string; path: string }> {
+  return [...entries(zOutput)].filter(({ path }) => path !== '');
+}
+
 /** Every changed path, the NEW one for a rename or copy. */
 export function parsePorcelain(zOutput: string): string[] {
   const paths: string[] = [];

@@ -317,16 +317,28 @@ function filesUnder(dir: string, prefix: string): string[] {
 
 const isRealDirectory = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
+/** On a branch without a commit yet (`git checkout --orphan`, a new repository). Any other failure to read HEAD throws. */
+async function isUnborn(worktreePath: string, capture: GitCapture): Promise<boolean> {
+  try {
+    await capture(['-C', worktreePath, 'rev-parse', '--verify', '--quiet', 'HEAD']);
+    return false;
+  } catch (e) {
+    if ((e as { code?: unknown }).code === 1) return true; // git's quiet "no such revision"; a fatal error is 128, a timeout has no code
+    throw e;
+  }
+}
+
 /**
  * Submodule paths in the commit the worktree is on. `-d` leaves the files out of the listing, so its size follows the number
- * of folders. Throws when git cannot answer.
+ * of folders. A branch without a commit has none that git status does not list. Throws when git cannot answer.
  */
 async function submodulePaths(worktreePath: string, capture: GitCapture): Promise<string[]> {
+  if (await isUnborn(worktreePath, capture)) return [];
   const { stdout } = await capture(['-C', worktreePath, 'ls-tree', '-r', '-d', '-z', '--full-tree', 'HEAD']);
   return stdout.split('\0').flatMap((line) => /^160000 commit [0-9a-f]+\t(.+)$/s.exec(line)?.[1] ?? []);
 }
 
-/** `submodules` undefined: it could not be asked (no commit yet), and only what git status says is known. */
+/** `submodules` undefined: git could not list them, and only what git status says is known. */
 function readWork(worktreePath: string, zStatus: string, submodules: string[] | undefined): WorktreeWork {
   const links = new Set(submodules ?? []);
   const undeliverable: string[] = [];
@@ -439,8 +451,11 @@ export async function diffGrokWorktree(
     const filesChanged = work.changed;
     // A95: the stat needs a HEAD. In a repository without a commit it failed, and took the list just read down with it.
     let stat = '';
-    let message = work.undeliverable.length > 0
-      ? `${undeliverableNote(work.undeliverable)}. 이 폴더가 있는 동안 apply는 아무것도 적용하지 않습니다.` : undefined;
+    let message = [
+      work.undeliverable.length > 0
+        ? `${undeliverableNote(work.undeliverable)}. 이 폴더가 있는 동안 apply는 아무것도 적용하지 않습니다.` : '',
+      submodules === undefined ? '서브모듈 폴더 안을 확인하지 못했습니다 — 그 안의 파일은 filesChanged에 없을 수 있습니다.' : '',
+    ].filter(Boolean).join(' ') || undefined;
     try {
       stat = await captureDiffStat(worktreePath, capture, work.nestedRepos);
     } catch (e) {
@@ -632,6 +647,14 @@ export async function applyGrokWorktree(
     ? async (args) => Buffer.from((await deps.captureGit!(args)).stdout, 'utf8')
     : defaultCapturePatchBytes;
   try {
+    // v0.2.68 compared with nothing here: it delivered the new files under ok:true and left out every deletion (measured).
+    if (await isUnborn(worktreePath, capture)) {
+      return {
+        ok: false,
+        message: `아무것도 적용하지 않았습니다 — worktree(${worktreePath})가 커밋이 없는 브랜치에 있어(git checkout --orphan 등) ` +
+          '무엇이 바뀌고 지워졌는지 비교할 커밋이 없습니다. 필요한 파일을 직접 옮기거나, worktree를 원래 브랜치로 되돌린 뒤 다시 실행하세요.',
+      };
+    }
     const { stdout: zStatus } = await capture(['-C', worktreePath, ...WORK_STATUS_ARGS]);
     const work = readWork(worktreePath, zStatus, await submodulePaths(worktreePath, capture));
     if (work.undeliverable.length > 0) {
@@ -935,7 +958,14 @@ export function isWrapperWorktreeName(name: string): boolean {
 export const PRUNE_DEFAULT_MAX_AGE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const ORPHAN_NOTE = '저장소를 찾을 수 없는 고아라(지워졌거나, 이름이 바뀌었거나, 드라이브가 연결되지 않았을 수 있습니다) 적용하지 않은 작업이 안에 '
-  + '남았는지 git으로 확인할 수 없어 prune이 지우지 않습니다. 폴더를 직접 확인한 뒤 버릴 것만 action:"remove", force:true로 하나씩 지우세요';
+  + '남았는지 git으로 확인할 수 없어 prune이 지우지 않습니다. 폴더를 직접 확인하세요';
+/** `remove` with force deletes an ownerless folder only under a name this wrapper makes, so only those are sent there. */
+function orphanNote(paths: string[]): string {
+  const foreign = paths.filter((p) => !isWrapperWorktreeName(basename(p)));
+  return ORPHAN_NOTE
+    + (foreign.length < paths.length ? '. 버릴 것만 action:"remove", force:true로 하나씩 지우세요' : '')
+    + (foreign.length > 0 ? `. 이 플러그인이 만든 이름이 아닌 폴더는 remove도 지우지 않습니다: ${foreign.join(', ')}` : '');
+}
 
 /**
  * A linked worktree's `.git` is a file containing `gitdir: <common-dir>/worktrees/<name>`.
@@ -1078,7 +1108,7 @@ export async function pruneGrokWorktrees(
     // Same rule as the apply loop: anything not KNOWN clean is skipped, so the preview must
     // count it. Counting only `dirty === true` promised a deletion that apply would refuse —
     // or, before the apply loop was fixed, performed one the preview never warned about.
-    const orphans = candidates.filter((c) => c.orphan).length;
+    const orphans = candidates.filter((c) => c.orphan).map((c) => c.path);
     const dirty = candidates.filter((c) => !c.orphan && c.dirty !== false).length;
     return {
       ok: true,
@@ -1094,7 +1124,7 @@ export async function pruneGrokWorktrees(
           (dirty
             ? ` (그중 ${dirty}개는 커밋되지 않은 변경이 있거나 상태를 확인할 수 없어 apply해도 건너뜁니다)`
             : '') +
-          (orphans ? ` (그중 ${orphans}개는 ${ORPHAN_NOTE})` : '') +
+          (orphans.length ? ` (그중 ${orphans.length}개는 ${orphanNote(orphans)})` : '') +
           '. 지우려면 apply를 켜세요. 나이는 생성 시각 기준이지 마지막 사용 시각이 아닙니다.'
         : `${maxAgeDays}일 이상 전에 만들어진 worktree가 없습니다 (${baseDir}).`,
     };
@@ -1139,7 +1169,7 @@ export async function pruneGrokWorktrees(
   }
 
   const parts = [`worktree ${removed.length}개 제거`];
-  if (skippedOrphan.length) parts.push(`건너뛴 고아 ${skippedOrphan.length}개 — ${ORPHAN_NOTE}`);
+  if (skippedOrphan.length) parts.push(`건너뛴 고아 ${skippedOrphan.length}개 — ${orphanNote(skippedOrphan)}`);
   if (skippedDirty.length) parts.push(`미커밋 변경 또는 상태 불명으로 건너뜀 ${skippedDirty.length}개`);
   if (failed.length) parts.push(`실패 ${failed.length}개`);
   return {

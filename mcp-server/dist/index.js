@@ -23356,7 +23356,17 @@ function filesUnder(dir, prefix) {
   return entries2.flatMap((e) => e.isDirectory() ? filesUnder(join5(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]);
 }
 var isRealDirectory = (path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+async function isUnborn(worktreePath, capture) {
+  try {
+    await capture(["-C", worktreePath, "rev-parse", "--verify", "--quiet", "HEAD"]);
+    return false;
+  } catch (e) {
+    if (e.code === 1) return true;
+    throw e;
+  }
+}
 async function submodulePaths(worktreePath, capture) {
+  if (await isUnborn(worktreePath, capture)) return [];
   const { stdout } = await capture(["-C", worktreePath, "ls-tree", "-r", "-d", "-z", "--full-tree", "HEAD"]);
   return stdout.split("\0").flatMap((line) => /^160000 commit [0-9a-f]+\t(.+)$/s.exec(line)?.[1] ?? []);
 }
@@ -23423,7 +23433,10 @@ async function diffGrokWorktree(worktreePath, deps = {}) {
     const work = readWork(worktreePath, zStatus, submodules);
     const filesChanged = work.changed;
     let stat = "";
-    let message = work.undeliverable.length > 0 ? `${undeliverableNote(work.undeliverable)}. \uC774 \uD3F4\uB354\uAC00 \uC788\uB294 \uB3D9\uC548 apply\uB294 \uC544\uBB34\uAC83\uB3C4 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.` : void 0;
+    let message = [
+      work.undeliverable.length > 0 ? `${undeliverableNote(work.undeliverable)}. \uC774 \uD3F4\uB354\uAC00 \uC788\uB294 \uB3D9\uC548 apply\uB294 \uC544\uBB34\uAC83\uB3C4 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.` : "",
+      submodules === void 0 ? "\uC11C\uBE0C\uBAA8\uB4C8 \uD3F4\uB354 \uC548\uC744 \uD655\uC778\uD558\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 \u2014 \uADF8 \uC548\uC758 \uD30C\uC77C\uC740 filesChanged\uC5D0 \uC5C6\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : ""
+    ].filter(Boolean).join(" ") || void 0;
     try {
       stat = await captureDiffStat(worktreePath, capture, work.nestedRepos);
     } catch (e) {
@@ -23569,6 +23582,12 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
   const runGit = deps.runGit ?? defaultRunGit;
   const capturePatch = deps.captureGit ? async (args) => Buffer.from((await deps.captureGit(args)).stdout, "utf8") : defaultCapturePatchBytes;
   try {
+    if (await isUnborn(worktreePath, capture)) {
+      return {
+        ok: false,
+        message: `\uC544\uBB34\uAC83\uB3C4 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 worktree(${worktreePath})\uAC00 \uCEE4\uBC0B\uC774 \uC5C6\uB294 \uBE0C\uB79C\uCE58\uC5D0 \uC788\uC5B4(git checkout --orphan \uB4F1) \uBB34\uC5C7\uC774 \uBC14\uB00C\uACE0 \uC9C0\uC6CC\uC84C\uB294\uC9C0 \uBE44\uAD50\uD560 \uCEE4\uBC0B\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. \uD544\uC694\uD55C \uD30C\uC77C\uC744 \uC9C1\uC811 \uC62E\uAE30\uAC70\uB098, worktree\uB97C \uC6D0\uB798 \uBE0C\uB79C\uCE58\uB85C \uB418\uB3CC\uB9B0 \uB4A4 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.`
+      };
+    }
     const { stdout: zStatus } = await capture(["-C", worktreePath, ...WORK_STATUS_ARGS]);
     const work = readWork(worktreePath, zStatus, await submodulePaths(worktreePath, capture));
     if (work.undeliverable.length > 0) {
@@ -23734,7 +23753,11 @@ function isWrapperWorktreeName(name) {
 }
 var PRUNE_DEFAULT_MAX_AGE_DAYS = 7;
 var MS_PER_DAY = 24 * 60 * 60 * 1e3;
-var ORPHAN_NOTE = '\uC800\uC7A5\uC18C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uB294 \uACE0\uC544\uB77C(\uC9C0\uC6CC\uC84C\uAC70\uB098, \uC774\uB984\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098, \uB4DC\uB77C\uC774\uBE0C\uAC00 \uC5F0\uACB0\uB418\uC9C0 \uC54A\uC558\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4) \uC801\uC6A9\uD558\uC9C0 \uC54A\uC740 \uC791\uC5C5\uC774 \uC548\uC5D0 \uB0A8\uC558\uB294\uC9C0 git\uC73C\uB85C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 prune\uC774 \uC9C0\uC6B0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uD3F4\uB354\uB97C \uC9C1\uC811 \uD655\uC778\uD55C \uB4A4 \uBC84\uB9B4 \uAC83\uB9CC action:"remove", force:true\uB85C \uD558\uB098\uC529 \uC9C0\uC6B0\uC138\uC694';
+var ORPHAN_NOTE = "\uC800\uC7A5\uC18C\uB97C \uCC3E\uC744 \uC218 \uC5C6\uB294 \uACE0\uC544\uB77C(\uC9C0\uC6CC\uC84C\uAC70\uB098, \uC774\uB984\uC774 \uBC14\uB00C\uC5C8\uAC70\uB098, \uB4DC\uB77C\uC774\uBE0C\uAC00 \uC5F0\uACB0\uB418\uC9C0 \uC54A\uC558\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4) \uC801\uC6A9\uD558\uC9C0 \uC54A\uC740 \uC791\uC5C5\uC774 \uC548\uC5D0 \uB0A8\uC558\uB294\uC9C0 git\uC73C\uB85C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 prune\uC774 \uC9C0\uC6B0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uD3F4\uB354\uB97C \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694";
+function orphanNote(paths) {
+  const foreign = paths.filter((p) => !isWrapperWorktreeName(basename(p)));
+  return ORPHAN_NOTE + (foreign.length < paths.length ? '. \uBC84\uB9B4 \uAC83\uB9CC action:"remove", force:true\uB85C \uD558\uB098\uC529 \uC9C0\uC6B0\uC138\uC694' : "") + (foreign.length > 0 ? `. \uC774 \uD50C\uB7EC\uADF8\uC778\uC774 \uB9CC\uB4E0 \uC774\uB984\uC774 \uC544\uB2CC \uD3F4\uB354\uB294 remove\uB3C4 \uC9C0\uC6B0\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4: ${foreign.join(", ")}` : "");
+}
 function parseWorktreeOwner(gitFileText, worktreePath) {
   const m = /^gitdir:[ \t]*(.*)$/m.exec(gitFileText);
   if (!m) return void 0;
@@ -23815,7 +23838,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     candidates.push(c);
   }
   if (!apply) {
-    const orphans = candidates.filter((c) => c.orphan).length;
+    const orphans = candidates.filter((c) => c.orphan).map((c) => c.path);
     const dirty = candidates.filter((c) => !c.orphan && c.dirty !== false).length;
     return {
       ok: true,
@@ -23826,7 +23849,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
       skippedOrphan: [],
       skippedDirty: [],
       failed: [],
-      message: candidates.length ? `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree ${candidates.length}\uAC1C` + (dirty ? ` (\uADF8\uC911 ${dirty}\uAC1C\uB294 \uCEE4\uBC0B\uB418\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uAC70\uB098 \uC0C1\uD0DC\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 apply\uD574\uB3C4 \uAC74\uB108\uB701\uB2C8\uB2E4)` : "") + (orphans ? ` (\uADF8\uC911 ${orphans}\uAC1C\uB294 ${ORPHAN_NOTE})` : "") + ". \uC9C0\uC6B0\uB824\uBA74 apply\uB97C \uCF1C\uC138\uC694. \uB098\uC774\uB294 \uC0DD\uC131 \uC2DC\uAC01 \uAE30\uC900\uC774\uC9C0 \uB9C8\uC9C0\uB9C9 \uC0AC\uC6A9 \uC2DC\uAC01\uC774 \uC544\uB2D9\uB2C8\uB2E4." : `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 (${baseDir}).`
+      message: candidates.length ? `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree ${candidates.length}\uAC1C` + (dirty ? ` (\uADF8\uC911 ${dirty}\uAC1C\uB294 \uCEE4\uBC0B\uB418\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uAC70\uB098 \uC0C1\uD0DC\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 apply\uD574\uB3C4 \uAC74\uB108\uB701\uB2C8\uB2E4)` : "") + (orphans.length ? ` (\uADF8\uC911 ${orphans.length}\uAC1C\uB294 ${orphanNote(orphans)})` : "") + ". \uC9C0\uC6B0\uB824\uBA74 apply\uB97C \uCF1C\uC138\uC694. \uB098\uC774\uB294 \uC0DD\uC131 \uC2DC\uAC01 \uAE30\uC900\uC774\uC9C0 \uB9C8\uC9C0\uB9C9 \uC0AC\uC6A9 \uC2DC\uAC01\uC774 \uC544\uB2D9\uB2C8\uB2E4." : `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 (${baseDir}).`
     };
   }
   const removed = [];
@@ -23850,7 +23873,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     failed.push({ path: c.path, message: r.message });
   }
   const parts = [`worktree ${removed.length}\uAC1C \uC81C\uAC70`];
-  if (skippedOrphan.length) parts.push(`\uAC74\uB108\uB6F4 \uACE0\uC544 ${skippedOrphan.length}\uAC1C \u2014 ${ORPHAN_NOTE}`);
+  if (skippedOrphan.length) parts.push(`\uAC74\uB108\uB6F4 \uACE0\uC544 ${skippedOrphan.length}\uAC1C \u2014 ${orphanNote(skippedOrphan)}`);
   if (skippedDirty.length) parts.push(`\uBBF8\uCEE4\uBC0B \uBCC0\uACBD \uB610\uB294 \uC0C1\uD0DC \uBD88\uBA85\uC73C\uB85C \uAC74\uB108\uB700 ${skippedDirty.length}\uAC1C`);
   if (failed.length) parts.push(`\uC2E4\uD328 ${failed.length}\uAC1C`);
   return {

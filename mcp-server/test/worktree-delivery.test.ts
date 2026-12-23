@@ -291,6 +291,63 @@ describe('A105 — apply acts only between a worktree and a checkout', () => {
   });
 });
 
+describe('a branch without a commit (git checkout --orphan) in the worktree — pre-merge review', () => {
+  const orphanBranch = (): void => {
+    repo = newRepo(join(root, 'repo'), { 'a.txt': 'a\n', 'src/k.ts': 'k\n' });
+    addWorktree();
+    git(wt, 'checkout', '-q', '--orphan', 'fresh');
+    git(wt, 'rm', '-rfq', '.');
+  };
+
+  it('apply writes nothing and says why: with nothing to compare against, the deletions would go unsaid', async () => {
+    orphanBranch();
+    put(join(wt, 'new.txt'), 'new\n');
+    const r = await applyGrokWorktree(repo, wt, { baseDir });
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('커밋이 없는 브랜치');
+    expect(r.message).toContain(wt);
+    expect(status(repo)).toEqual([]);
+  });
+
+  it('remove names the work it protects, and a tree with none is still removed', async () => {
+    orphanBranch();
+    put(join(wt, 'new.txt'), 'new\n');
+    const refused = await removeGrokWorktree(repo, wt, { baseDir });
+    expect(refused.ok).toBe(false);
+    expect(refused.message).toContain('new.txt');
+    rmSync(join(wt, 'new.txt'));
+    expect(await removeGrokWorktree(repo, wt, { baseDir })).toMatchObject({ ok: true });
+    expect(existsSync(wt)).toBe(false);
+  });
+
+  it('a HEAD git could not read in time is not a branch without a commit: remove refuses', async () => {
+    repo = newRepo(join(root, 'repo'), { 'a.txt': 'a\n' });
+    addWorktree();
+    const captureGit = async (args: string[], opts?: { env?: NodeJS.ProcessEnv }): ReturnType<typeof runGitBounded> => {
+      if (args.includes('rev-parse')) throw Object.assign(new Error('Command failed'), { killed: true, code: null });
+      return runGitBounded(args, undefined, opts?.env);
+    };
+    expect(await removeGrokWorktree(repo, wt, { baseDir, captureGit })).toMatchObject({ ok: false });
+    expect(existsSync(wt)).toBe(true);
+  });
+
+  it('diff says it could not look into submodule folders when git failed to list them, and only then', async () => {
+    repo = newRepo(join(root, 'repo'), { 'a.txt': 'a\n' });
+    addWorktree();
+    put(join(wt, 'new.txt'), 'new\n');
+    const captureGit = async (args: string[], opts?: { env?: NodeJS.ProcessEnv }): ReturnType<typeof runGitBounded> => {
+      if (args.includes('ls-tree')) throw new Error('git timed out');
+      return runGitBounded(args, undefined, opts?.env);
+    };
+    const r = await diffGrokWorktree(wt, { captureGit });
+    expect(r).toMatchObject({ ok: true, filesChanged: ['new.txt'] });
+    expect(r.message).toContain('서브모듈 폴더 안을 확인하지 못했습니다');
+    expect((await diffGrokWorktree(wt)).message).toBeUndefined();
+    git(wt, 'checkout', '-q', '--orphan', 'fresh');
+    expect((await diffGrokWorktree(wt)).message).not.toContain('서브모듈');
+  });
+});
+
 describe('A104 — prune does not delete work because its repository is away', () => {
   it('a worktree whose owner path is missing is kept; only remove with force, naming it, deletes it', async () => {
     mkdirSync(join(root, 'projects'));
@@ -311,6 +368,21 @@ describe('A104 — prune does not delete work because its repository is away', (
     expect(existsSync(wt)).toBe(true);
     expect(await removeGrokWorktree(other, wt, { baseDir }, { force: true })).toMatchObject({ ok: true, branchDeleted: false });
     expect(existsSync(wt)).toBe(false);
+  });
+
+  it('advises force only for a folder it would work on: another name is left to the user', async () => {
+    for (const name of [NAME, 'my-notes']) put(join(baseDir, name, '.git'), `gitdir: ${join(root, 'gone', '.git', 'worktrees', name)}\n`);
+    const now = (): number => Date.now() + 30 * 86_400_000;
+    const both = await pruneGrokWorktrees(root, { apply: true }, { baseDir, now });
+    expect([...both.skippedOrphan].sort()).toEqual([join(baseDir, NAME), join(baseDir, 'my-notes')].sort());
+    expect(both.message).toContain('force:true');
+    expect(both.message).toContain('my-notes');
+    rmSync(join(baseDir, NAME), { recursive: true });
+    for (const apply of [true, false]) {
+      const foreign = await pruneGrokWorktrees(root, { apply }, { baseDir, now });
+      expect(foreign.message).not.toContain('force:true');
+      expect(foreign.message).toContain('my-notes');
+    }
   });
 
   it('force does not delete a folder of another name, nor a live worktree git refuses to remove', async () => {

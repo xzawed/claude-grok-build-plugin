@@ -135,7 +135,7 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
   serverVersion: string;          // mcp-server/package.json 버전 (SSOT)
   reason?: "grok_not_installed" | "not_logged_in" | "no_api_key";
   message: string;   // 사용자에게 그대로 보여줄 한국어 안내 문구
-  grokHomeNote?: string;  // GROK_HOME이 폴더에 따라 달라질 때(상대 경로; Windows는 드라이브 없는 \x도) — 이 답이 어느 폴더의 홈 기준인지 (v0.2.34) · 앞뒤에 공백 문자가 있을 때 — grok은 그 문자까지 경로로 쓴다 (v0.2.35)
+  grokHomeNote?: string;  // GROK_HOME이 폴더에 따라 달라질 때(상대 경로; Windows는 드라이브 없는 \x도) — 이 답이 어느 폴더의 홈 기준인지 (v0.2.34) · 앞뒤에 공백 문자가 있을 때 — grok은 그 문자까지 경로로 쓴다 (v0.2.35) · 상대 경로 GROK_AUTH_PATH일 때 — 이 답이 어느 파일 기준인지 (v0.2.71)
 }
 ```
 
@@ -145,7 +145,8 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
    `grok_not_installed`
 3. 모드 분기:
    - `subscription`: `authFilePath(env, 폴더)`(=`GROK_HOME`||`~/.grok` 아래 `auth.json`; 상대 `GROK_HOME`은
-     grok이 실행될 폴더 기준) 존재 여부 확인 → 없으면 `not_logged_in`
+     grok이 실행될 폴더 기준) 존재 여부 확인 → 없으면 `not_logged_in`. `GROK_AUTH_PATH`가 있으면 그 파일만 본다(A110, v0.2.71 —
+     `grokAuthPath`; 규칙은 계약 §10)
    - `api`: env에 `XAI_API_KEY` 또는 `GROK_CODE_XAI_API_KEY` 존재 여부 확인 →
      없으면 `no_api_key`
 4. 통과하면 `ok: true` 반환 (구독 모드의 스모크 테스트는 여기서 하지 않음 —
@@ -157,7 +158,8 @@ subprocess를 아예 띄우지 않고 `status: "blocked"` 거절 객체로 답�
 grok이 `--cwd <새 worktree>`로 뜨므로 `~/.grok-build/worktrees` 아래의 새 폴더다. 그 폴더는 아직 없으므로
 **호출마다 새 이름의 가상 폴더**로 묻는다(`newWorktreeStandIn` — 고정 이름이면 누군가 미리 만들어 둘 수 있다,
 Grok 반증·실측). 상대 `GROK_HOME`이 새 worktree 안(새 checkout)을 가리키면 세션이 있을 수 없어 worktree를
-만들기 전에 거절되고, 밖으로 나가는 경로(`../x`)면 이름과 무관한 그 실제 경로를 확인한다.
+만들기 전에 거절되고, 밖으로 나가는 경로(`../x`)면 이름과 무관한 그 실제 경로를 확인한다. `cwd`가 저장소의 하위 폴더면 가상 폴더에도
+그 하위 경로를 붙인다(A109, v0.2.71).
 `billingCaveat`도 같은 폴더 기준으로 읽는다. 상대 `GROK_HOME`에서 거절되면 `message` 뒤에 `grokHomeNote`가 붙어
 어느 홈을 봤는지 말한다 — `grok login` 안내만으로는 로그인이 사용자 터미널의 폴더에 떨어지기 때문이다.
 Windows에서는 grok이 **여는** 이름으로 찾는다 — grok의 파일 접근은 Windows 경로 정규화를 거치고(점 하나로 끝나는
@@ -219,8 +221,9 @@ tool `grok_build_plan`으로 구현돼 있다(아래 §2b 참고 — Phase 3 완
   summary: string;          // grok --output-format json의 text 필드
   filesChanged: string[];   // spawn 전후 git porcelain 스냅샷의 차집합 (after \ before).
                             // 위임 중 새로 dirty 된 경로만. pre-dirty 파일은 제외(이미 dirty인
-                            // 파일을 grok이 더 고친 경우 under-report 가능 → worktree 권장).
-  worktreePath?: string;    // worktree:true였을 때 격리 worktree 경로 (사람이 검토·병합)
+                            // 파일을 grok이 더 고친 경우 under-report 가능 → worktree 권장). 같은 저장소에서 다른
+                            // 실행이 함께 돌았으면 그 실행의 파일도 들어 있을 수 있고 message가 말한다(A108, 아래)
+  worktreePath?: string;    // worktree:true였을 때 격리 worktree의 루트 (사람이 검토·병합; grok은 cwd에 해당하는 하위 폴더에서 일한다)
   sessionId?: string;       // grok JSON sessionId (없으면 이 실행에 붙인 id — grok이 그 세션 폴더를 만들었을 때만, A53) — 이후 resume에 사용
   resumedCwd?: string;      // resume/continue이 다른 디렉터리에서 실행됐을 때만 (계약 §12, docs/10 A3) — grok이 시작 전에 거부한
                             // 실행(stderr가 시작 전 거부 문장으로 시작한다 — A55)에는 없다; 세션을 찾은 resume의 timeout에는 있다(grok이
@@ -245,11 +248,17 @@ tool `grok_build_plan`으로 구현돼 있다(아래 §2b 참고 — Phase 3 완
                             // 작업 폴더가 아니라 grok 세션 폴더에 있다(path는 절대 경로, sessionPath는 "images/probe.jpg" 꼴).
                             // 만들지 않았으면 [], 기록을 읽지 못했으면 없다. auth_error에는 없다(아래 "미디어 도구")
   message?: string;         // 완료에도 실릴 수 있다 — 있으면 보여 준다. 이 순서로 이어 붙는다: 커밋 안내(위 committed), 확인하지 못한
-                            // 폴더(A49), resume 위치(resumedCwd), git으로 읽지 못한 폴더의 filesWritten 안내와 verify 자기점검 경고
+                            // 폴더(A49), 함께 돈 다른 실행(A108 — 아래), resume 위치(resumedCwd), git으로 읽지 못한 폴더의 filesWritten 안내와 verify 자기점검 경고
                             // (v0.2.64 — 아래 "세션 기록에서 읽는 것"), grok이 요청에서 프롬프트나 붙인 파일, 부른 스킬의 일부를 뺀
                             // 일(A59 — 아래), allow_media 실행의 이미지 안내(v0.2.66), 20,000자를 넘는 요청의 안내(v0.2.64)
 }
 ```
+
+**A108 — 함께 돈 실행(v0.2.71).** `filesChanged`·`committed`·`planWroteFiles`는 저장소 전체를 실행 앞뒤로 읽은 차이다. 같은 서버의 다른 grok
+실행(위임·plan·verify, `grok_cli`의 프롬프트 실행)이 그 사이 같은 저장소에 있었으면(하위 폴더, 안에 든 저장소 포함 — `overlap.ts`) 변경이 어느 쪽 것인지 git은
+말하지 못한다. 그때 HEAD가 움직였으면 `committed`를, 작업 트리가 움직였고 grok의 이 실행 기록에 그 쓰기가 없으면 `planWroteFiles`를 **싣지 않는다**. 아무것도
+움직이지 않았으면 전처럼 `false`다. `filesChanged`는 잰 그대로 두고 `message`가 이 실행의 쓰기로 확인되지 않은 파일(셋까지)과 움직인 HEAD를 말한다. 같은 세션을 함께
+이어 간 실행이 있으면 `filesWritten`도 섞였을 수 있다고 말한다. 다른 서버 프로세스(다른 Claude Code 세션)의 실행은 알지 못한다.
 
 **A59 — grok이 자른 요청:** grok은 앞뒤 공백을 깎은 프롬프트가(@로 붙인 파일이나 `/`로 부른 스킬이 있으면 grok이 덧붙이는 그
 블록까지 세어 — 스킬 블록은 프롬프트를 두 번 더 담는다) 99,977바이트 이상이면 요청 전문을 세션의 `prompts/prompt_<N>.txt`에 쓰고 모델에
@@ -471,7 +480,8 @@ billingCaveat?:
   말한다 — 그 프로필을 이 환경이 적용할 수 있을 때만 이어진다(A54). grok의 "Omit --sandbox"는 `GROK_SANDBOX`가 프로필을 준
   경우에는 통하지 않는다. 실측: `docs/specs/grok-cli-contract.md` §11.
 - `worktree: true` — 래퍼가 `git worktree add`(HEAD 기준, 새 브랜치 `grok/<name>`)로 만든
-  격리 worktree에서 grok을 실행한다(`worktree.ts`의 `createGrokWorktree`). grok의 `--worktree`
+  격리 worktree에서 grok을 실행한다(`worktree.ts`의 `createDelegationWorktree`). `cwd`가 저장소의 하위 폴더면 worktree 안의 같은
+  하위 폴더에서 띄운다(A109, v0.2.71 — HEAD에 없으면 만들고, HEAD의 그 자리가 파일이나 링크면 grok을 띄우지 않고 실패한다). grok의 `--worktree`
   플래그는 헤드리스에서 무시되므로 쓰지 않는다. 변경은 cwd가 아니라 worktree에 들어가며,
   `filesChanged`는 그 worktree의 before/after delta다(보통 before 비어 전부 grok 변경).
   응답에 `worktreePath`를 실어 사람/Claude가 검토·병합한다. ⚠️ worktree는 HEAD 기준이라 grok은
@@ -669,7 +679,7 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   밖에서 든다(실측은 릴리스 노트 v0.2.36). HEAD가 움직였으면(커밋) 그것도
   쓰기다 — `committed: true`와 함께.
   결과에 `planWroteFiles`: `true`(변경됨·경고 message 동반) / `false`(변경 없음 확인) /
-  생략(확인 불가 — 작업 트리를 읽지 못했거나(저장소 아님·커밋 없음·git 실패·시간 초과일 수 있다) grok이 일한 폴더를 실행 전에
+  생략(확인 불가 — 다른 실행이 함께 돌았거나(A108 — §2), 작업 트리를 읽지 못했거나(저장소 아님·커밋 없음·git 실패·시간 초과일 수 있다) grok이 일한 폴더를 실행 전에
   몰랐다(세션을 못 찾은 resume, continue). 완료된 plan이면 message가 가능한 원인을 말한다. 생략은 "쓰지 않음"이 아니다).
   plan 성공 판정은 파싱 성공 + 오류 엔벨로프 아님 +
   text 존재. plan 결과도 `tokens`/`turns`/`model`/`sessionId`를 싣는다(A42). grok이 요청에서 프롬프트나 @로 붙인 파일의
@@ -712,7 +722,8 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   `firstTs`/`lastTs`, `recent`(최근순, `sessionId?` 포함 가능),
   **`lastSession?`**(cwd 필터 내 최신 `sessionId` 힌트 — `/grok:resume`용),
   **`insights`**(성공률·구독 과금 비중·headline·tips).
-  파일 없으면 `total: 0` + 온보딩용 insights.
+  파일 없으면 `total: 0` + 온보딩용 insights. 파일이 있는데 읽지 못했으면 `unreadable: { path, code }`를 싣고 headline이 그
+  까닭을 말한다(A111, v0.2.71 — 이력이 없다는 뜻이 아니다).
 - 구현: `usage.ts`의 `readHistory` + `summarizeHistory` + `buildUsageInsights`.
   슬래시 커맨드 `/grok:usage`.
 - **`session_id`(v0.2.58 — opt-in, `docs/specs/2026-11-29-read-tools-design.md`).** 세션 UUID를 주면 이력 요약 대신
@@ -741,7 +752,7 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
   optional **`billingMismatch`** (subscription 모드인데 이력에 metered_api),
   optional **`billingCaveat`** (config.toml의 모델별 키 — 위 §2의 `billingCaveat` 절),
   optional **`grokHomeNote`** (`GROK_HOME`이 폴더에 따라 달라질 때 — 상대 경로, Windows는 드라이브 없는 `\x`도 —
-  이 대시보드가 어느 폴더의 홈 기준인지; 또는 `GROK_HOME` 앞뒤에 공백 문자가 있을 때 — v0.2.35),
+  이 대시보드가 어느 폴더의 홈 기준인지; 또는 `GROK_HOME` 앞뒤에 공백 문자가 있을 때 — v0.2.35; 또는 `GROK_AUTH_PATH`가 상대 경로일 때 — v0.2.71),
   `usageHeadline`, rates, `lastSession?`, `tips`, **`nextSteps`**
 - `isError`는 **항상 false**다 — 읽기 전용 진단이 완전한 페이로드를 냈으면 호출은 성공한 것이고,
   "인증 안 됨"은 그 답의 한 **필드**(`ready`·`authMessage`·`reason`)이지 답을 못 낸 게 아니다.

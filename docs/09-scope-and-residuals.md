@@ -12,7 +12,7 @@
 
 ## 1. 한 줄 결론
 
-**이 플러그인 레포의 의도된 제품 범위(다리 + 협업 표면 + first-mile + 소비자 계약/키트)는 완료다 (최신 릴리스 `v0.2.70`).**  
+**이 플러그인 레포의 의도된 제품 범위(다리 + 협업 표면 + first-mile + 소비자 계약/키트)는 완료다 (최신 릴리스 `v0.2.71`).**  
 남아 있는 문구는 “미구현 기능 백로그”가 아니라 **다른 레포 / 사람 손 / 의도적 보류**다.
 
 > ⚠️ **범위가 끝난 것과 고장난 데가 없는 것은 다르다.** 2026-09-05 기능 감사(배포 번들 53개
@@ -90,6 +90,7 @@ Latest는 그 버전의 태그여야 한다 — 확인은 `gh release list`. 이
 | A91–A97(2026-12-23 전체 코드 감사, 오너 승인): 실패한 실행에서 먼저 멈추는 안내, worktree의 비ASCII 파일 이름, verify 자기점검의 거짓 경고, 스위치 뒤 `inspect`의 머리, 커밋 없는 저장소의 `diff`, `/grok:update`·`/grok:plan`의 문장 | ✅ v0.2.68 (`docs/releases/v0.2.68.md`) |
 | A100–A105(2026-12-23 서비스 감사, 오너 승인): worktree `apply`의 패치가 사용자의 diff 설정과 무관하고, 실패하면 대상을 되돌리고, 서브모듈·중첩 저장소의 작업은 이름을 대고 거절하며, `prune`은 저장소를 찾을 수 없는 worktree를 지우지 않는다 | ✅ v0.2.69 (`docs/releases/v0.2.69.md`) |
 | A106·A107·A115(2026-12-23 서비스 감사, 오너 승인): 호출 취소·stdin 닫기·서버 신호에 grok을 멈춘다, 실행되지 않은 위임은 이력에 남기지 않는다 | ✅ v0.2.70 (`docs/releases/v0.2.70.md`) |
+| A108–A111·A117(같은 감사, 오너 승인): 함께 돈 실행의 변경을 단정하지 않는다, 하위 폴더의 `worktree: true`는 그 하위 폴더에서, `GROK_AUTH_PATH`를 따르는 인증 확인, 읽지 못한 이력의 까닭, 이력의 잘린 줄 | ✅ v0.2.71 (`docs/releases/v0.2.71.md`) |
 | 신뢰 게이트 v0.2.17 (툴 핸들러 in-memory e2e, 배포 프론트매터, 태그·릴리스 검사, marketplace.json) | ✅ |
 | 플랫폼 실측 (Win32 핵심 경로, sandbox/unauth 문서화) | ✅ (GUI 클릭 e2e 제외) |
 
@@ -448,6 +449,22 @@ grep -rlnE "FOUND BY GROK|AUDITED BY GROK" mcp-server/src/
 판단한다(v0.2.28은 v0.2.27이 안 본 곳에서 나왔다). ② **깨끗하다는 사실도 데이터이고, 기록하지
 않으면 사라진다**(v0.2.30에서 그 결함을 내가 직접 만들었다). ③ Grok의 답이 **참이면서 결함이
 아닐 수 있다** — `auth.ts`가 그랬고, 구분하지 못하면 없는 일을 만든다.
+
+### 실행 기록 — v0.2.70 (2026-12-23) · 호출자가 떠나면 grok도 멈춘다 A106·A107·A115
+
+| 단계 | 결과 |
+|---|---|
+| 머지 내용 검증 | PR #271을 머리 `5e207e8`에 고정해 squash-merge했다(`2aacc60`, 10:17:49 KST). 머지된 트리와 검토한 머리의 차이는 없다 |
+| CI·검토 | `5e207e8`에서 세 작업(ubuntu·windows, Node 20)과 Cursor Bugbot이 green이고 지적은 없다 |
+| 태그·릴리스 | 태그는 머지 12초 뒤(10:18:01 KST, → `2aacc60`), GitHub 릴리스는 26초 뒤(10:18:15 KST)다. REST 응답의 본문은 태그 파일과 바이트로 같다. `check-release-tag.mjs`의 답은 "*0.2.70 is tagged and released*"다 |
+| 산출물 동일성 | 태그·`origin/main`의 dist blob이 같다: `index.js` `6eefe5a`, `hook.js` `7104474`, `THIRD_PARTY_NOTICES.md` `4f8df65`(바뀌지 않았다) |
+| 설치본 갱신 | Claude Code 2.1.356·grok 1.0.116. 마켓플레이스 클론의 HEAD가 `2aacc60`이 된 뒤 `claude plugin update`가 **0.2.69 → 0.2.70**이라고 알렸다. 캐시 폴더 시각은 10:19:13 KST다. 캐시 dist 셋이 `git hash-object --path`로 태그 blob과 같다 |
+| 5a 헤드리스 | `accept-release` 레포 29/29(머지 전 같은 트리), 캐시 29/29 |
+| 진짜 grok의 취소 | 릴리스 노트가 재지 않았다고 남긴 것이다. 캐시 번들로 파일 40개를 하나씩 쓰는 위임을 시작하고, 파일을 쓰는 중에 `notifications/cancelled`를 보냈다(구독 사용량을 조금 썼다). grok이 58 ms 뒤에 사라졌고, 취소 3초 뒤와 11초 뒤의 파일 수가 28로 같다. 이력에 `cancelled` 행이 남았고 서버는 0으로 끝났다 |
+
+**마지막 칸 — 2026-12-23, 헤드리스 새 세션이 닫았다.** v0.2.69와 같은 방법이다. 세션(pid 61516)의 시작은 10:19:18.919849 KST로 캐시 폴더(10:19:13.960)보다 뒤이고, 그 직계 MCP
+자식(pid 66588, 10:19:19.866920)의 명령줄은 `node …/grok-marketplace/grok/0.2.70/mcp-server/dist/index.js`였다. 도구의 결과는 `serverVersion: 0.2.70`·`ready: true`·
+`billing: subscription`이다. Claude 비용은 USD 0.0065다.
 
 ### 실행 기록 — v0.2.69 (2026-12-23) · 서비스 감사의 worktree 결함 A100–A105, Grok 반증 HOLDS·Bugbot 지적 넷 뒤
 

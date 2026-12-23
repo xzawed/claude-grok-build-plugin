@@ -1222,16 +1222,16 @@ describe('A37 pre-merge review, rounds 10 to 19 — every separator, and the fil
   // gained `resumedCwd` and two comments, `buildHistoryEntry` one line to set it. `git diff -U0` against the file the
   // v0.2.36 rounds measured (8d49b7a9…, as of a4005a3) touches new-file lines 30-35, 37-42 and 724 only (line 36,
   // `committed?: boolean;`, is unchanged); every redaction line is byte-identical to it.
-  // Known stale while pinned: the `resumedCwd` comment in history.ts says "actually worked in" — since v0.2.51 a timed-out
-  // resume may have stopped first and a run grok refused before starting has none (A55). Reword it with the next change
-  // that reopens this pin; the comment is type-only, outside the bundle (v0.2.51 pre-merge review).
+  // 2026-12-23 (A117) moved it again for a change OUTSIDE the redactor: the fs import, the `resumedCwd` comment (stale since
+  // v0.2.51), and `defaultWrite` with its new `endsMidLine`. `git diff -U0` against d5198d83… touches no line between
+  // `HistoryMeta` and `HISTORY_FILE_MODE`, where the whole redactor is.
   it('history.ts is the file the reviews measured', () => {
     const source = readFileSync(new URL('../src/history.ts', import.meta.url), 'utf8').split('\r\n').join('\n');
     expect(createHash('sha256').update(source).digest('hex'), 'src/history.ts changed (any byte — a BOM, a comment, a '
       + 'trailing newline). The redactor runs on every prompt: time 128,000-character lines of every joiner and run '
       + 'start, compare against the v0.2.35 floor, and throw mutants at the change as the v0.2.36 pre-merge review did '
       + '(docs/releases/v0.2.36-review.md) — then put the new hash here.')
-      .toBe('d5198d83935642aa0a8ffff62c3eb6ca011fbc75c260ddbaca6ac59a6acf33f9');
+      .toBe('86e37998a24fa00060a8a78ea7f900cc4a9f00cfcb628012371366ab77cb0031');
   });
   // Round 18: a history.js beside it is what vitest and esbuild load, and the pin above reads a path — a transpiled copy
   // that cut before it redacted passed every test with the pin green. Nothing in src or test is JavaScript — round 19:

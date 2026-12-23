@@ -120,11 +120,11 @@ describe('spawn safety', () => {
     // The path comes from authFilePath (GROK_HOME-aware, and since A35 resolved against the folder
     // grok will run in when one is given); the credential itself is only ever probed for
     // existence — never opened, logged, or parsed.
-    expect(auth).toMatch(/existsSync\(authFilePath\(env, baseDir\)\)/);
+    expect(auth).toMatch(/isFile\(authFilePath\(env, baseDir\)\)/);
     expect(auth).toMatch(/grokHome\(env\) : grokHomeFor\(env, baseDir\), 'auth\.json'\)/);
-    // Nothing in the file can read one: existsSync is all it takes from fs. (The two patterns that were here looked for
+    // Nothing in the file can read one: existsSync and statSync are all it takes from fs. (The two patterns that were here looked for
     // the name "auth.json" inside the call, and a read through authFilePath() has no such name.)
-    expect([...auth.matchAll(/^import .*fs.*$/gm)].map((m) => m[0].trim())).toEqual(["import { existsSync } from 'node:fs';"]);
+    expect([...auth.matchAll(/^import .*fs.*$/gm)].map((m) => m[0].trim())).toEqual(["import { existsSync, statSync } from 'node:fs';"]);
     expect(auth).not.toMatch(/\bread(File|Sync)|\bopen(Sync)?\(|createReadStream|require\(|\bimport\(/);
   });
 });

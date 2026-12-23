@@ -1,4 +1,4 @@
-import { appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DelegateInput, DelegateResult } from './types.js';
@@ -35,8 +35,9 @@ export interface HistoryEntry {
    */
   committed?: boolean;
   /**
-   * A3/A49: the folder a resume or continue actually worked in when it was not the folder grok was started in
-   * (`worktreePath` if set, else `cwd` — so on a worktree run it can equal `cwd`; grok's --resume overrides --cwd).
+   * A3/A49: the folder a resume or continue ran in when it was not the folder grok was started in (`worktreePath` or, since
+   * A109, the subfolder of it, else `cwd` — so on a worktree run it can equal `cwd`; grok's --resume overrides --cwd). A
+   * timed-out run may have stopped before doing anything there, and one grok refused before it started has none (A55).
    * Without it a row with `committed: true` read as a commit in the requested folder (v0.2.37 pre-merge review).
    */
   resumedCwd?: string;
@@ -743,9 +744,35 @@ export interface AppendDeps {
 export const HISTORY_DIR_MODE = 0o700;
 export const HISTORY_FILE_MODE = 0o600;
 
+/**
+ * A117 (docs/10, MEASURED 2026-12-23): a last line without its newline — a write a full disk or a killed process cut short —
+ * swallowed the next row too: the two became one line that does not parse, and the reader skips such a line. Any doubt
+ * (no file, not a regular one, not readable) answers no: the row is still appended as before.
+ */
+function endsMidLine(path: string): boolean {
+  let fd: number | undefined;
+  try {
+    const st = statSync(path);
+    if (!st.isFile() || st.size === 0) return false;
+    fd = openSync(path, 'r');
+    // One reading, not a lock: of two processes that see the same torn line, both start a new one, and the reader skips a
+    // blank line.
+    const last = Buffer.alloc(1);
+    return readSync(fd, last, 0, 1, st.size - 1) === 1 && last[0] !== 0x0a;
+  } catch {
+    return false;
+  } finally {
+    try {
+      if (fd !== undefined) closeSync(fd);
+    } catch {
+      // the row matters more
+    }
+  }
+}
+
 const defaultWrite = (path: string, line: string): void => {
   mkdirSync(dirname(path), { recursive: true, mode: HISTORY_DIR_MODE });
-  appendFileSync(path, line, { encoding: 'utf8', mode: HISTORY_FILE_MODE });
+  appendFileSync(path, endsMidLine(path) ? `\n${line}` : line, { encoding: 'utf8', mode: HISTORY_FILE_MODE });
 };
 
 export function appendHistory(entry: HistoryEntry, deps: AppendDeps = {}): void {

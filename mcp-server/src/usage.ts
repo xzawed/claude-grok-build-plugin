@@ -37,6 +37,8 @@ export interface UsageInsights {
 
 export interface UsageSummary {
   total: number;
+  /** A111: the history file is there and could not be read, so every count here is zero for want of an answer. */
+  unreadable?: HistoryUnreadable;
   byMode: { subscription: number; api: number; unknown: number };
   byBilling: { subscription: number; metered_api: number; unknown: number };
   byStatus: { completed: number; auth_error: number; timeout: number; grok_error: number; cancelled: number; unknown: number };
@@ -118,7 +120,16 @@ export function buildUsageInsights(s: Omit<UsageSummary, 'insights' | 'recent' |
    * was handed is the filtered one and contains no evidence either way.
    */
   totalUnscoped?: number;
+  unreadable?: HistoryUnreadable;
 }): UsageInsights {
+  if (s.unreadable) {
+    return {
+      successRatePct: null,
+      subscriptionBillingPct: null,
+      headline: `위임 이력 파일을 읽지 못했습니다(${s.unreadable.code}): ${s.unreadable.path} — 이력이 없다는 뜻이 아닙니다.`,
+      tips: ['그 경로가 읽을 수 있는 일반 파일인지(권한·잠금·크기) 확인하세요. 위임 자체는 이력 없이도 동작합니다.'],
+    };
+  }
   if (s.total <= 0) {
     // A17 (docs/10, MEASURED 2026-09-06): with 1858 rows on disk, a cwd-scoped call that
     // matched none of them still said "아직 위임 이력이 없습니다" and pointed at `/grok:setup`.
@@ -231,9 +242,10 @@ function accumulate(summary: UsageAccumulator, e: HistoryEntry): void {
 // Pure aggregation of delegation history. `cwd` filters to one project; `limit` bounds
 // the `recent` list. Never throws.
 export function summarizeHistory(
-  entries: HistoryEntry[],
+  history: HistoryEntry[] | HistoryRead,
   opts: { cwd?: string; limit?: number } = {},
 ): UsageSummary {
+  const { entries, unreadable }: HistoryRead = Array.isArray(history) ? { entries: history } : history;
   const filtered = opts.cwd ? entries.filter((e) => sameCwd(e.cwd, opts.cwd!)) : entries;
   const limit = opts.limit ?? 10;
 
@@ -271,8 +283,9 @@ export function summarizeHistory(
   const summary: UsageSummary = {
     ...base,
     recent,
-    insights: buildUsageInsights({ ...base, firstTs, lastTs, scopedToCwd: opts.cwd, totalUnscoped: entries.length }),
+    insights: buildUsageInsights({ ...base, firstTs, lastTs, scopedToCwd: opts.cwd, totalUnscoped: entries.length, unreadable }),
   };
+  if (unreadable) summary.unreadable = unreadable;
   if (firstTs !== undefined) { summary.firstTs = firstTs; summary.lastTs = lastTs; }
   const lastSession = latestResumableSession(filtered);
   if (lastSession) summary.lastSession = lastSession;
@@ -280,14 +293,20 @@ export function summarizeHistory(
   return summary;
 }
 
-// Reads the JSONL history log, tolerantly: missing/unreadable file → [], malformed
-// lines are skipped. Never throws.
-export function readHistory(path: string = defaultHistoryPath()): HistoryEntry[] {
+/** Why the history could not be read: the file, and the error's own code. */
+export interface HistoryUnreadable { path: string; code: string }
+export interface HistoryRead { entries: HistoryEntry[]; unreadable?: HistoryUnreadable }
+
+// Reads the JSONL history log, tolerantly: a missing file is an empty history, malformed lines are skipped. Never throws.
+// A111 (docs/10, MEASURED 2026-12-23): every other failure (no permission, a folder there, too large for a string) used to be
+// an empty history too, and both dashboards told a user with a full log "아직 위임 이력이 없습니다" and to run setup.
+export function readHistory(path: string = defaultHistoryPath()): HistoryRead {
   let text: string;
   try {
     text = readFileSync(path, 'utf8');
-  } catch {
-    return []; // missing / unreadable file
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code ?? 'unknown';
+    return code === 'ENOENT' ? { entries: [] } : { entries: [], unreadable: { path, code } };
   }
   const entries: HistoryEntry[] = [];
   for (const line of text.split('\n')) {
@@ -303,5 +322,5 @@ export function readHistory(path: string = defaultHistoryPath()): HistoryEntry[]
       /* skip malformed line */
     }
   }
-  return entries;
+  return { entries };
 }

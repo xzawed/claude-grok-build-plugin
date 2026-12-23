@@ -11,7 +11,7 @@
 import { isAbsolute } from 'node:path';
 import { checkAuth, GROK_NOT_INSTALLED_MESSAGE, type AuthDeps } from './auth.js';
 import { resolveAuthMode } from './config.js';
-import { grokHomeDependsOnFolder, grokHomeNote } from './env.js';
+import { grokHomeNote, sessionFileDependsOnFolder } from './env.js';
 import { mayRunTurn } from './prompt-flags.js';
 import type { AuthMode } from './types.js';
 
@@ -92,8 +92,7 @@ export function decideHook(
   //     (FOUND BY THE PRE-MERGE REVIEW — deferring swallowed it, and needsAuthGate promises CLOSED).
   if (!deps.grokInstalled()) return { deny: true, reason: GROK_NOT_INSTALLED_MESSAGE };
   if (mode === 'subscription') {
-    const home = deps.env.GROK_HOME;
-    if (mayDefer && home && grokHomeDependsOnFolder(home) && baseDir === undefined) return { deny: false };
+    if (mayDefer && sessionFileDependsOnFolder(deps.env) && baseDir === undefined) return { deny: false };
     // grok already known installed; checks auth.json. Do not probe again — each probe is a spawn
     // with a 5 s bound (A47), so an unreachable PATH entry used to cost that twice per call.
     const r = checkAuth('subscription', { ...deps, grokInstalled: () => true }, baseDir);

@@ -385,7 +385,7 @@ describe('runDelegate', () => {
     const capSpawn: SpawnFn = async (args, cwd) => { capturedArgs = args; capturedCwd = cwd; return { code: 0, stdout: okJson(), stderr: '', timedOut: false }; };
     const r = await runDelegate('subscription', { prompt: 'do x', cwd: '/abs/repo', worktree: true }, {
       spawn: capSpawn, dirExists: () => true,
-      createWorktree: async () => '/wt/path',
+      createWorktree: async () => ({ path: '/wt/path', workIn: '/wt/path' }),
       // before clean, after dirty in the worktree only
       gitChangedFiles: (cwd) => {
         if (cwd !== '/wt/path') return [];
@@ -493,7 +493,7 @@ describe('runDelegate', () => {
     });
 
     it('a plan run in a worktree carries them', async () => {
-      const args = await capture({ plan: true, worktree: true, cwd: '/abs/repo' }, { createWorktree: async () => '/wt/path' });
+      const args = await capture({ plan: true, worktree: true, cwd: '/abs/repo' }, { createWorktree: async () => ({ path: '/wt/path', workIn: '/wt/path' }) });
       expect(args[args.indexOf('--cwd') + 1]).toBe('/wt/path');
       expect(afterPermissionMode(args)).toEqual(['--permission-mode', 'plan', ...DENY]);
       expect(args.filter((a) => a === '--deny')).toHaveLength(4);
@@ -546,7 +546,7 @@ describe('runDelegate', () => {
       ['a resumed plan', { plan: true, resumeSessionId: 'sess-1' }, {}, '--resume'],
       ['a continued plan', { plan: true, continueSession: true }, {}, '--continue'],
       ['a sandboxed plan', { plan: true, sandbox: 'read-only' }, {}, '--sandbox'],
-      ['a plan in a worktree', { plan: true, worktree: true, cwd: '/abs/repo' }, { createWorktree: async () => '/wt/path' }, '/wt/path'],
+      ['a plan in a worktree', { plan: true, worktree: true, cwd: '/abs/repo' }, { createWorktree: async () => ({ path: '/wt/path', workIn: '/wt/path' }) }, '/wt/path'],
       ['a plan whose prompt travels through --prompt-file', { plan: true, prompt: 'y'.repeat(ARGV_PROMPT_LIMIT_POSIX_BYTES + 1) }, {}, '--prompt-file'],
     ] as Array<[string, Record<string, unknown>, Partial<DelegateDeps>, string]>)(
       'A60 · §6.5: %s also removes the scheduled and background tools and the four media tools, right after the deny rules, once',
@@ -686,7 +686,7 @@ describe('runDelegate', () => {
       const r = await runDelegate('subscription', { prompt: 'x', cwd: '//srv/share/w.', ...over }, {
         spawn: async () => { spawned = true; return { code: 0, stdout: '', stderr: '', timedOut: false }; },
         dirExists: (p) => { looked.push(p); return true; },
-        createWorktree: async () => { created = true; return '/wt'; },
+        createWorktree: async () => { created = true; return { path: '/wt', workIn: '/wt' }; },
         gitChangedFiles: () => [], platform: 'win32',
       });
       expect(r.status).toBe('grok_error');
@@ -4517,7 +4517,7 @@ describe('A3 — resume must not silently relocate the work', () => {
 
   it('a worktree run that committed names the worktree, and says diff/apply do not carry the commit', async () => {
     const wt = wtDir;
-    const r = await run2({ worktree: true }, exit1, { [wt]: ['w1', 'w2'] }, { createWorktree: async () => wt });
+    const r = await run2({ worktree: true }, exit1, { [wt]: ['w1', 'w2'] }, { createWorktree: async () => ({ path: wt, workIn: wt }) });
     expect([r.status, r.committed, r.worktreePath]).toEqual(['grok_error', true, wt]);
     expect(r.message).toContain(`git -C '${wt}' reset --soft w1`);
     expect(r.message).toContain('grok_build_worktree');
@@ -4693,7 +4693,7 @@ describe('A3 — resume must not silently relocate the work', () => {
     ['completed plan', { plan: true }, planDone], ['failed plan', { plan: true }, exit1], ['timed-out plan', { plan: true }, timeout],
   ] as const)('a worktree commit carries the diff/apply caveat on every ending (%s)', async (_l, how, ending) => {
     const wt = wtDir;
-    const r = await run2({ worktree: true, ...how }, ending, { [wt]: ['w1', 'w2'] }, { createWorktree: async () => wt });
+    const r = await run2({ worktree: true, ...how }, ending, { [wt]: ['w1', 'w2'] }, { createWorktree: async () => ({ path: wt, workIn: wt }) });
     expect(r.committed).toBe(true);
     expect(r.message).toContain(`git -C '${wt}' reset --soft w1`);
     expect(r.message!.split('grok_build_worktree').length - 1).toBe(1);
@@ -4702,7 +4702,7 @@ describe('A3 — resume must not silently relocate the work', () => {
   it('the worktree caveat is only on the worktree folder', async () => {
     const wt = wtDir;
     const r = await run2({ worktree: true, resumeSessionId: SID }, done, { [dirA]: ['a1', 'a2'] },
-      { createWorktree: async () => wt, sessionsIndex: sessionsIndex(dirA) });
+      { createWorktree: async () => ({ path: wt, workIn: wt }), sessionsIndex: sessionsIndex(dirA) });
     expect([r.committed, r.resumedCwd]).toEqual([true, dirA]);
     expect(r.message).toContain(`git -C '${dirA}' reset --soft a1`);
     expect(r.message).not.toContain('grok_build_worktree');

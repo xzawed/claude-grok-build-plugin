@@ -4,11 +4,12 @@ import { promisify } from 'node:util';
 import { constants, statSync, lstatSync, existsSync, readdirSync, readFileSync, mkdtempSync, writeFileSync, rmSync } from 'node:fs';
 import { lstat, open, readlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, isAbsolute, join, win32 } from 'node:path';
+import { basename, isAbsolute, join, resolve, win32 } from 'node:path';
 import { buildGrokEnv, grokHome, grokHomeFor, win32FolderAsEntered } from './env.js';
 import { normalizeCwd } from './usage.js';
 import { isSuccessfulStopReason, parseGrokResult } from './grok-result.js';
-import { createGrokWorktree } from './worktree.js';
+import { Flight, OTHER_RUN_NOTE, ownPaths } from './overlap.js';
+import { createDelegationWorktree, type DelegationWorktree } from './worktree.js';
 import { parsePorcelain, STATUS_ARGS, untrackedPaths } from './git-porcelain.js';
 import { startSignInWatch, signInLogForRun } from './sign-in-watch.js';
 import { readSessionRecord, updatesSize, type SessionRecord } from './session-record.js';
@@ -533,7 +534,7 @@ export interface DelegateDeps {
   gitHead?: GitHeadFn;
   dirExists?: DirExistsFn;
   env?: NodeJS.ProcessEnv;
-  createWorktree?: (cwd: string) => Promise<string>;
+  createWorktree?: (cwd: string) => Promise<DelegationWorktree>;
   /** Injected for tests; defaults to `process.platform`. Asked only by the working-folder check (residual plan 2b). */
   platform?: NodeJS.Platform;
 }
@@ -1130,6 +1131,8 @@ interface ClassifyCtx {
   committed?: boolean;
   /** Each folder whose HEAD moved, and from what — the commit notice names them (A49 round 2). */
   moved: MovedHead[];
+  /** A108: another run shared a folder and something moved there: `otherRunNote` says so, and no other sentence guesses. */
+  otherRun: boolean;
   /**
    * B1: the id this wrapper minted, for an ending whose envelope named none (timeout, parse failure) — A53: only once grok
    * has made that session (its folder is under <GROK_HOME>/sessions); undefined otherwise, and for a resume/continue.
@@ -1547,10 +1550,12 @@ function withUsage(result: DelegateResult, parsed: GrokResult): DelegateResult {
  */
 function planMessage(
   planWroteFiles: boolean | undefined, committed: boolean | undefined, moved: MovedHead[], worktreePath: string | undefined,
+  otherRun: boolean,
 ): { message?: string } {
   if (committed === true) return { message: commitNotice(moved, worktreePath, true) };
   if (planWroteFiles === true) return { message: PLAN_WROTE_MESSAGE };
-  if (planWroteFiles === undefined) {
+  // A108: the reading did not fail, another run shared it — otherRunNote says so.
+  if (planWroteFiles === undefined && !otherRun) {
     // A49 round 2: "the cwd is not a git repo" was the only reason given, and after A49 it was often false — the folder
     // left unread can be the one a resume ran in, or the requested cwd may be a repo that grok never worked in. Round 2
     // of the pre-merge review: the fingerprint is also null when git times out or its output is too large, while HEAD
@@ -1904,7 +1909,7 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
       status: 'completed', mode, billing, summary: parsed.text, filesChanged, worktreePath,
       planWroteFiles,
       ...(committed === undefined ? {} : { committed }),
-      ...planMessage(planWroteFiles, committed, ctx.moved, worktreePath),
+      ...planMessage(planWroteFiles, committed, ctx.moved, worktreePath, ctx.otherRun),
     });
   }
 
@@ -3149,6 +3154,17 @@ export async function runDelegate(
   input: DelegateInput,
   deps: DelegateDeps = {},
 ): Promise<DelegateResult> {
+  const flight = new Flight();
+  try {
+    return await runInFlight(mode, input, deps, flight);
+  } finally {
+    flight.end();
+  }
+}
+
+async function runInFlight(
+  mode: AuthMode, input: DelegateInput, deps: DelegateDeps, flight: Flight,
+): Promise<DelegateResult> {
   const spawnFn = deps.spawn ?? defaultSpawn;
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
   const gitDirtyFingerprint = deps.gitDirtyFingerprint ?? defaultGitDirtyFingerprint;
@@ -3172,7 +3188,7 @@ export async function runDelegate(
   }
 
   const timeoutMs = input.timeoutMs ?? defaultTimeoutMs(input);
-  const createWorktree = deps.createWorktree ?? ((c: string) => createGrokWorktree(c));
+  const createWorktree = deps.createWorktree ?? ((c: string) => createDelegationWorktree(c));
 
   // Validate opt-in CLI strengths before any worktree/spawn side effects.
   const options = validateDelegateOptions(input);
@@ -3188,8 +3204,9 @@ export async function runDelegate(
   let worktreePath: string | undefined;
   if (input.worktree && !deps.signal?.aborted) {
     try {
-      worktreePath = await createWorktree(input.cwd);
-      effectiveCwd = worktreePath;
+      const made = await createWorktree(input.cwd);
+      worktreePath = made.path;
+      effectiveCwd = made.workIn; // A109: the caller's subfolder, not always the worktree's root
     } catch (e) {
       // Carry the real cause: a bulk-timeout SIGTERM on a large checkout is not the same
       // problem as "this is not a git repo", and guessing sends the user the wrong way.
@@ -3207,7 +3224,10 @@ export async function runDelegate(
   // (re-measured 2026-09-22), and the user's own allow rules approved writes under plan on 1.0.41/1.0.44
   // (contract §6) until A50 made every plan carry PLAN_DENY_ARGS. The check does not move with any of
   // that — the CLI updates itself, so this must not depend on which behaviour today's grok has.
-  const beforeFiles = await gitChangedFiles(effectiveCwd);
+  // Read at the worktree's own folder: git answers for the whole repository either way, and that is the folder results name.
+  const measuredCwd = worktreePath ?? effectiveCwd;
+  flight.enter(measuredCwd); // A108: before the first reading
+  const beforeFiles = await gitChangedFiles(measuredCwd);
 
   // Built only now: grok runs in effectiveCwd, and a relative GROK_HOME resolves there (A35).
   const sessionsIndex = deps.sessionsIndex ?? defaultSessionsIndex(deps.env ?? process.env, effectiveCwd);
@@ -3220,11 +3240,12 @@ export async function runDelegate(
     ? resolveSessionCwd(input.resumeSessionId, sessionsIndex)
     : undefined;
   const resumedElsewhere = resumeOwner && !sameDirectory(resumeOwner, effectiveCwd) ? resumeOwner : undefined;
+  if (resumedElsewhere) flight.enter(resumedElsewhere);
   const beforeResumed = resumedElsewhere ? await gitChangedFiles(resumedElsewhere) : undefined;
   // A32: HEAD on every run, not just plan — a commit hides its own edits from `filesChanged`, so the delegations that
   // most need the check are ordinary ones. A49: in every folder grok may work in — a resume's own folder is where its
   // commit or write lands. Plan runs also fingerprint the dirty tree (A42).
-  const workFolders = resumedElsewhere ? [effectiveCwd, resumedElsewhere] : [effectiveCwd];
+  const workFolders = resumedElsewhere ? [measuredCwd, resumedElsewhere] : [measuredCwd];
   const before = await readFolders(workFolders, input.plan === true, gitHead, gitDirtyFingerprint);
 
   const env = buildGrokEnv(mode, deps.env ?? process.env);
@@ -3282,12 +3303,15 @@ export async function runDelegate(
 
   // Design 2026-12-21 §6.1: where this run's part of its session record will start — the sizes are read now, before grok
   // appends.
+  if (input.resumeSessionId !== undefined) flight.resumes(input.resumeSessionId, input.forkSession === true);
   const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
 
   const spawnedAt = Date.now();
+  flight.ran(true);
   const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir, deps.signal);
 
   if (r.spawnError) {
+    flight.ran(false);
     return {
       status: 'grok_error', mode, billing, notStarted: true,
       message: startFailureMessage(effectiveCwd, r.stderr),
@@ -3300,22 +3324,18 @@ export async function runDelegate(
   // leave partial edits even when it does not finish. Delta = after \ before so
   // pre-dirty unrelated files are not attributed to Grok (pre-dirty files Grok also
   // edits may under-report — use worktree:true for full attribution on dirty trees).
-  const afterFiles = await gitChangedFiles(effectiveCwd);
-  const requestedDelta = diffChangedFiles(beforeFiles, afterFiles);
+  const requestedDelta = diffChangedFiles(beforeFiles, await gitChangedFiles(measuredCwd));
   // Union of both directories: the caller asked about a run, not about a path, and with a
   // relocated resume the requested cwd is precisely the one with nothing in it.
-  const filesChanged = beforeResumed
-    ? [...requestedDelta, ...diffChangedFiles(beforeResumed, await gitChangedFiles(resumedElsewhere!))]
-    : requestedDelta;
+  const deltas = beforeResumed
+    ? [requestedDelta, diffChangedFiles(beforeResumed, await gitChangedFiles(resumedElsewhere!))]
+    : [requestedDelta];
+  const filesChanged = deltas.flat();
   // A32: undefined (not false) when either read failed — outside a git repo nothing was verified,
   // and "did not commit" would be the same silent lie `planWroteFiles` exists to end. A49: in every folder grok may
   // have worked in (changedIn).
   const after = await readFolders(workFolders, input.plan === true, gitHead, gitDirtyFingerprint);
-  const committed = changedIn(before.map((b, i) => [b.head, after[i].head]));
-  const planWroteFiles = input.plan
-    ? planWrote(committed, filesChanged, before.map((b, i) => [b.print, after[i].print]))
-    : undefined;
-  const moved = movedHeads(workFolders, before, after);
+  flight.treeRead();
 
   // A53 (docs/10; re-measured 2026-11-03 on grok 1.0.70, win32 and Linux, quota 0): grok makes the session folder for the
   // minted id only once it starts — a config it could not load, an expired session whose refresh failed, a cap before it
@@ -3329,10 +3349,28 @@ export async function runDelegate(
   // Design 2026-12-21 §6.1–6.3: what grok's own record says this run did. Not after a sign-in grok began (A68 — no session,
   // no model request).
   const record = r.signInStarted ? undefined : await readRunRecord(recordStart, mintedSessionId, sessionsIndex, mintedDir);
+  // A108: after the record, too — a resume that began before this can be in it.
+  flight.end();
+  const shared = workFolders.map((dir) => flight.sharedIn(dir));
   const sandbox = sandboxSourcesFor(input, env, effectiveCwd);
-  const classified = noteMeasurements(classifySpawnResult(r, input, {
+  // A108: what moved in a repository another run shared is this run's only where grok's record of this run says so.
+  const readings = workFolders.map((dir, i): FolderReading => ({
+    dir, before: before[i], after: after[i], delta: deltas[i], shared: shared[i],
+    own: shared[i] ? ownPaths(deltas[i], dir, flight.sharesSession ? [] : resolveWrites(resumedElsewhere ?? effectiveCwd, record?.writes), deps.platform ?? process.platform) : deltas[i],
+  }));
+  const committed = changedIn(readings.map(claimedHead));
+  const planWroteFiles = input.plan ? planWrote(committed, readings.flatMap((f) => f.own), readings.map(claimedPrint)) : undefined;
+  const moved = movedHeads(readings.filter((f) => !f.shared));
+  const otherRun = otherRunNote(readings, input.plan === true, committed, planWroteFiles);
+  const measured = noteMeasurements(classifySpawnResult(r, input, {
     mode, billing, timeoutMs, filesChanged, worktreePath, planWroteFiles, committed, moved, mintedSession, sandbox, record,
+    otherRun: otherRun !== undefined,
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
+  const mixedRecord = flight.sharesSession && record !== undefined && record.writes.length > 0
+    ? '⚠️ 같은 세션을 이어 간 다른 실행이 함께 돌았습니다 — filesWritten에 그 실행의 쓰기가 섞였을 수 있습니다.'
+    : undefined;
+  const classified = [otherRun, mixedRecord].reduce<DelegateResult>(
+    (res, note) => (note === undefined ? res : { ...res, message: joinMessage(res.message, note) }), measured);
   // §6.3: the files grok wrote, by its own record, on every ending but an auth_error — beside filesChanged, never merged:
   // the two come from different sources and miss different files.
   // §6.5: an allow_media run's images, from the same record and on the same endings.
@@ -3348,8 +3386,9 @@ export async function runDelegate(
   const started = result.status === 'completed' || !refusedBeforeStart(r);
   const annotated = noteSessionRecord(annotateResumedCwd(result, input, effectiveCwd,
     { resumeOwner, resumedElsewhere, started, timedOut: r.timedOut === true }, sessionsIndex), record,
-  // `committed` as measured — undefined where a folder's HEAD could not be read (no repository, no commit, git failed).
-  { gitUnread: committed === undefined, dirs: workFolders, platform: deps.platform ?? process.platform });
+  // HEAD as read, not `committed` as claimed: undefined where a folder's could not be read (no repository, no commit, git failed).
+  { gitUnread: changedIn(readings.map((f) => [f.before.head, f.after.head])) === undefined,
+    dirs: [...new Set([effectiveCwd, ...workFolders])], platform: deps.platform ?? process.platform });
   // A fork leaves the original session's folder untouched (measured — contract §19), so that folder is not searched for
   // this run's prompt file: its turns and files are an earlier run's, and the fork's folder holds this run's.
   const offloaded = await noteOffload(annotated, prompt, sessionsIndex,
@@ -3366,16 +3405,57 @@ export async function runDelegate(
 }
 
 /** The folders whose HEAD was read before and after and changed — what a commit notice names. */
-function movedHeads(
-  folders: string[], before: Array<{ head: string | null }>, after: Array<{ head: string | null }>,
-): MovedHead[] {
-  const moved: MovedHead[] = [];
-  folders.forEach((dir, i) => {
-    const b = before[i].head;
-    const a = after[i].head;
-    if (b !== null && a !== null && b !== a) moved.push({ dir, before: b });
+function movedHeads(readings: FolderReading[]): MovedHead[] {
+  return readings.flatMap(({ dir, before, after }) => (
+    before.head !== null && after.head !== null && before.head !== after.head ? [{ dir, before: before.head }] : []));
+}
+
+/** What git said about one folder grok may have worked in, before and after the run. */
+interface FolderReading {
+  dir: string;
+  before: { head: string | null; print: string | null };
+  after: { head: string | null; print: string | null };
+  /** Newly dirty paths, and those of them that are this run's: all of them, unless another run shared the repository. */
+  delta: string[];
+  own: string[];
+  shared: boolean;
+}
+
+/** `writes` as grok recorded them, a relative one from the folder grok ran in. */
+const resolveWrites = (cwd: string, writes: readonly string[] | undefined): string[] => (writes ?? []).map((w) => resolve(cwd, w));
+
+/*
+ * A108: a HEAD or a tree that moved while another run shared the repository moved for one of the two, and git cannot say
+ * which. It reads as "could not be checked" (changedIn's null), never as this run's and never as "did not happen".
+ */
+const UNCLAIMED: [null, null] = [null, null];
+const claimedHead = ({ shared, before, after }: FolderReading): [string | null, string | null] => (
+  shared && before.head !== after.head ? UNCLAIMED : [before.head, after.head]);
+const claimedPrint = ({ shared, before, after, delta }: FolderReading): [string | null, string | null] => (
+  shared && (before.print !== after.print || delta.length > 0) ? UNCLAIMED : [before.print, after.print]);
+
+/** The sentence for what a shared repository leaves open; undefined when nothing does. */
+function otherRunNote(
+  readings: FolderReading[], plan: boolean, committed: boolean | undefined, planWroteFiles: boolean | undefined,
+): string | undefined {
+  const notes = readings.filter((f) => f.shared).flatMap((f) => {
+    const foreign = f.delta.filter((p) => !f.own.includes(p));
+    const [head] = movedHeads([f]);
+    const treeOnly = plan && f.own.length === 0 && foreign.length === 0 && f.before.print !== f.after.print;
+    if (foreign.length === 0 && head === undefined && !treeOnly) return [];
+    const names = foreign.slice(0, NAMED_FILES_MAX).map((p) => `\`${p}\``).join(', ');
+    const more = foreign.length > NAMED_FILES_MAX ? ` 외 ${foreign.length - NAMED_FILES_MAX}개` : '';
+    const dir = shellDir(f.dir);
+    return [[
+      `⚠️ ${OTHER_RUN_NOTE}(${f.dir}).`,
+      foreign.length > 0 ? `filesChanged의 ${names}${more}은(는) 이 실행의 쓰기로 확인되지 않아 그 실행이 쓴 것일 수 있습니다(셸 명령·MCP 도구·하위 에이전트가 쓴 파일은 grok의 기록에 없어 확인할 수 없습니다).` : '',
+      head ? `HEAD가 ${head.before.slice(0, 12)}에서 움직였지만 어느 실행의 커밋인지 알 수 없${committed === undefined ? '어 committed를 싣지 않았습니다' : '습니다'} — `
+        + `${dir ? `\`git -C ${dir} log --stat ${head.before}..HEAD\`` : `그 폴더 안에서 \`git log --stat ${head.before}..HEAD\``}로 확인하세요.` : '',
+      plan && planWroteFiles === undefined ? 'plan이 썼는지는 가릴 수 없어 planWroteFiles를 싣지 않았습니다.' : '',
+      '실행마다 따로 보려면 `worktree: true`로 위임하세요.',
+    ].filter(Boolean).join(' ')];
   });
-  return moved;
+  return notes.length > 0 ? notes.join(' ') : undefined;
 }
 
 /**

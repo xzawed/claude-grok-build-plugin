@@ -1,7 +1,7 @@
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { grokBinDir, grokHome, grokHomeFor, prependGrokBin } from './env.js';
+import { grokAuthPath, grokBinDir, grokHome, grokHomeFor, prependGrokBin } from './env.js';
 import { getServerVersion } from './version.js';
 import type { AuthMode, AuthCheckResult, Billing } from './types.js';
 
@@ -50,6 +50,9 @@ export const GROK_NOT_INSTALLED_MESSAGE = grokNotInstalledMessage();
  * `grok login` we tell them to run writes to $GROK_HOME/auth.json.
  */
 export function authFilePath(env: NodeJS.ProcessEnv, baseDir?: string): string {
+  // A110: GROK_AUTH_PATH, when set, is the file, and the home's is not looked at.
+  const named = grokAuthPath(env, baseDir ?? process.cwd());
+  if (named !== undefined) return named;
   return join(baseDir === undefined ? grokHome(env) : grokHomeFor(env, baseDir), 'auth.json');
 }
 
@@ -99,7 +102,10 @@ export function checkAuth(mode: AuthMode, deps: AuthDeps, baseDir?: string): Aut
     if (!deps.authFileExists(baseDir)) {
       return {
         ok: false, ...base, reason: 'not_logged_in',
-        message: '구독 로그인이 필요합니다. 터미널에서 `grok login`을 실행한 뒤 다시 시도하세요.',
+        message: deps.env.GROK_AUTH_PATH
+          ? `GROK_AUTH_PATH가 가리키는 세션 파일이 없습니다: ${authFilePath(deps.env, baseDir)}. 이 변수가 있으면 grok은 홈의 auth.json을 보지 `
+            + '않습니다 — 값을 고치거나, 기본 자리의 로그인을 쓰려면 변수를 지운 뒤 Claude Code를 재시작하세요.'
+          : '구독 로그인이 필요합니다. 터미널에서 `grok login`을 실행한 뒤 다시 시도하세요.',
       };
     }
     // A56 (docs/10, MEASURED 2026-10-23 through the shipped bundle): this branch only stats
@@ -138,6 +144,14 @@ export function checkAuth(mode: AuthMode, deps: AuthDeps, baseDir?: string): Aut
   return { ok: true, ...base, message };
 }
 
+function isFile(path: string): boolean {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
+}
+
 export function defaultAuthDeps(env: NodeJS.ProcessEnv = process.env): AuthDeps {
   return {
     grokInstalled: () => {
@@ -169,7 +183,7 @@ export function defaultAuthDeps(env: NodeJS.ProcessEnv = process.env): AuthDeps 
         pathLookupOk,
       });
     },
-    authFileExists: (baseDir) => existsSync(authFilePath(env, baseDir)),
+    authFileExists: (baseDir) => isFile(authFilePath(env, baseDir)),
     env,
   };
 }

@@ -23,6 +23,7 @@ claude-grok-build-plugin/
 │   │   ├── delegate.ts        # grok subprocess 실행(spawnBounded) + 결과/변경파일 도출
 │   │   ├── git-porcelain.ts   # parsePorcelain()/untrackedPaths() — `status -z` 판독 (delegate·worktree 공용 리프 모듈)
 │   │   ├── worktree.ts        # createGrokWorktree() — 래퍼 관리 격리 worktree
+│   │   ├── overlap.ts         # Flight/ownPaths() — 같은 저장소에서 함께 돈 실행 (A108)
 │   │   ├── history.ts         # recordDelegation() — ~/.grok-build/history.jsonl 이력 로깅
 │   │   ├── usage.ts           # readHistory()+summarizeHistory() — 사용량 요약
 │   │   ├── hook.ts            # PreToolUse hook 순수 로직 (resolveHookMode/decideHook/runHook)
@@ -75,7 +76,7 @@ claude-grok-build-plugin/
 ```json
 {
   "name": "grok",
-  "version": "0.2.70",
+  "version": "0.2.71",
   "description": "Grok Build CLI에 코딩 작업을 위임하는 MCP 브리지 (route · nextAction · worktree · subscription-safe)",
   "author": { "name": "xzawed" },
   "license": "MIT"

@@ -142,11 +142,11 @@ describe('readHistory', () => {
       '',
       JSON.stringify(mk({ promptPreview: 'b' })),
     ].join('\n'), 'utf8');
-    const entries = readHistory(path);
+    const { entries } = readHistory(path);
     expect(entries.map((e) => e.promptPreview)).toEqual(['a', 'b']);
   });
-  it('returns [] for a missing file', () => {
-    expect(readHistory(join(tmpdir(), 'definitely-missing-xyz', 'h.jsonl'))).toEqual([]);
+  it('a missing file is an empty history', () => {
+    expect(readHistory(join(tmpdir(), 'definitely-missing-xyz', 'h.jsonl'))).toEqual({ entries: [] });
   });
   it('skips non-object JSON lines (null / scalar / array) so the summary never crashes', () => {
     const dir = mkdtempSync(join(tmpdir(), 'grok-usage-'));
@@ -158,7 +158,7 @@ describe('readHistory', () => {
       '[1,2,3]',
       JSON.stringify(mk({ promptPreview: 'b' })),
     ].join('\n'), 'utf8');
-    const entries = readHistory(path);
+    const { entries } = readHistory(path);
     expect(entries.map((e) => e.promptPreview)).toEqual(['a', 'b']);
     expect(() => summarizeHistory(entries, { cwd: '/p' })).not.toThrow();
   });
@@ -190,7 +190,7 @@ describe('A40 — a malformed history row cannot take the dashboards down', () =
       status: 'completed', promptPreview: 'x', filesChanged: [], durationMs: 1,
     };
     writeFileSync(path, `${JSON.stringify(good)}\n${JSON.stringify({ ...good, cwd: null })}\n`, 'utf8');
-    const rows = readHistory(path);
+    const rows = readHistory(path).entries;
     expect(summarizeHistory(rows).total).toBe(2); // unscoped: the row still happened, as before
     expect(summarizeHistory(rows, { cwd: 'C:/proj' }).total).toBe(1);
   });

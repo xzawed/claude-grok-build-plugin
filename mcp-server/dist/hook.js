@@ -4,7 +4,7 @@ import { createRequire as __createRequire } from 'module'; const require = globa
 import { isAbsolute } from "node:path";
 
 // src/auth.ts
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join as join3 } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -51,6 +51,22 @@ function grokHomeDependsOnFolder(raw, platform = process.platform) {
   const isSep = (c) => c === "\\" || c === "/";
   return isSep(raw[0]) && !isSep(raw[1]);
 }
+function grokAuthPath(env, baseDir, platform = process.platform) {
+  const raw = env.GROK_AUTH_PATH;
+  if (!raw) return void 0;
+  if (platform !== "win32") return posix.isAbsolute(raw) ? raw : posix.resolve(baseDir, raw);
+  if (raw.startsWith("\\\\?\\")) return raw;
+  let end = raw.length;
+  while (end > 0 && (raw[end - 1] === " " || raw[end - 1] === ".")) end -= 1;
+  const named = raw.slice(0, end);
+  if (named === "" || /[\\/]$/.test(named)) return grokHomeDependsOnFolder(raw, platform) ? win32.join(win32FolderAsEntered(baseDir), raw) : raw;
+  const full = grokHomeDependsOnFolder(named, platform) ? win32.resolve(win32FolderAsEntered(baseDir), named) : named;
+  return win32.join(win32DirAsOpened(win32.dirname(full)), win32.basename(full));
+}
+function sessionFileDependsOnFolder(env, platform = process.platform) {
+  const raw = env.GROK_AUTH_PATH || env.GROK_HOME;
+  return raw ? grokHomeDependsOnFolder(raw, platform) : false;
+}
 function whitespaceKinds(s) {
   const kinds = /* @__PURE__ */ new Set();
   for (const ch of s) {
@@ -61,6 +77,9 @@ function whitespaceKinds(s) {
 }
 function grokHomeNote(env, baseDir, platform = process.platform) {
   const raw = env.GROK_HOME;
+  if (env.GROK_AUTH_PATH) {
+    return baseDir !== void 0 && sessionFileDependsOnFolder(env, platform) ? `GROK_AUTH_PATH('${env.GROK_AUTH_PATH}')\uB294 \uC0C1\uB300 \uACBD\uB85C\uB77C grok\uC774 \uC2E4\uD589\uB418\uB294 \uC791\uC5C5 \uD3F4\uB354\uC5D0 \uB530\uB77C \uB2EC\uB77C\uC9C0\uACE0, ~\uB3C4 \uD480\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774 \uB2F5\uC740 ${grokAuthPath(env, baseDir, platform)} \uAE30\uC900\uC785\uB2C8\uB2E4 \u2014 \uC808\uB300 \uACBD\uB85C(Windows\uB294 \uB4DC\uB77C\uC774\uBE0C \uBB38\uC790\uBD80\uD130)\uB85C \uC124\uC815\uD558\uC138\uC694.` : void 0;
+  }
   if (!raw) return void 0;
   const notes = [];
   const trimmed = raw.trim();
@@ -106,7 +125,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.70";
+  return "0.2.71";
 }
 
 // src/auth.ts
@@ -126,6 +145,8 @@ function grokNotInstalledMessage(platform = process.platform) {
 }
 var GROK_NOT_INSTALLED_MESSAGE = grokNotInstalledMessage();
 function authFilePath(env, baseDir) {
+  const named = grokAuthPath(env, baseDir ?? process.cwd());
+  if (named !== void 0) return named;
   return join3(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "auth.json");
 }
 var PROBE_TIMEOUT_MS = 5e3;
@@ -148,7 +169,7 @@ function checkAuth(mode, deps, baseDir) {
         ok: false,
         ...base,
         reason: "not_logged_in",
-        message: "\uAD6C\uB3C5 \uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uD130\uBBF8\uB110\uC5D0\uC11C `grok login`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694."
+        message: deps.env.GROK_AUTH_PATH ? `GROK_AUTH_PATH\uAC00 \uAC00\uB9AC\uD0A4\uB294 \uC138\uC158 \uD30C\uC77C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: ${authFilePath(deps.env, baseDir)}. \uC774 \uBCC0\uC218\uAC00 \uC788\uC73C\uBA74 grok\uC740 \uD648\uC758 auth.json\uC744 \uBCF4\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 \uAC12\uC744 \uACE0\uCE58\uAC70\uB098, \uAE30\uBCF8 \uC790\uB9AC\uC758 \uB85C\uADF8\uC778\uC744 \uC4F0\uB824\uBA74 \uBCC0\uC218\uB97C \uC9C0\uC6B4 \uB4A4 Claude Code\uB97C \uC7AC\uC2DC\uC791\uD558\uC138\uC694.` : "\uAD6C\uB3C5 \uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uD130\uBBF8\uB110\uC5D0\uC11C `grok login`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694."
       };
     }
     return { ok: true, ...base, message: "\uAD6C\uB3C5 \uC138\uC158 \uD30C\uC77C\uC774 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC720\uD6A8\uC131\uC740 \uAC80\uC99D\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4." };
@@ -164,6 +185,13 @@ function checkAuth(mode, deps, baseDir) {
   }
   const message = deps.authFileExists(baseDir) ? "API \uD0A4\uAC00 \uC124\uC815\uB3FC \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC720\uD6A8\uC131\uC740 \uAC80\uC99D\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uAD6C\uB3C5 \uC138\uC158\uB3C4 \uC788\uC73C\uBBC0\uB85C, \uD0A4\uAC00 \uAC70\uBD80\uB418\uBA74 grok\uC774 \uAD6C\uB3C5 \uC138\uC158\uC73C\uB85C \uB118\uC5B4\uAC00 \uC2E4\uC81C\uB85C\uB294 \uC885\uB7C9\uC81C\uB85C \uCCAD\uAD6C\uB418\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : "API \uD0A4\uAC00 \uC124\uC815\uB3FC \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC720\uD6A8\uC131\uC740 \uAC80\uC99D\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.";
   return { ok: true, ...base, message };
+}
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 function defaultAuthDeps(env = process.env) {
   return {
@@ -190,7 +218,7 @@ function defaultAuthDeps(env = process.env) {
         pathLookupOk
       });
     },
-    authFileExists: (baseDir) => existsSync(authFilePath(env, baseDir)),
+    authFileExists: (baseDir) => isFile(authFilePath(env, baseDir)),
     env
   };
 }
@@ -272,8 +300,7 @@ function resolveHookMode(env) {
 function decideHook(mode, deps, baseDir, mayDefer = true) {
   if (!deps.grokInstalled()) return { deny: true, reason: GROK_NOT_INSTALLED_MESSAGE };
   if (mode === "subscription") {
-    const home = deps.env.GROK_HOME;
-    if (mayDefer && home && grokHomeDependsOnFolder(home) && baseDir === void 0) return { deny: false };
+    if (mayDefer && sessionFileDependsOnFolder(deps.env) && baseDir === void 0) return { deny: false };
     const r = checkAuth("subscription", { ...deps, grokInstalled: () => true }, baseDir);
     if (r.ok) return { deny: false };
     const note = grokHomeNote(deps.env, baseDir);

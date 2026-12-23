@@ -181,6 +181,33 @@ export function grokHomeDependsOnFolder(raw: string, platform: NodeJS.Platform =
 }
 
 /** What a stretch of whitespace is, in words — a tab or a line break shows as nothing inside quotes. */
+/*
+ * A110 (docs/10; MEASURED 2026-12-23, grok 1.0.116 on win32, `grok models` with a synthetic session in a throwaway home,
+ * quota 0): a non-empty GROK_AUTH_PATH names the session FILE, and grok then does not look at the home's auth.json at all. A
+ * relative value resolves against the folder grok runs in (`--cwd`, not the process's), `~` is not expanded, a folder is no
+ * session, and an empty value is as if unset. Windows drops trailing spaces and dots of the file's name, and one trailing dot
+ * of a folder (A36's rule), before grok opens it; a trailing tab or separator and a leading space find nothing.
+ */
+export function grokAuthPath(env: NodeJS.ProcessEnv, baseDir: string, platform: NodeJS.Platform = process.platform): string | undefined {
+  const raw = env.GROK_AUTH_PATH;
+  if (!raw) return undefined;
+  if (platform !== 'win32') return posix.isAbsolute(raw) ? raw : posix.resolve(baseDir, raw);
+  if (raw.startsWith('\\\\?\\')) return raw;
+  let end = raw.length;
+  while (end > 0 && (raw[end - 1] === ' ' || raw[end - 1] === '.')) end -= 1;
+  const named = raw.slice(0, end);
+  // A name of nothing but spaces and dots, or one that ends in a separator, names no file: left as it was given.
+  if (named === '' || /[\\/]$/.test(named)) return grokHomeDependsOnFolder(raw, platform) ? win32.join(win32FolderAsEntered(baseDir), raw) : raw;
+  const full = grokHomeDependsOnFolder(named, platform) ? win32.resolve(win32FolderAsEntered(baseDir), named) : named;
+  return win32.join(win32DirAsOpened(win32.dirname(full)), win32.basename(full));
+}
+
+/** Whether the session file grok opens depends on the folder it runs in: by GROK_AUTH_PATH when it is set, else by the home. */
+export function sessionFileDependsOnFolder(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): boolean {
+  const raw = env.GROK_AUTH_PATH || env.GROK_HOME;
+  return raw ? grokHomeDependsOnFolder(raw, platform) : false;
+}
+
 function whitespaceKinds(s: string): string {
   const kinds = new Set<string>();
   for (const ch of s) {
@@ -205,6 +232,14 @@ function whitespaceKinds(s: string): string {
  */
 export function grokHomeNote(env: NodeJS.ProcessEnv, baseDir: string | undefined, platform: NodeJS.Platform = process.platform): string | undefined {
   const raw = env.GROK_HOME;
+  // A110: with GROK_AUTH_PATH the home does not decide the session, so nothing about it explains a missing one. A value that
+  // depends on the folder gets the note a relative GROK_HOME gets: whose answer this is.
+  if (env.GROK_AUTH_PATH) {
+    return baseDir !== undefined && sessionFileDependsOnFolder(env, platform)
+      ? `GROK_AUTH_PATH('${env.GROK_AUTH_PATH}')는 상대 경로라 grok이 실행되는 작업 폴더에 따라 달라지고, ~도 풀리지 않습니다. 이 답은 `
+        + `${grokAuthPath(env, baseDir, platform)} 기준입니다 — 절대 경로(Windows는 드라이브 문자부터)로 설정하세요.`
+      : undefined;
+  }
   if (!raw) return undefined;
   const notes: string[] = [];
   const trimmed = raw.trim();

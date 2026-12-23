@@ -6,6 +6,7 @@ import {
 } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
+import { segmentsInRepo } from './overlap.js';
 import { parsePorcelain, statusEntries, STATUS_ARGS } from './git-porcelain.js';
 
 const execFileAsync = promisify(execFile);
@@ -117,9 +118,11 @@ export function defaultWorktreeBaseDir(): string {
  * Fresh on every call, like the real one. FOUND BY GROK reviewing the first version, which used one
  * fixed name, and MEASURED on the built bundle: with a session planted in that folder — the path the
  * refusal message printed — the check passed and grok, in a different fresh folder, had none.
+ *
+ * `cwd` adds the subfolder grok will start in (A109): `..` from there is not `..` from the worktree's root.
  */
-export function newWorktreeStandIn(): string {
-  return join(defaultWorktreeBaseDir(), `(새 worktree ${Math.random().toString(36).slice(2, 10)})`);
+export function newWorktreeStandIn(cwd?: string): string {
+  return join(defaultWorktreeBaseDir(), `(새 worktree ${Math.random().toString(36).slice(2, 10)})`, ...(cwd === undefined ? [] : segmentsInRepo(cwd)));
 }
 
 // Worktrees and the delegation history share the parent ~/.grok-build, so whichever writes
@@ -167,6 +170,43 @@ export async function createGrokWorktree(cwd: string, deps: WorktreeDeps = {}): 
     throw e;
   }
   return path;
+}
+
+export interface DelegationWorktree {
+  /** The worktree itself — what `worktreePath` reports and grok_build_worktree takes. */
+  path: string;
+  /** The folder in it that stands for the caller's `cwd`. */
+  workIn: string;
+}
+
+/**
+ * A109 (docs/10, MEASURED 2026-12-23): `git worktree add` always checks out the whole repository, so a delegation asked for
+ * `packages/api` with worktree:true ran at the repository's root — another folder's instructions, and relative paths in the
+ * prompt that named nothing. grok now starts in the same subfolder. A subfolder HEAD does not hold (new, ignored) is made: the
+ * caller's folder exists, and falling back to the root is the defect itself. The prefix is read before anything is created, so
+ * a git that cannot answer leaves nothing behind.
+ */
+export async function createDelegationWorktree(cwd: string, deps: WorktreeDeps = {}): Promise<DelegationWorktree> {
+  const captureGit = deps.captureGit ?? defaultCaptureGit;
+  const prefix = (await captureGit(['-C', cwd, 'rev-parse', '--show-prefix'])).stdout.replace(/\r?\n$/, '');
+  const path = await createGrokWorktree(cwd, deps);
+  let workIn = path;
+  try {
+    for (const segment of prefix.split('/').filter(Boolean)) {
+      workIn = join(workIn, segment);
+      const kind = lstatSync(workIn, { throwIfNoEntry: false });
+      if (kind === undefined) mkdirSync(workIn);
+      // A link HEAD holds where the caller has a folder could lead out of the worktree, and a file is no folder to work in.
+      else if (!kind.isDirectory()) throw new Error(`HEAD의 ${prefix} 경로에 폴더가 아닌 것이 있습니다: ${segment}`);
+    }
+  } catch (e) {
+    const runGit = deps.runGit ?? defaultRunGit;
+    try { await runGit(['-C', cwd, 'worktree', 'remove', '--force', path], GIT_BULK_TIMEOUT_MS); } catch { /* listed by grok_build_worktree */ }
+    try { await runGit(['-C', cwd, 'branch', '-d', `grok/${basename(path)}`]); } catch { /* best effort */ }
+    if (!existsSync(path)) throw e;
+    throw new Error(`${e instanceof Error ? e.message : String(e)}; 만든 worktree를 치우지 못했습니다: ${path}`);
+  }
+  return { path, workIn };
 }
 
 /**

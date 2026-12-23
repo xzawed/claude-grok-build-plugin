@@ -3494,7 +3494,7 @@ var recursive = /* @__PURE__ */ new WeakMap();
 var NONE = 0;
 var ASSUMED = 1;
 var PROVEN = 2;
-function isRecursive(inst, stack, resolve2) {
+function isRecursive(inst, stack, resolve4) {
   const cached2 = recursive.get(inst);
   if (cached2 !== void 0)
     return cached2 ? PROVEN : NONE;
@@ -3504,7 +3504,7 @@ function isRecursive(inst, stack, resolve2) {
   let result = NONE;
   const check = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve2);
+      const answer = isRecursive(child, stack, resolve4);
       if (answer > result)
         result = answer;
     }
@@ -3515,7 +3515,7 @@ function isRecursive(inst, stack, resolve2) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
-      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve2) : NONE;
+      const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve4) : NONE;
       if (child > answer)
         answer = child;
     }
@@ -3579,7 +3579,7 @@ function isRecursive(inst, stack, resolve2) {
       break;
     // `$ZodLazy` caches its inner on the def, so a resolved edge is followed exactly
     case "lazy": {
-      const inner = def._cachedInner ?? (resolve2 ? inst._zod.innerType : void 0);
+      const inner = def._cachedInner ?? (resolve4 ? inst._zod.innerType : void 0);
       merge2(inner ? isRecursive(inner, stack, false) : ASSUMED);
       break;
     }
@@ -11294,14 +11294,14 @@ function inputRequiredRoundsExceededMessage(method, maxRounds) {
   return `Multi-round-trip request '${method}' still required input after ${maxRounds} rounds (inputRequired.maxRounds)`;
 }
 function sleep(ms, signal) {
-  return new Promise((resolve2, reject) => {
+  return new Promise((resolve4, reject) => {
     if (signal?.aborted) {
       reject(signal.reason instanceof SdkError ? signal.reason : new SdkError(SdkErrorCode.RequestTimeout, String(signal.reason)));
       return;
     }
     const timer = setTimeout(() => {
       signal?.removeEventListener("abort", onAbort);
-      resolve2();
+      resolve4();
     }, ms);
     const onAbort = () => {
       clearTimeout(timer);
@@ -12100,7 +12100,7 @@ var Protocol = class {
     const flowStartedAt = Date.now();
     let onAbort;
     let cleanupMessageId;
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve4, reject) => {
       const earlyReject = (error2) => {
         reject(error2);
       };
@@ -12169,7 +12169,7 @@ var Protocol = class {
         }
         if (decoded.kind === "invalid") return reject(decoded.error);
         if (decoded.kind === "input_required") {
-          if (options?.allowInputRequired === true) return resolve2(manualInputRequiredValue(decoded));
+          if (options?.allowInputRequired === true) return resolve4(manualInputRequiredValue(decoded));
           const flow = {
             codec,
             request,
@@ -12181,11 +12181,11 @@ var Protocol = class {
               params
             }, resultSchema, legOptions)
           };
-          return resolve2(this._resolveNonCompleteResult(decoded, flow));
+          return resolve4(this._resolveNonCompleteResult(decoded, flow));
         }
         const result = decoded.result;
         validateStandardSchema(resultSchema, result).then((parseResult) => {
-          if (parseResult.success) resolve2(parseResult.data);
+          if (parseResult.success) resolve4(parseResult.data);
           else reject(new SdkError(SdkErrorCode.InvalidResult, `Invalid result for ${request.method}: ${parseResult.error}`));
         }, reject);
       });
@@ -15101,7 +15101,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
     ref = (0, resolve_1.resolveUrl)(this.opts.uriResolver, baseId, ref);
     const schOrFunc = root.refs[ref];
     if (schOrFunc) return schOrFunc;
-    let _sch = resolve2.call(this, root, ref);
+    let _sch = resolve4.call(this, root, ref);
     if (_sch === void 0) {
       const schema = (_a3 = root.localRefs) === null || _a3 === void 0 ? void 0 : _a3[ref];
       const { schemaId } = this.opts;
@@ -15127,7 +15127,7 @@ var require_compile = /* @__PURE__ */ __commonJSMin(((exports) => {
   function sameSchemaEnv(s1, s2) {
     return s1.schema === s2.schema && s1.root === s2.root && s1.baseId === s2.baseId;
   }
-  function resolve2(root, ref) {
+  function resolve4(root, ref) {
     let sch;
     while (typeof (sch = this.refs[ref]) == "string") ref = sch;
     return sch || this.schemas[ref] || resolveSchema.call(this, root, ref);
@@ -15822,7 +15822,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     else if (typeof uri === "object") uri = parse2(serialize(uri, options), options);
     return uri;
   }
-  function resolve2(baseURI, relativeURI, options) {
+  function resolve4(baseURI, relativeURI, options) {
     const schemelessOptions = options ? Object.assign({ scheme: "null" }, options) : { scheme: "null" };
     const { parsed: baseParsed, malformedAuthorityOrPort: baseMalformed, malformedPercentEncoding: baseMalformedPercentEncoding, malformedSchemeSpecific: baseMalformedSchemeSpecific, malformedHost: baseMalformedHost, malformedScheme: baseMalformedScheme } = parseWithStatus(baseURI, schemelessOptions);
     const { parsed: relativeParsed, malformedAuthorityOrPort: relativeMalformed, malformedPercentEncoding: relativeMalformedPercentEncoding, malformedSchemeSpecific: relativeMalformedSchemeSpecific, malformedHost: relativeMalformedHost, malformedScheme: relativeMalformedScheme } = parseWithStatus(relativeURI, schemelessOptions);
@@ -15837,41 +15837,41 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
     schemelessOptions.skipEscape = true;
     return serialize(resolved, schemelessOptions);
   }
-  function resolveComponent(base, relative, options, skipNormalization) {
+  function resolveComponent(base, relative2, options, skipNormalization) {
     const target = {};
     if (!skipNormalization) {
       base = parse2(serialize(base, options), options);
-      relative = parse2(serialize(relative, options), options);
+      relative2 = parse2(serialize(relative2, options), options);
     }
     options = options || {};
-    if (!options.tolerant && relative.scheme) {
-      target.scheme = relative.scheme;
-      target.userinfo = relative.userinfo;
-      target.host = relative.host;
-      target.port = relative.port;
-      target.path = removeDotSegments(relative.path || "");
-      target.query = relative.query;
+    if (!options.tolerant && relative2.scheme) {
+      target.scheme = relative2.scheme;
+      target.userinfo = relative2.userinfo;
+      target.host = relative2.host;
+      target.port = relative2.port;
+      target.path = removeDotSegments(relative2.path || "");
+      target.query = relative2.query;
     } else {
-      if (relative.userinfo !== void 0 || relative.host !== void 0 || relative.port !== void 0) {
-        target.userinfo = relative.userinfo;
-        target.host = relative.host;
-        target.port = relative.port;
-        target.path = removeDotSegments(relative.path || "");
-        target.query = relative.query;
+      if (relative2.userinfo !== void 0 || relative2.host !== void 0 || relative2.port !== void 0) {
+        target.userinfo = relative2.userinfo;
+        target.host = relative2.host;
+        target.port = relative2.port;
+        target.path = removeDotSegments(relative2.path || "");
+        target.query = relative2.query;
       } else {
-        if (!relative.path) {
+        if (!relative2.path) {
           target.path = base.path;
-          if (relative.query !== void 0) target.query = relative.query;
+          if (relative2.query !== void 0) target.query = relative2.query;
           else target.query = base.query;
         } else {
-          if (relative.path[0] === "/") target.path = removeDotSegments(relative.path);
+          if (relative2.path[0] === "/") target.path = removeDotSegments(relative2.path);
           else {
-            if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) target.path = "/" + relative.path;
-            else if (!base.path) target.path = relative.path;
-            else target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative.path;
+            if ((base.userinfo !== void 0 || base.host !== void 0 || base.port !== void 0) && !base.path) target.path = "/" + relative2.path;
+            else if (!base.path) target.path = relative2.path;
+            else target.path = base.path.slice(0, base.path.lastIndexOf("/") + 1) + relative2.path;
             target.path = removeDotSegments(target.path);
           }
-          target.query = relative.query;
+          target.query = relative2.query;
         }
         target.userinfo = base.userinfo;
         target.host = base.host;
@@ -15879,7 +15879,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
       }
       target.scheme = base.scheme;
     }
-    target.fragment = relative.fragment;
+    target.fragment = relative2.fragment;
     return target;
   }
   function equal(uriA, uriB, options) {
@@ -16104,7 +16104,7 @@ var require_fast_uri = /* @__PURE__ */ __commonJSMin(((exports, module) => {
   const fastUri = {
     SCHEMES,
     normalize,
-    resolve: resolve2,
+    resolve: resolve4,
     resolveComponent,
     equal,
     serialize,
@@ -19975,15 +19975,15 @@ var PerRequestHTTPServerTransport = class {
     };
     if (isJSONRPCRequest(message)) {
       this._requestId = message.id;
-      let resolve2;
+      let resolve4;
       let reject;
       const promise = new Promise((promiseResolve, promiseReject) => {
-        resolve2 = promiseResolve;
+        resolve4 = promiseResolve;
         reject = promiseReject;
       });
       this._deferredResponse = {
         promise,
-        resolve: resolve2,
+        resolve: resolve4,
         reject,
         settled: false
       };
@@ -21819,7 +21819,7 @@ var StdioServerTransport = class {
   }
   send(message) {
     if (this._closed) return Promise.reject(/* @__PURE__ */ new Error("StdioServerTransport is closed"));
-    return new Promise((resolve2, reject) => {
+    return new Promise((resolve4, reject) => {
       const json2 = serializeMessage(message);
       let settled = false;
       const onError = (error2) => {
@@ -21834,14 +21834,14 @@ var StdioServerTransport = class {
         settled = true;
         this._stdout.off("error", onError);
         this._stdout.off("drain", onDrain);
-        resolve2();
+        resolve4();
       };
       this._stdout.once("error", onError);
       if (this._stdout.write(json2)) {
         if (settled) return;
         settled = true;
         this._stdout.off("error", onError);
-        resolve2();
+        resolve4();
       } else if (!settled) this._stdout.once("drain", onDrain);
     });
   }
@@ -21895,14 +21895,14 @@ var StdioConnectionChannel = class {
   */
   async whenRequestsAnswered(timeoutMs) {
     if (this._closed || this._pendingRequests.size === 0) return true;
-    return await new Promise((resolve2) => {
+    return await new Promise((resolve4) => {
       const waiter = () => {
         clearTimeout(timer);
-        resolve2(true);
+        resolve4(true);
       };
       const timer = setTimeout(() => {
         this._drainWaiters = this._drainWaiters.filter((pending) => pending !== waiter);
-        resolve2(false);
+        resolve4(false);
       }, timeoutMs);
       this._drainWaiters.push(waiter);
     });
@@ -22305,6 +22305,22 @@ function grokHomeDependsOnFolder(raw, platform = process.platform) {
   const isSep = (c) => c === "\\" || c === "/";
   return isSep(raw[0]) && !isSep(raw[1]);
 }
+function grokAuthPath(env, baseDir, platform = process.platform) {
+  const raw = env.GROK_AUTH_PATH;
+  if (!raw) return void 0;
+  if (platform !== "win32") return posix.isAbsolute(raw) ? raw : posix.resolve(baseDir, raw);
+  if (raw.startsWith("\\\\?\\")) return raw;
+  let end = raw.length;
+  while (end > 0 && (raw[end - 1] === " " || raw[end - 1] === ".")) end -= 1;
+  const named = raw.slice(0, end);
+  if (named === "" || /[\\/]$/.test(named)) return grokHomeDependsOnFolder(raw, platform) ? win32.join(win32FolderAsEntered(baseDir), raw) : raw;
+  const full = grokHomeDependsOnFolder(named, platform) ? win32.resolve(win32FolderAsEntered(baseDir), named) : named;
+  return win32.join(win32DirAsOpened(win32.dirname(full)), win32.basename(full));
+}
+function sessionFileDependsOnFolder(env, platform = process.platform) {
+  const raw = env.GROK_AUTH_PATH || env.GROK_HOME;
+  return raw ? grokHomeDependsOnFolder(raw, platform) : false;
+}
 function whitespaceKinds(s) {
   const kinds = /* @__PURE__ */ new Set();
   for (const ch of s) {
@@ -22315,6 +22331,9 @@ function whitespaceKinds(s) {
 }
 function grokHomeNote(env, baseDir, platform = process.platform) {
   const raw = env.GROK_HOME;
+  if (env.GROK_AUTH_PATH) {
+    return baseDir !== void 0 && sessionFileDependsOnFolder(env, platform) ? `GROK_AUTH_PATH('${env.GROK_AUTH_PATH}')\uB294 \uC0C1\uB300 \uACBD\uB85C\uB77C grok\uC774 \uC2E4\uD589\uB418\uB294 \uC791\uC5C5 \uD3F4\uB354\uC5D0 \uB530\uB77C \uB2EC\uB77C\uC9C0\uACE0, ~\uB3C4 \uD480\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774 \uB2F5\uC740 ${grokAuthPath(env, baseDir, platform)} \uAE30\uC900\uC785\uB2C8\uB2E4 \u2014 \uC808\uB300 \uACBD\uB85C(Windows\uB294 \uB4DC\uB77C\uC774\uBE0C \uBB38\uC790\uBD80\uD130)\uB85C \uC124\uC815\uD558\uC138\uC694.` : void 0;
+  }
   if (!raw) return void 0;
   const notes = [];
   const trimmed = raw.trim();
@@ -22366,7 +22385,7 @@ function buildGrokEnv(mode, env = process.env) {
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 
 // src/auth.ts
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { join as join3 } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -22381,7 +22400,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.70";
+  return "0.2.71";
 }
 
 // src/auth.ts
@@ -22401,6 +22420,8 @@ function grokNotInstalledMessage(platform = process.platform) {
 }
 var GROK_NOT_INSTALLED_MESSAGE = grokNotInstalledMessage();
 function authFilePath(env, baseDir) {
+  const named = grokAuthPath(env, baseDir ?? process.cwd());
+  if (named !== void 0) return named;
   return join3(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "auth.json");
 }
 var PROBE_TIMEOUT_MS = 5e3;
@@ -22423,7 +22444,7 @@ function checkAuth(mode, deps, baseDir) {
         ok: false,
         ...base,
         reason: "not_logged_in",
-        message: "\uAD6C\uB3C5 \uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uD130\uBBF8\uB110\uC5D0\uC11C `grok login`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694."
+        message: deps.env.GROK_AUTH_PATH ? `GROK_AUTH_PATH\uAC00 \uAC00\uB9AC\uD0A4\uB294 \uC138\uC158 \uD30C\uC77C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: ${authFilePath(deps.env, baseDir)}. \uC774 \uBCC0\uC218\uAC00 \uC788\uC73C\uBA74 grok\uC740 \uD648\uC758 auth.json\uC744 \uBCF4\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 \uAC12\uC744 \uACE0\uCE58\uAC70\uB098, \uAE30\uBCF8 \uC790\uB9AC\uC758 \uB85C\uADF8\uC778\uC744 \uC4F0\uB824\uBA74 \uBCC0\uC218\uB97C \uC9C0\uC6B4 \uB4A4 Claude Code\uB97C \uC7AC\uC2DC\uC791\uD558\uC138\uC694.` : "\uAD6C\uB3C5 \uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uD130\uBBF8\uB110\uC5D0\uC11C `grok login`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694."
       };
     }
     return { ok: true, ...base, message: "\uAD6C\uB3C5 \uC138\uC158 \uD30C\uC77C\uC774 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC720\uD6A8\uC131\uC740 \uAC80\uC99D\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4." };
@@ -22439,6 +22460,13 @@ function checkAuth(mode, deps, baseDir) {
   }
   const message = deps.authFileExists(baseDir) ? "API \uD0A4\uAC00 \uC124\uC815\uB3FC \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC720\uD6A8\uC131\uC740 \uAC80\uC99D\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4. \uAD6C\uB3C5 \uC138\uC158\uB3C4 \uC788\uC73C\uBBC0\uB85C, \uD0A4\uAC00 \uAC70\uBD80\uB418\uBA74 grok\uC774 \uAD6C\uB3C5 \uC138\uC158\uC73C\uB85C \uB118\uC5B4\uAC00 \uC2E4\uC81C\uB85C\uB294 \uC885\uB7C9\uC81C\uB85C \uCCAD\uAD6C\uB418\uC9C0 \uC54A\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : "API \uD0A4\uAC00 \uC124\uC815\uB3FC \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC720\uD6A8\uC131\uC740 \uAC80\uC99D\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.";
   return { ok: true, ...base, message };
+}
+function isFile(path) {
+  try {
+    return statSync(path).isFile();
+  } catch {
+    return false;
+  }
 }
 function defaultAuthDeps(env = process.env) {
   return {
@@ -22465,7 +22493,7 @@ function defaultAuthDeps(env = process.env) {
         pathLookupOk
       });
     },
-    authFileExists: (baseDir) => existsSync(authFilePath(env, baseDir)),
+    authFileExists: (baseDir) => isFile(authFilePath(env, baseDir)),
     env
   };
 }
@@ -22474,16 +22502,16 @@ function defaultAuthDeps(env = process.env) {
 import { spawn, execFile as execFile2 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { promisify as promisify2 } from "node:util";
-import { constants as constants3, statSync as statSync3, lstatSync as lstatSync3, existsSync as existsSync3, readdirSync as readdirSync2, readFileSync as readFileSync4, mkdtempSync as mkdtempSync2, writeFileSync as writeFileSync2, rmSync as rmSync2 } from "node:fs";
+import { constants as constants3, statSync as statSync6, lstatSync as lstatSync3, existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync4, mkdtempSync as mkdtempSync2, writeFileSync as writeFileSync2, rmSync as rmSync2 } from "node:fs";
 import { lstat as lstat2, open as open4, readlink } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
-import { basename as basename2, isAbsolute as isAbsolute2, join as join8, win32 as win322 } from "node:path";
+import { basename as basename2, isAbsolute as isAbsolute2, join as join9, resolve as resolve3, win32 as win322 } from "node:path";
 
 // src/usage.ts
 import { readFileSync as readFileSync2 } from "node:fs";
 
 // src/history.ts
-import { appendFileSync, mkdirSync } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync as statSync2 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { dirname as dirname2, join as join4 } from "node:path";
 var MAX_PREVIEW = 200;
@@ -22698,8 +22726,8 @@ function isNextAssignment(raw) {
   return raw[op] === "=" ? raw[op + 1] !== "=" : op === raw.length - 1;
 }
 var CLOSERS = ".)];`";
-function readUnquoted(raw, sep2) {
-  if (/\s$/.test(sep2) && isNextAssignment(raw)) return void 0;
+function readUnquoted(raw, sep3) {
+  if (/\s$/.test(sep3) && isNextAssignment(raw)) return void 0;
   let n = raw.length;
   while (n > 0 && CLOSERS.includes(raw[n - 1])) n--;
   return { value: raw.slice(0, n), length: n };
@@ -22730,7 +22758,7 @@ function assignmentSpans(s) {
   const spans = [];
   ASSIGNMENT_HEAD.lastIndex = 0;
   for (let m = ASSIGNMENT_HEAD.exec(s); m !== null; m = ASSIGNMENT_HEAD.exec(s)) {
-    const [head, , name, sep2] = m;
+    const [head, , name, sep3] = m;
     const credential = credentialOf(name);
     if (!credential) continue;
     const at = m.index + head.length;
@@ -22738,7 +22766,7 @@ function assignmentSpans(s) {
     const v = ASSIGNMENT_VALUE.exec(s);
     if (!v) continue;
     const [whole, q2, raw] = v;
-    const span = q2 ? { value: raw, length: whole.length } : readUnquoted(raw, sep2);
+    const span = q2 ? { value: raw, length: whole.length } : readUnquoted(raw, sep3);
     if (!span) continue;
     const after = s[at + whole.length];
     const site = { quoted: q2 !== "", cutAtQuote: after === '"' || after === "'" };
@@ -22923,9 +22951,27 @@ function defaultHistoryPath() {
 }
 var HISTORY_DIR_MODE = 448;
 var HISTORY_FILE_MODE = 384;
+function endsMidLine(path) {
+  let fd;
+  try {
+    const st = statSync2(path);
+    if (!st.isFile() || st.size === 0) return false;
+    fd = openSync(path, "r");
+    const last = Buffer.alloc(1);
+    return readSync(fd, last, 0, 1, st.size - 1) === 1 && last[0] !== 10;
+  } catch {
+    return false;
+  } finally {
+    try {
+      if (fd !== void 0) closeSync(fd);
+    } catch {
+    }
+  }
+}
 var defaultWrite = (path, line) => {
   mkdirSync(dirname2(path), { recursive: true, mode: HISTORY_DIR_MODE });
-  appendFileSync(path, line, { encoding: "utf8", mode: HISTORY_FILE_MODE });
+  appendFileSync(path, endsMidLine(path) ? `
+${line}` : line, { encoding: "utf8", mode: HISTORY_FILE_MODE });
 };
 function appendHistory(entry, deps = {}) {
   const path = deps.path ?? defaultHistoryPath();
@@ -22963,6 +23009,14 @@ function latestResumableSession(entries2, opts = {}) {
   return void 0;
 }
 function buildUsageInsights(s) {
+  if (s.unreadable) {
+    return {
+      successRatePct: null,
+      subscriptionBillingPct: null,
+      headline: `\uC704\uC784 \uC774\uB825 \uD30C\uC77C\uC744 \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4(${s.unreadable.code}): ${s.unreadable.path} \u2014 \uC774\uB825\uC774 \uC5C6\uB2E4\uB294 \uB73B\uC774 \uC544\uB2D9\uB2C8\uB2E4.`,
+      tips: ["\uADF8 \uACBD\uB85C\uAC00 \uC77D\uC744 \uC218 \uC788\uB294 \uC77C\uBC18 \uD30C\uC77C\uC778\uC9C0(\uAD8C\uD55C\xB7\uC7A0\uAE08\xB7\uD06C\uAE30) \uD655\uC778\uD558\uC138\uC694. \uC704\uC784 \uC790\uCCB4\uB294 \uC774\uB825 \uC5C6\uC774\uB3C4 \uB3D9\uC791\uD569\uB2C8\uB2E4."]
+    };
+  }
   if (s.total <= 0) {
     return s.scopedToCwd !== void 0 ? {
       successRatePct: null,
@@ -23034,7 +23088,8 @@ function accumulate(summary, e) {
   if (e.worktreePath) summary.counts.worktree += 1;
   summary.totalFilesChanged += typeof e.filesCount === "number" && Number.isFinite(e.filesCount) ? e.filesCount : 0;
 }
-function summarizeHistory(entries2, opts = {}) {
+function summarizeHistory(history, opts = {}) {
+  const { entries: entries2, unreadable } = Array.isArray(history) ? { entries: history } : history;
   const filtered = opts.cwd ? entries2.filter((e) => sameCwd(e.cwd, opts.cwd)) : entries2;
   const limit = opts.limit ?? 10;
   const base = {
@@ -23070,8 +23125,9 @@ function summarizeHistory(entries2, opts = {}) {
   const summary = {
     ...base,
     recent,
-    insights: buildUsageInsights({ ...base, firstTs, lastTs, scopedToCwd: opts.cwd, totalUnscoped: entries2.length })
+    insights: buildUsageInsights({ ...base, firstTs, lastTs, scopedToCwd: opts.cwd, totalUnscoped: entries2.length, unreadable })
   };
+  if (unreadable) summary.unreadable = unreadable;
   if (firstTs !== void 0) {
     summary.firstTs = firstTs;
     summary.lastTs = lastTs;
@@ -23084,8 +23140,9 @@ function readHistory(path = defaultHistoryPath()) {
   let text;
   try {
     text = readFileSync2(path, "utf8");
-  } catch {
-    return [];
+  } catch (e) {
+    const code = e.code ?? "unknown";
+    return code === "ENOENT" ? { entries: [] } : { entries: [], unreadable: { path, code } };
   }
   const entries2 = [];
   for (const line of text.split("\n")) {
@@ -23098,7 +23155,7 @@ function readHistory(path = defaultHistoryPath()) {
     } catch {
     }
   }
-  return entries2;
+  return { entries: entries2 };
 }
 
 // src/grok-result.ts
@@ -23156,28 +23213,142 @@ function parseGrokResult(stdout) {
   return result;
 }
 
+// src/overlap.ts
+import { existsSync as existsSync2, realpathSync, statSync as statSync3 } from "node:fs";
+import { dirname as dirname3, join as join5, relative, resolve, sep } from "node:path";
+function holdsRepository(dir) {
+  try {
+    const entry = join5(dir, ".git");
+    return statSync3(entry).isFile() || ["HEAD", "objects", "refs"].every((name) => existsSync2(join5(entry, name)));
+  } catch {
+    return false;
+  }
+}
+function repoRootOf(folder) {
+  let start = folder;
+  try {
+    start = realpathSync.native(folder);
+  } catch {
+  }
+  for (let dir = start; ; ) {
+    if (holdsRepository(dir)) return dir;
+    const up = dirname3(dir);
+    if (up === dir) return start;
+    dir = up;
+  }
+}
+var touches = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+var Flight = class _Flight {
+  static inFlight = /* @__PURE__ */ new Set();
+  roots = /* @__PURE__ */ new Map();
+  session;
+  started = false;
+  /** The runs seen beside this one, by the root they shared, and those of the same session. */
+  beside = /* @__PURE__ */ new Map();
+  sameSession = /* @__PURE__ */ new Set();
+  sharedRoots;
+  sharedSession;
+  /** Call before the first reading of `folder`. Both runs are marked, so one that begins and ends inside the other is seen. */
+  enter(folder) {
+    const root = normalizeCwd(repoRootOf(folder));
+    this.roots.set(folder, root);
+    _Flight.inFlight.add(this);
+    for (const other of _Flight.inFlight) {
+      if (other === this || other.sharedRoots !== void 0) continue;
+      for (const theirs of other.roots.values()) {
+        if (!touches(root, theirs)) continue;
+        this.mark(root, other);
+        other.mark(theirs, this);
+      }
+    }
+  }
+  mark(root, other) {
+    const marked = this.beside.get(root) ?? /* @__PURE__ */ new Set();
+    this.beside.set(root, marked.add(other));
+  }
+  /**
+   * Call before the spawn. Two resumes of one session append to one record (FOUND BY GROK reviewing A108), so neither can say
+   * which writes in it are its own. Two forks of it are two sessions; a fork copies what the original held when it started.
+   */
+  resumes(id, fork) {
+    this.session = { id, fork };
+    for (const other of _Flight.inFlight) {
+      if (other === this || other.session?.id !== id || fork && other.session.fork) continue;
+      this.sameSession.add(other);
+      other.sameSession.add(this);
+    }
+  }
+  /** Whether grok ran: true just before the spawn, false again when it never started. A call that ran nothing is no other run. */
+  ran(started) {
+    this.started = started;
+  }
+  /** Call right after the last git reading: a grok that starts later is not in it. */
+  treeRead() {
+    this.sharedRoots ??= new Set(
+      [...this.beside].filter(([, others]) => [...others].some((o) => o.started)).map(([root]) => root)
+    );
+  }
+  /** Call after the session's record is read too, and whatever way the run ends. */
+  end() {
+    this.treeRead();
+    this.sharedSession ??= [...this.sameSession].some((o) => o.started);
+    _Flight.inFlight.delete(this);
+  }
+  /** Whether another grok ran in this folder's repository between `enter` and `treeRead`. */
+  sharedIn(folder) {
+    const root = this.roots.get(folder);
+    return root !== void 0 && this.sharedRoots?.has(root) === true;
+  }
+  /** Whether another grok continued the same session before `end`. */
+  get sharesSession() {
+    return this.sharedSession === true;
+  }
+};
+function ownPaths(changed, folder, writes, platform) {
+  const key = (p) => {
+    const s = p.split("\\").join("/");
+    return platform === "win32" ? s.toLowerCase() : s;
+  };
+  const root = repoRootOf(folder);
+  let real = folder;
+  try {
+    real = realpathSync.native(folder);
+  } catch {
+  }
+  const written = new Set(writes.flatMap((w) => [key(resolve(folder, w)), key(resolve(real, w))]));
+  return changed.filter((p) => written.has(key(resolve(root, p))));
+}
+function segmentsInRepo(folder) {
+  try {
+    return relative(repoRootOf(folder), realpathSync.native(folder)).split(sep).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+var OTHER_RUN_NOTE = "\uC774 \uC2E4\uD589\uC774 \uB3C4\uB294 \uB3D9\uC548 \uAC19\uC740 \uC800\uC7A5\uC18C\uC5D0\uC11C \uB2E4\uB978 grok \uC2E4\uD589\uC774 \uD568\uAED8 \uB3CC\uC558\uC2B5\uB2C8\uB2E4";
+
 // src/worktree.ts
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import {
   chmodSync,
   copyFileSync,
-  existsSync as existsSync2,
+  existsSync as existsSync3,
   lstatSync,
   mkdirSync as mkdirSync2,
   mkdtempSync,
   readFileSync as readFileSync3,
   readdirSync,
   readlinkSync,
-  realpathSync,
+  realpathSync as realpathSync2,
   rmSync,
   rmdirSync,
-  statSync,
+  statSync as statSync4,
   symlinkSync,
   writeFileSync
 } from "node:fs";
 import { homedir as homedir3, tmpdir } from "node:os";
-import { basename, dirname as dirname3, isAbsolute, join as join5, resolve, sep } from "node:path";
+import { basename, dirname as dirname4, isAbsolute, join as join6, resolve as resolve2, sep as sep2 } from "node:path";
 
 // src/git-porcelain.ts
 var STATUS_ARGS = ["-c", "core.quotepath=false", "status", "--porcelain", "-z", "-uall"];
@@ -23209,7 +23380,7 @@ function untrackedPaths(zOutput) {
 var execFileAsync = promisify(execFile);
 var defaultGitEntryKind = (wt) => {
   try {
-    return statSync(join5(wt, ".git")).isDirectory() ? "dir" : "file";
+    return statSync4(join6(wt, ".git")).isDirectory() ? "dir" : "file";
   } catch {
     return "none";
   }
@@ -23240,10 +23411,10 @@ async function defaultCapturePatchBytes(args) {
   return Buffer.isBuffer(stdout) ? stdout : Buffer.from(String(stdout ?? ""), "utf8");
 }
 function defaultWorktreeBaseDir() {
-  return join5(homedir3(), ".grok-build", "worktrees");
+  return join6(homedir3(), ".grok-build", "worktrees");
 }
-function newWorktreeStandIn() {
-  return join5(defaultWorktreeBaseDir(), `(\uC0C8 worktree ${Math.random().toString(36).slice(2, 10)})`);
+function newWorktreeStandIn(cwd) {
+  return join6(defaultWorktreeBaseDir(), `(\uC0C8 worktree ${Math.random().toString(36).slice(2, 10)})`, ...cwd === void 0 ? [] : segmentsInRepo(cwd));
 }
 var WORKTREE_DIR_MODE = 448;
 function worktreeName() {
@@ -23253,7 +23424,7 @@ async function createGrokWorktree(cwd, deps = {}) {
   const name = deps.name ?? worktreeName();
   const baseDir = deps.baseDir ?? defaultWorktreeBaseDir();
   const runGit = deps.runGit ?? defaultRunGit;
-  const path = join5(baseDir, name);
+  const path = join6(baseDir, name);
   mkdirSync2(baseDir, { recursive: true, mode: WORKTREE_DIR_MODE });
   let branchPreexisted = false;
   try {
@@ -23282,14 +23453,41 @@ async function createGrokWorktree(cwd, deps = {}) {
   }
   return path;
 }
+async function createDelegationWorktree(cwd, deps = {}) {
+  const captureGit = deps.captureGit ?? defaultCaptureGit;
+  const prefix = (await captureGit(["-C", cwd, "rev-parse", "--show-prefix"])).stdout.replace(/\r?\n$/, "");
+  const path = await createGrokWorktree(cwd, deps);
+  let workIn = path;
+  try {
+    for (const segment of prefix.split("/").filter(Boolean)) {
+      workIn = join6(workIn, segment);
+      const kind = lstatSync(workIn, { throwIfNoEntry: false });
+      if (kind === void 0) mkdirSync2(workIn);
+      else if (!kind.isDirectory()) throw new Error(`HEAD\uC758 ${prefix} \uACBD\uB85C\uC5D0 \uD3F4\uB354\uAC00 \uC544\uB2CC \uAC83\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${segment}`);
+    }
+  } catch (e) {
+    const runGit = deps.runGit ?? defaultRunGit;
+    try {
+      await runGit(["-C", cwd, "worktree", "remove", "--force", path], GIT_BULK_TIMEOUT_MS);
+    } catch {
+    }
+    try {
+      await runGit(["-C", cwd, "branch", "-d", `grok/${basename(path)}`]);
+    } catch {
+    }
+    if (!existsSync3(path)) throw e;
+    throw new Error(`${e instanceof Error ? e.message : String(e)}; \uB9CC\uB4E0 worktree\uB97C \uCE58\uC6B0\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${path}`);
+  }
+  return { path, workIn };
+}
 function realpathDeepest(p) {
   const tail = [];
   let cur = p;
   for (; ; ) {
     try {
-      return tail.length ? join5(realpathSync(cur), ...tail) : realpathSync(cur);
+      return tail.length ? join6(realpathSync2(cur), ...tail) : realpathSync2(cur);
     } catch {
-      const parent = dirname3(cur);
+      const parent = dirname4(cur);
       if (parent === cur) return p;
       tail.unshift(basename(cur));
       cur = parent;
@@ -23301,9 +23499,9 @@ function comparable(p) {
 }
 function isPathInsideBase(candidate, baseDir) {
   if (!isAbsolute(candidate) || !isAbsolute(baseDir)) return false;
-  const cand = comparable(realpathDeepest(resolve(candidate)));
-  const base = comparable(realpathDeepest(resolve(baseDir)));
-  const prefix = base.endsWith(sep) ? base : base + sep;
+  const cand = comparable(realpathDeepest(resolve2(candidate)));
+  const base = comparable(realpathDeepest(resolve2(baseDir)));
+  const prefix = base.endsWith(sep2) ? base : base + sep2;
   return cand === base ? false : cand.startsWith(prefix);
 }
 function parseWorktreePorcelain(text) {
@@ -23354,7 +23552,7 @@ function filesUnder(dir, prefix) {
     if (e.code === "ENOENT") return [];
     throw e;
   }
-  return entries2.flatMap((e) => e.isDirectory() ? filesUnder(join5(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]);
+  return entries2.flatMap((e) => e.isDirectory() ? filesUnder(join6(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]);
 }
 var isRealDirectory = (path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 async function isUnborn(worktreePath, capture) {
@@ -23375,14 +23573,14 @@ function readWork(worktreePath, zStatus, submodules) {
     const folder = path.replace(/\/$/, "");
     reported.add(folder);
     if (path !== folder) nestedRepos.push(folder);
-    if (links.has(folder) || !xy.includes("D") && isRealDirectory(join5(worktreePath, folder))) {
+    if (links.has(folder) || !xy.includes("D") && isRealDirectory(join6(worktreePath, folder))) {
       undeliverable.push(folder);
     }
   }
   const hidden = [];
   for (const link of links) {
-    if (reported.has(link) || existsSync2(join5(worktreePath, link, ".git"))) continue;
-    const files = filesUnder(join5(worktreePath, link), `${link}/`);
+    if (reported.has(link) || existsSync3(join6(worktreePath, link, ".git"))) continue;
+    const files = filesUnder(join6(worktreePath, link), `${link}/`);
     if (files.length === 0) continue;
     hidden.push(...files);
     undeliverable.push(link);
@@ -23397,8 +23595,8 @@ var STAGED_DIFF = ["diff-index", "--cached", "--no-renames", "--no-ext-diff", "-
 async function captureDiffStat(worktreePath, capture, nestedRepos = []) {
   let dir;
   try {
-    dir = mkdtempSync(join5(tmpdir(), "grok-diffstat-"));
-    const env = { GIT_INDEX_FILE: join5(dir, "index") };
+    dir = mkdtempSync(join6(tmpdir(), "grok-diffstat-"));
+    const env = { GIT_INDEX_FILE: join6(dir, "index") };
     await capture(["-C", worktreePath, "read-tree", "HEAD"], { env });
     const excluded = nestedRepos.length > 0 ? ["--", ".", ...nestedRepos.map((p) => `:(exclude,literal)${p}`)] : [];
     await capture(["-C", worktreePath, ...STAGE_ALL, ...excluded], { env });
@@ -23459,7 +23657,7 @@ var TargetSnapshot = class {
   constructor(root, paths, copies) {
     this.root = root;
     for (const path of paths) {
-      const full = join5(root, path);
+      const full = join6(root, path);
       const st = statNoFollow(full);
       if (!st) {
         this.before.push({ path, kind: "absent" });
@@ -23467,8 +23665,8 @@ var TargetSnapshot = class {
       } else if (st.isSymbolicLink()) {
         this.before.push({ path, kind: "link", to: readlinkSync(full) });
       } else if (st.isFile()) {
-        const copy = join5(copies, path);
-        mkdirSync2(dirname3(copy), { recursive: true });
+        const copy = join6(copies, path);
+        mkdirSync2(dirname4(copy), { recursive: true });
         copyFileSync(full, copy);
         this.before.push({ path, kind: "file", copy, mode: st.mode });
       } else {
@@ -23482,7 +23680,7 @@ var TargetSnapshot = class {
   newDirs = /* @__PURE__ */ new Set();
   noteMissingParents(full) {
     const missing = [];
-    for (let dir = dirname3(full); dir !== this.root && !statNoFollow(dir); dir = dirname3(dir)) missing.unshift(dir);
+    for (let dir = dirname4(full); dir !== this.root && !statNoFollow(dir); dir = dirname4(dir)) missing.unshift(dir);
     for (const dir of missing) this.newDirs.add(dir);
   }
   /** Puts every target back. `failed`: what could not be, each with what was there before. */
@@ -23524,7 +23722,7 @@ var TargetSnapshot = class {
     }
   }
   isAsBefore(b) {
-    const full = join5(this.root, b.path);
+    const full = join6(this.root, b.path);
     const st = statNoFollow(full);
     switch (b.kind) {
       case "absent":
@@ -23538,11 +23736,11 @@ var TargetSnapshot = class {
     }
   }
   putBack(b) {
-    const full = join5(this.root, b.path);
+    const full = join6(this.root, b.path);
     if (b.kind === "other") return;
     rmSync(full, { force: true });
     if (b.kind === "absent") return;
-    mkdirSync2(dirname3(full), { recursive: true });
+    mkdirSync2(dirname4(full), { recursive: true });
     if (b.kind === "link") {
       symlinkSync(b.to, full);
       return;
@@ -23625,8 +23823,8 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
         filesChanged: []
       };
     }
-    const patchDir = mkdtempSync(join5(tmpdir(), "grok-apply-"));
-    const patchPath = join5(patchDir, "changes.patch");
+    const patchDir = mkdtempSync(join6(tmpdir(), "grok-apply-"));
+    const patchPath = join6(patchDir, "changes.patch");
     let keepCopies = false;
     try {
       writeFileSync(patchPath, patch, { mode: 384 });
@@ -23640,7 +23838,7 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
       }
       const replay = ["apply", "-p1", "--whitespace=nowarn"];
       await runGit(["-C", applyRoot, ...replay, "--check", patchPath], GIT_BULK_TIMEOUT_MS);
-      const targets = new TargetSnapshot(applyRoot, staged, join5(patchDir, "before"));
+      const targets = new TargetSnapshot(applyRoot, staged, join6(patchDir, "before"));
       try {
         await runGit(["-C", applyRoot, ...replay, patchPath], GIT_BULK_TIMEOUT_MS);
       } catch (e) {
@@ -23758,7 +23956,7 @@ function parseWorktreeOwner(gitFileText, worktreePath) {
   const m = /^gitdir:[ \t]*(.*)$/m.exec(gitFileText);
   if (!m) return void 0;
   let dir = m[1].trim();
-  if (worktreePath !== void 0 && !isAbsolute(dir)) dir = resolve(worktreePath, dir);
+  if (worktreePath !== void 0 && !isAbsolute(dir)) dir = resolve2(worktreePath, dir);
   const tail = /[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(dir);
   if (!tail) return void 0;
   const commonDir = dir.slice(0, tail.index);
@@ -23767,10 +23965,10 @@ function parseWorktreeOwner(gitFileText, worktreePath) {
 }
 var defaultRemoveDir = (path) => rmSync(path, { recursive: true, force: true });
 function ownership(path, deps) {
-  const readGitFile = deps.readGitFile ?? ((wt) => readFileSync3(join5(wt, ".git"), "utf8"));
+  const readGitFile = deps.readGitFile ?? ((wt) => readFileSync3(join6(wt, ".git"), "utf8"));
   const realPath = deps.realPath ?? ((p) => {
     try {
-      return realpathSync(p);
+      return realpathSync2(p);
     } catch {
       return p;
     }
@@ -23781,7 +23979,7 @@ function ownership(path, deps) {
   } catch {
   }
   const kind = (deps.gitEntryKind ?? defaultGitEntryKind)(path);
-  const ownerGone = kind === "file" && owner !== void 0 && !(deps.pathExists ?? existsSync2)(owner);
+  const ownerGone = kind === "file" && owner !== void 0 && !(deps.pathExists ?? existsSync3)(owner);
   return { owner, forgotten: kind === "none" || ownerGone };
 }
 async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
@@ -23800,7 +23998,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     return { ok: false, dryRun: !apply, ...empty, message: "cwd\uB294 \uC808\uB300 \uACBD\uB85C\uC5EC\uC57C \uD569\uB2C8\uB2E4." };
   }
   const list = deps.listBaseDir ?? ((dir) => readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
-  const mtime = deps.dirMtimeMs ?? ((path) => statSync(path).mtimeMs);
+  const mtime = deps.dirMtimeMs ?? ((path) => statSync4(path).mtimeMs);
   const now = deps.now ?? (() => Date.now());
   const capture = deps.captureGit ?? defaultCaptureGit;
   let names;
@@ -23812,7 +24010,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
   const at = now();
   const candidates = [];
   for (const name of names) {
-    const path = join5(baseDir, name);
+    const path = join6(baseDir, name);
     let age;
     try {
       age = (at - mtime(path)) / MS_PER_DAY;
@@ -23886,16 +24084,16 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
 }
 
 // src/sign-in-watch.ts
-import { constants, statSync as statSync2 } from "node:fs";
+import { constants, statSync as statSync5 } from "node:fs";
 import { open as open2 } from "node:fs/promises";
-import { join as join6 } from "node:path";
+import { join as join7 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 var SIGN_IN_MESSAGE = "auth: inline auth flow";
 var SIGN_IN_POLL_MS = 250;
 var SIGN_IN_READ_CAP = 1024 * 1024;
 var LINE_CAP = 64 * 1024;
 function signInLogFor(grokHomeDir) {
-  return join6(grokHomeDir, "logs", "unified.jsonl");
+  return join7(grokHomeDir, "logs", "unified.jsonl");
 }
 function signInLogForRun(env, cwd) {
   return signInLogFor(grokHomeFor(env, cwd));
@@ -23920,7 +24118,7 @@ function startSignInWatch(logPath, pidOf, onSignIn, pollMs = SIGN_IN_POLL_MS) {
   const startedAt = Date.now();
   let offset = 0;
   try {
-    offset = statSync2(logPath).size;
+    offset = statSync5(logPath).size;
   } catch {
   }
   let carry = "";
@@ -23977,7 +24175,7 @@ function startSignInWatch(logPath, pidOf, onSignIn, pollMs = SIGN_IN_POLL_MS) {
 import { constants as constants2 } from "node:fs";
 import { lstatSync as lstatSync2 } from "node:fs";
 import { lstat, open as open3 } from "node:fs/promises";
-import { join as join7 } from "node:path";
+import { join as join8 } from "node:path";
 var UPDATES_FILE = "updates.jsonl";
 var UPDATES_READ_MAX_BYTES = 32 * 1024 * 1024;
 var WRITE_KINDS = /* @__PURE__ */ new Set(["write", "edit"]);
@@ -24072,14 +24270,14 @@ function parseSessionRecord(text) {
 }
 function updatesSize(folder) {
   try {
-    const st = lstatSync2(join7(folder, UPDATES_FILE));
+    const st = lstatSync2(join8(folder, UPDATES_FILE));
     return st.isFile() ? st.size : 0;
   } catch {
     return 0;
   }
 }
 async function readSessionRecord(folder, fromByte, maxBytes = UPDATES_READ_MAX_BYTES) {
-  const path = join7(folder, UPDATES_FILE);
+  const path = join8(folder, UPDATES_FILE);
   try {
     if (!(await lstat(path)).isFile()) return void 0;
     const fh = await open3(path, READ_FLAGS);
@@ -24139,7 +24337,7 @@ function sandboxSourcesFor(input, env, cwd, platform = process.platform) {
   const fromEnv = key === void 0 ? void 0 : env[key];
   let configPath;
   try {
-    configPath = join8(grokHomeFor(env, cwd, platform), "config.toml");
+    configPath = join9(grokHomeFor(env, cwd, platform), "config.toml");
   } catch {
   }
   return {
@@ -24299,7 +24497,7 @@ function readLongNameCwdFile(path) {
   }
 }
 function defaultSessionsIndex(env = process.env, baseDir) {
-  const root = join8(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "sessions");
+  const root = join9(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "sessions");
   return {
     listSessionDirs: () => {
       try {
@@ -24310,13 +24508,13 @@ function defaultSessionsIndex(env = process.env, baseDir) {
     },
     sessionDirHasId: (dir, id) => {
       try {
-        return existsSync3(join8(root, dir, id));
+        return existsSync4(join9(root, dir, id));
       } catch {
         return false;
       }
     },
-    sessionFolder: (dir, id) => join8(root, dir, id),
-    readLongNameCwd: (dir) => readLongNameCwdFile(join8(root, dir, ".cwd"))
+    sessionFolder: (dir, id) => join9(root, dir, id),
+    readLongNameCwd: (dir) => readLongNameCwdFile(join9(root, dir, ".cwd"))
   };
 }
 function findSessionDir(sessionId, index) {
@@ -24356,9 +24554,9 @@ function appendBounded(buf, chunk, limit, keep) {
 var MAX_TIMEOUT_MS = 2147483647;
 var EXIT_GRACE_MS = 2e3;
 function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_MS, watch = {}) {
-  return new Promise((resolve2) => {
+  return new Promise((resolve4) => {
     if (watch.signal?.aborted) {
-      resolve2({ code: null, stdout: "", stderr: "", timedOut: false, stopped: true });
+      resolve4({ code: null, stdout: "", stderr: "", timedOut: false, stopped: true });
       return;
     }
     let signInStarted = false;
@@ -24375,7 +24573,7 @@ function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_M
       });
     } catch (e) {
       signIn?.stop();
-      resolve2({ code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e), timedOut: false, spawnError: true });
+      resolve4({ code: -1, stdout: "", stderr: e instanceof Error ? e.message : String(e), timedOut: false, spawnError: true });
       return;
     }
     const { stdout: outPipe, stderr: errPipe } = child;
@@ -24385,7 +24583,7 @@ function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_M
         reason = err.message;
       });
       signIn?.stop();
-      setImmediate(() => resolve2({ code: -1, stdout: "", stderr: reason, timedOut: false, spawnError: true }));
+      setImmediate(() => resolve4({ code: -1, stdout: "", stderr: reason, timedOut: false, spawnError: true }));
       return;
     }
     let stdout = "";
@@ -24420,7 +24618,7 @@ function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_M
       if (grace) clearTimeout(grace);
       signIn?.stop();
       watch.signal?.removeEventListener("abort", onAbort);
-      resolve2({ ...result, ...signInStarted ? { signInStarted: true } : {}, ...stopped ? { stopped: true } : {} });
+      resolve4({ ...result, ...signInStarted ? { signInStarted: true } : {}, ...stopped ? { stopped: true } : {} });
     };
     const startGrace = (code) => {
       if (grace) return;
@@ -24546,14 +24744,14 @@ async function untrackedState(root, statusZ, maxFiles) {
   const paths = untrackedPaths(statusZ);
   for (let i = 0; i < paths.length; i += UNTRACKED_READ_BATCH) {
     const batch = paths.slice(i, i + UNTRACKED_READ_BATCH);
-    const stats = await Promise.all(batch.map((rel) => lstat2(join8(root, rel)).catch(() => null)));
+    const stats = await Promise.all(batch.map((rel) => lstat2(join9(root, rel)).catch(() => null)));
     const bodies = await Promise.all(batch.map((rel, k) => {
       const st = stats[k];
       if (!st) return null;
-      if (st.isSymbolicLink()) return readlink(join8(root, rel)).catch(() => null);
+      if (st.isSymbolicLink()) return readlink(join9(root, rel)).catch(() => null);
       if (i + k >= maxFiles || !st.isFile() || st.size > budget) return null;
       budget -= st.size;
-      return readExactly(join8(root, rel), st.size);
+      return readExactly(join9(root, rel), st.size);
     }));
     batch.forEach((rel, k) => {
       const st = stats[k];
@@ -24603,7 +24801,7 @@ var defaultGitHead = async (cwd) => {
 };
 var defaultDirExists = (cwd) => {
   try {
-    return statSync3(cwd).isDirectory();
+    return statSync6(cwd).isDirectory();
   } catch {
     return false;
   }
@@ -24819,10 +25017,10 @@ function withUsage(result, parsed) {
   if (parsed.model) result.model = parsed.model;
   return result;
 }
-function planMessage(planWroteFiles, committed, moved, worktreePath) {
+function planMessage(planWroteFiles, committed, moved, worktreePath, otherRun) {
   if (committed === true) return { message: commitNotice(moved, worktreePath, true) };
   if (planWroteFiles === true) return { message: PLAN_WROTE_MESSAGE };
-  if (planWroteFiles === void 0) {
+  if (planWroteFiles === void 0 && !otherRun) {
     return {
       message: "plan \uC2E4\uD589 \uC911 \uD30C\uC77C\uC774 \uBCC0\uACBD\uB410\uB294\uC9C0 \uD655\uC778\uD560 \uC218 \uC5C6\uC5C8\uC2B5\uB2C8\uB2E4 (grok\uC774 \uC77C\uD588\uC744 \uC218 \uC788\uB294 \uD3F4\uB354\uC758 \uC791\uC5C5 \uD2B8\uB9AC\uB97C \uC77D\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 \u2014 git \uC800\uC7A5\uC18C\uAC00 \uC544\uB2C8\uAC70\uB098, \uCEE4\uBC0B\uC774 \uC5C6\uAC70\uB098, git\uC774 \uC2E4\uD328\uD588\uAC70\uB098(\uC624\uB958\xB7\uCD9C\uB825 \uD55C\uB3C4) \uC81C\uC2DC\uAC04\uC5D0 \uB2F5\uD558\uC9C0 \uBABB\uD588\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4). plan \uBAA8\uB4DC\uAC00 \uC4F0\uAE30\uB97C \uB9C9\uC544\uC900\uB2E4\uACE0 \uAC00\uC815\uD558\uC9C0 \uB9D0\uACE0 \uC9C1\uC811 \uD655\uC778\uD558\uC138\uC694."
     };
@@ -25082,7 +25280,7 @@ function classifySpawnResult(r, input, ctx) {
       worktreePath,
       planWroteFiles,
       ...committed === void 0 ? {} : { committed },
-      ...planMessage(planWroteFiles, committed, ctx.moved, worktreePath)
+      ...planMessage(planWroteFiles, committed, ctx.moved, worktreePath, ctx.otherRun)
     });
   }
   if (!isSuccessfulStopReason(parsed.stopReason)) {
@@ -25161,8 +25359,8 @@ function promptArgv(prompt) {
   if (promptFitsArgv(prompt)) return { ok: true, args: [`--single=${prompt}`] };
   let dir;
   try {
-    dir = mkdtempSync2(join8(tmpdir2(), "grok-prompt-"));
-    const file = join8(dir, "prompt.txt");
+    dir = mkdtempSync2(join9(tmpdir2(), "grok-prompt-"));
+    const file = join9(dir, "prompt.txt");
     writeFileSync2(file, prompt, { encoding: "utf8", mode: 384 });
     return { ok: true, args: ["--prompt-file", file], dir };
   } catch (e) {
@@ -25350,7 +25548,7 @@ async function readRunRecord(start, mintedSessionId, index, mintedDir) {
 }
 function promptFileNames(folder) {
   try {
-    return readdirSync2(join8(folder, "prompts")).filter((name) => PROMPT_FILE.test(name));
+    return readdirSync2(join9(folder, "prompts")).filter((name) => PROMPT_FILE.test(name));
   } catch {
     return [];
   }
@@ -25365,7 +25563,7 @@ function stampOf(path) {
 }
 function historySize(folder) {
   try {
-    const st = lstatSync3(join8(folder, "chat_history.jsonl"));
+    const st = lstatSync3(join9(folder, "chat_history.jsonl"));
     return st.isFile() ? st.size : 0;
   } catch {
     return 0;
@@ -25382,7 +25580,7 @@ function offloadSnapshot(mintedSessionId, resumeSessionId, index, fork = false) 
   if (folder === void 0 || resumeSessionId === void 0) return void 0;
   const files = /* @__PURE__ */ new Map();
   for (const name of promptFileNames(folder)) {
-    const s = stampOf(join8(folder, "prompts", name));
+    const s = stampOf(join9(folder, "prompts", name));
     if (s) files.set(name, s.stamp);
   }
   return { sessionId: resumeSessionId, minted: false, files, historyBytes: historySize(folder) };
@@ -25482,7 +25680,7 @@ function opensWithReminder(rest) {
   return rest.startsWith(REMINDER_OPEN, i);
 }
 async function recordedTurns(folder, prompt, fromByte) {
-  const text = await readHistory2(join8(folder, "chat_history.jsonl"), fromByte);
+  const text = await readHistory2(join9(folder, "chat_history.jsonl"), fromByte);
   if (text === null) return null;
   const mentions = MENTION.test(prompt);
   const invokes = prompt.startsWith("/");
@@ -25551,7 +25749,7 @@ async function findOffload(index, sessionIds, snapshot, spawnedAtMs, prompt, mos
     }
     const held = [];
     for (const name of promptFileNames(folder)) {
-      const path = join8(folder, "prompts", name);
+      const path = join9(folder, "prompts", name);
       const now = stampOf(path);
       if (now === void 0) continue;
       const n = Number(PROMPT_FILE.exec(name)?.[1]);
@@ -25786,7 +25984,7 @@ function shownWritten(name, written, dirs, platform) {
     return x === n || x.endsWith(`/${n}`);
   })) return true;
   try {
-    return isAbsolute2(name) ? existsSync3(name) : dirs.some((d) => existsSync3(join8(d, name)));
+    return isAbsolute2(name) ? existsSync4(name) : dirs.some((d) => existsSync4(join9(d, name)));
   } catch {
     return true;
   }
@@ -25828,6 +26026,14 @@ function changedIn(pairs) {
 }
 var CANCELLED_RUN_MESSAGE = "\uD638\uCD9C\uC774 \uCDE8\uC18C\uB418\uC5B4 grok\uC744 \uBA48\uCDC4\uC2B5\uB2C8\uB2E4. \uADF8\uB54C\uAE4C\uC9C0 grok\uC774 \uC4F4 \uAC83\uC740 \uD3F4\uB354\uC5D0 \uADF8\uB300\uB85C \uC788\uC2B5\uB2C8\uB2E4.";
 async function runDelegate(mode, input, deps = {}) {
+  const flight = new Flight();
+  try {
+    return await runInFlight(mode, input, deps, flight);
+  } finally {
+    flight.end();
+  }
+}
+async function runInFlight(mode, input, deps, flight) {
   const spawnFn = deps.spawn ?? defaultSpawn;
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
   const gitDirtyFingerprint = deps.gitDirtyFingerprint ?? defaultGitDirtyFingerprint;
@@ -25845,7 +26051,7 @@ async function runDelegate(mode, input, deps = {}) {
     return { status: "grok_error", mode, billing, notStarted: true, message: "cwd \uB514\uB809\uD1A0\uB9AC\uAC00 \uC874\uC7AC\uD558\uC9C0 \uC54A\uAC70\uB098 \uB514\uB809\uD1A0\uB9AC\uAC00 \uC544\uB2D9\uB2C8\uB2E4." };
   }
   const timeoutMs = input.timeoutMs ?? defaultTimeoutMs(input);
-  const createWorktree = deps.createWorktree ?? ((c) => createGrokWorktree(c));
+  const createWorktree = deps.createWorktree ?? ((c) => createDelegationWorktree(c));
   const options = validateDelegateOptions(input);
   if (!options.ok) {
     return { status: "grok_error", mode, billing, notStarted: true, message: options.message };
@@ -25854,8 +26060,9 @@ async function runDelegate(mode, input, deps = {}) {
   let worktreePath;
   if (input.worktree && !deps.signal?.aborted) {
     try {
-      worktreePath = await createWorktree(input.cwd);
-      effectiveCwd = worktreePath;
+      const made = await createWorktree(input.cwd);
+      worktreePath = made.path;
+      effectiveCwd = made.workIn;
     } catch (e) {
       const cause = e instanceof Error ? e.message : String(e);
       return {
@@ -25867,12 +26074,15 @@ async function runDelegate(mode, input, deps = {}) {
       };
     }
   }
-  const beforeFiles = await gitChangedFiles(effectiveCwd);
+  const measuredCwd = worktreePath ?? effectiveCwd;
+  flight.enter(measuredCwd);
+  const beforeFiles = await gitChangedFiles(measuredCwd);
   const sessionsIndex = deps.sessionsIndex ?? defaultSessionsIndex(deps.env ?? process.env, effectiveCwd);
   const resumeOwner = input.resumeSessionId ? resolveSessionCwd(input.resumeSessionId, sessionsIndex) : void 0;
   const resumedElsewhere = resumeOwner && !sameDirectory(resumeOwner, effectiveCwd) ? resumeOwner : void 0;
+  if (resumedElsewhere) flight.enter(resumedElsewhere);
   const beforeResumed = resumedElsewhere ? await gitChangedFiles(resumedElsewhere) : void 0;
-  const workFolders = resumedElsewhere ? [effectiveCwd, resumedElsewhere] : [effectiveCwd];
+  const workFolders = resumedElsewhere ? [measuredCwd, resumedElsewhere] : [measuredCwd];
   const before = await readFolders(workFolders, input.plan === true, gitHead, gitDirtyFingerprint);
   const env = buildGrokEnv(mode, deps.env ?? process.env);
   const prompt = input.check ? `${input.prompt}${VERIFY_PROMPT_SUFFIX}` : `${input.prompt}${NO_COMMIT_PROMPT_SUFFIX}`;
@@ -25900,10 +26110,13 @@ async function runDelegate(mode, input, deps = {}) {
     ...input.sandbox ? ["--sandbox", input.sandbox] : [],
     ...options.extraArgs
   ];
+  if (input.resumeSessionId !== void 0) flight.resumes(input.resumeSessionId, input.forkSession === true);
   const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
   const spawnedAt = Date.now();
+  flight.ran(true);
   const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir, deps.signal);
   if (r.spawnError) {
+    flight.ran(false);
     return {
       status: "grok_error",
       mode,
@@ -25914,19 +26127,31 @@ async function runDelegate(mode, input, deps = {}) {
       worktreePath
     };
   }
-  const afterFiles = await gitChangedFiles(effectiveCwd);
-  const requestedDelta = diffChangedFiles(beforeFiles, afterFiles);
-  const filesChanged = beforeResumed ? [...requestedDelta, ...diffChangedFiles(beforeResumed, await gitChangedFiles(resumedElsewhere))] : requestedDelta;
+  const requestedDelta = diffChangedFiles(beforeFiles, await gitChangedFiles(measuredCwd));
+  const deltas = beforeResumed ? [requestedDelta, diffChangedFiles(beforeResumed, await gitChangedFiles(resumedElsewhere))] : [requestedDelta];
+  const filesChanged = deltas.flat();
   const after = await readFolders(workFolders, input.plan === true, gitHead, gitDirtyFingerprint);
-  const committed = changedIn(before.map((b, i) => [b.head, after[i].head]));
-  const planWroteFiles = input.plan ? planWrote(committed, filesChanged, before.map((b, i) => [b.print, after[i].print])) : void 0;
-  const moved = movedHeads(workFolders, before, after);
+  flight.treeRead();
   let mintedFound;
   const mintedDir = () => (mintedFound ??= { dir: findSessionDir(mintedSessionId, sessionsIndex) }).dir;
   const mintedSession = () => mintedDir() !== void 0 ? mintedSessionId : void 0;
   const record2 = r.signInStarted ? void 0 : await readRunRecord(recordStart, mintedSessionId, sessionsIndex, mintedDir);
+  flight.end();
+  const shared = workFolders.map((dir) => flight.sharedIn(dir));
   const sandbox = sandboxSourcesFor(input, env, effectiveCwd);
-  const classified = noteMeasurements(classifySpawnResult(r, input, {
+  const readings = workFolders.map((dir, i) => ({
+    dir,
+    before: before[i],
+    after: after[i],
+    delta: deltas[i],
+    shared: shared[i],
+    own: shared[i] ? ownPaths(deltas[i], dir, flight.sharesSession ? [] : resolveWrites(resumedElsewhere ?? effectiveCwd, record2?.writes), deps.platform ?? process.platform) : deltas[i]
+  }));
+  const committed = changedIn(readings.map(claimedHead));
+  const planWroteFiles = input.plan ? planWrote(committed, readings.flatMap((f) => f.own), readings.map(claimedPrint)) : void 0;
+  const moved = movedHeads(readings.filter((f) => !f.shared));
+  const otherRun = otherRunNote(readings, input.plan === true, committed, planWroteFiles);
+  const measured = noteMeasurements(classifySpawnResult(r, input, {
     mode,
     billing,
     timeoutMs,
@@ -25937,8 +26162,14 @@ async function runDelegate(mode, input, deps = {}) {
     moved,
     mintedSession,
     sandbox,
-    record: record2
+    record: record2,
+    otherRun: otherRun !== void 0
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
+  const mixedRecord = flight.sharesSession && record2 !== void 0 && record2.writes.length > 0 ? "\u26A0\uFE0F \uAC19\uC740 \uC138\uC158\uC744 \uC774\uC5B4 \uAC04 \uB2E4\uB978 \uC2E4\uD589\uC774 \uD568\uAED8 \uB3CC\uC558\uC2B5\uB2C8\uB2E4 \u2014 filesWritten\uC5D0 \uADF8 \uC2E4\uD589\uC758 \uC4F0\uAE30\uAC00 \uC11E\uC600\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : void 0;
+  const classified = [otherRun, mixedRecord].reduce(
+    (res, note) => note === void 0 ? res : { ...res, message: joinMessage(res.message, note) },
+    measured
+  );
   const result = record2 && classified.status !== "auth_error" ? { ...classified, filesWritten: record2.writes, ...input.allowMedia === true ? { mediaFiles: record2.media } : {} } : classified;
   if (r.signInStarted) return result;
   const started = result.status === "completed" || !refusedBeforeStart(r);
@@ -25951,8 +26182,12 @@ async function runDelegate(mode, input, deps = {}) {
       sessionsIndex
     ),
     record2,
-    // `committed` as measured — undefined where a folder's HEAD could not be read (no repository, no commit, git failed).
-    { gitUnread: committed === void 0, dirs: workFolders, platform: deps.platform ?? process.platform }
+    // HEAD as read, not `committed` as claimed: undefined where a folder's could not be read (no repository, no commit, git failed).
+    {
+      gitUnread: changedIn(readings.map((f) => [f.before.head, f.after.head])) === void 0,
+      dirs: [.../* @__PURE__ */ new Set([effectiveCwd, ...workFolders])],
+      platform: deps.platform ?? process.platform
+    }
   );
   const offloaded = await noteOffload(
     annotated,
@@ -25965,14 +26200,31 @@ async function runDelegate(mode, input, deps = {}) {
   const pictured = input.allowMedia === true && offloaded.status !== "auth_error" ? { ...offloaded, message: joinMessage(offloaded.message, mediaNote(mode, offloaded.mediaFiles)) } : offloaded;
   return pictured.status !== "auth_error" && input.prompt.length > LARGE_REQUEST_CHARS ? { ...pictured, message: joinMessage(pictured.message, largeRequestNote(input.prompt.length)) } : pictured;
 }
-function movedHeads(folders, before, after) {
-  const moved = [];
-  folders.forEach((dir, i) => {
-    const b = before[i].head;
-    const a = after[i].head;
-    if (b !== null && a !== null && b !== a) moved.push({ dir, before: b });
+function movedHeads(readings) {
+  return readings.flatMap(({ dir, before, after }) => before.head !== null && after.head !== null && before.head !== after.head ? [{ dir, before: before.head }] : []);
+}
+var resolveWrites = (cwd, writes) => (writes ?? []).map((w) => resolve3(cwd, w));
+var UNCLAIMED = [null, null];
+var claimedHead = ({ shared, before, after }) => shared && before.head !== after.head ? UNCLAIMED : [before.head, after.head];
+var claimedPrint = ({ shared, before, after, delta }) => shared && (before.print !== after.print || delta.length > 0) ? UNCLAIMED : [before.print, after.print];
+function otherRunNote(readings, plan, committed, planWroteFiles) {
+  const notes = readings.filter((f) => f.shared).flatMap((f) => {
+    const foreign = f.delta.filter((p) => !f.own.includes(p));
+    const [head] = movedHeads([f]);
+    const treeOnly = plan && f.own.length === 0 && foreign.length === 0 && f.before.print !== f.after.print;
+    if (foreign.length === 0 && head === void 0 && !treeOnly) return [];
+    const names = foreign.slice(0, NAMED_FILES_MAX).map((p) => `\`${p}\``).join(", ");
+    const more = foreign.length > NAMED_FILES_MAX ? ` \uC678 ${foreign.length - NAMED_FILES_MAX}\uAC1C` : "";
+    const dir = shellDir(f.dir);
+    return [[
+      `\u26A0\uFE0F ${OTHER_RUN_NOTE}(${f.dir}).`,
+      foreign.length > 0 ? `filesChanged\uC758 ${names}${more}\uC740(\uB294) \uC774 \uC2E4\uD589\uC758 \uC4F0\uAE30\uB85C \uD655\uC778\uB418\uC9C0 \uC54A\uC544 \uADF8 \uC2E4\uD589\uC774 \uC4F4 \uAC83\uC77C \uC218 \uC788\uC2B5\uB2C8\uB2E4(\uC178 \uBA85\uB839\xB7MCP \uB3C4\uAD6C\xB7\uD558\uC704 \uC5D0\uC774\uC804\uD2B8\uAC00 \uC4F4 \uD30C\uC77C\uC740 grok\uC758 \uAE30\uB85D\uC5D0 \uC5C6\uC5B4 \uD655\uC778\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4).` : "",
+      head ? `HEAD\uAC00 ${head.before.slice(0, 12)}\uC5D0\uC11C \uC6C0\uC9C1\uC600\uC9C0\uB9CC \uC5B4\uB290 \uC2E4\uD589\uC758 \uCEE4\uBC0B\uC778\uC9C0 \uC54C \uC218 \uC5C6${committed === void 0 ? "\uC5B4 committed\uB97C \uC2E3\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4" : "\uC2B5\uB2C8\uB2E4"} \u2014 ${dir ? `\`git -C ${dir} log --stat ${head.before}..HEAD\`` : `\uADF8 \uD3F4\uB354 \uC548\uC5D0\uC11C \`git log --stat ${head.before}..HEAD\``}\uB85C \uD655\uC778\uD558\uC138\uC694.` : "",
+      plan && planWroteFiles === void 0 ? "plan\uC774 \uC37C\uB294\uC9C0\uB294 \uAC00\uB9B4 \uC218 \uC5C6\uC5B4 planWroteFiles\uB97C \uC2E3\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4." : "",
+      "\uC2E4\uD589\uB9C8\uB2E4 \uB530\uB85C \uBCF4\uB824\uBA74 `worktree: true`\uB85C \uC704\uC784\uD558\uC138\uC694."
+    ].filter(Boolean).join(" ")];
   });
-  return moved;
+  return notes.length > 0 ? notes.join(" ") : void 0;
 }
 function annotateResumedCwd(result, input, requestedCwd, where, sessionsIndex) {
   const continued = input.continueSession ? resolveSessionCwd(result.sessionId, sessionsIndex) : void 0;
@@ -26421,12 +26673,12 @@ async function defaultFolderStarts(dir, platform = process.platform, capMs = FOL
   if (platform === "win32") return true;
   const env = buildGrokEnv("subscription", process.env);
   delete env.NODE_OPTIONS;
-  return new Promise((resolve2) => {
+  return new Promise((resolve4) => {
     let child;
     try {
       child = start(process.execPath, ["-e", CHDIR_PROBE, "--", dir], { stdio: ["ignore", "pipe", "ignore"], env });
     } catch {
-      resolve2(true);
+      resolve4(true);
       return;
     }
     let reported = "";
@@ -26441,7 +26693,7 @@ async function defaultFolderStarts(dir, platform = process.platform, capMs = FOL
         child.unref();
         child.stdout?.destroy();
       }
-      resolve2(answer);
+      resolve4(answer);
     };
     const atCap = (answer, stillThere) => () => {
       setImmediate(() => {
@@ -26467,6 +26719,15 @@ async function defaultFolderStarts(dir, platform = process.platform, capMs = FOL
   });
 }
 async function runGrokCli(mode, args, deps, opts = {}) {
+  const flight = new Flight();
+  try {
+    const result = await runInFlight2(mode, args, deps, opts, flight);
+    return result.filesChanged?.length && flight.sharedIn(result.cwd) ? { ...result, message: `${result.message ? `${result.message} ` : ""}\u26A0\uFE0F ${OTHER_RUN_NOTE} \u2014 filesChanged\uC5D0\uB294 \uADF8 \uC2E4\uD589\uC774 \uC4F4 \uD30C\uC77C\uC774 \uC11E\uC600\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4.` } : result;
+  } finally {
+    flight.end();
+  }
+}
+async function runInFlight2(mode, args, deps, opts, flight) {
   const billing = billingFor(mode);
   const cwd = opts.cwd ?? process.cwd();
   const blocked = blockedGrokWord(args);
@@ -26546,14 +26807,18 @@ async function runGrokCli(mode, args, deps, opts = {}) {
   const parse2 = parseGrokArgs(args);
   const promptRun = parse2.printsAndExits ? void 0 : promptRunOf(args, parse2);
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
+  if (promptRun) flight.enter(cwd);
   const beforeFiles = promptRun ? await gitChangedFiles(cwd) : void 0;
   if (opts.signal?.aborted) {
     return { status: "cancelled", exitCode: null, cwd, mode, billing, message: "grok\uC744 \uC2DC\uC791\uD558\uAE30 \uC804\uC5D0 \uD638\uCD9C\uC774 \uCDE8\uC18C\uB410\uC2B5\uB2C8\uB2E4." };
   }
+  flight.ran(true);
   const r = await deps.spawn(["--no-auto-update", ...args], cwd, env, timeoutMs, opts.signal);
   opts.onOutput?.(r.stdout ?? "", r.stderr ?? "", r.cutShort === true);
   const changed = beforeFiles ? { promptRun: true, filesChanged: diffChangedFiles(beforeFiles, await gitChangedFiles(cwd)) } : {};
+  flight.end();
   if (r.spawnError) {
+    flight.ran(false);
     const platform = deps.platform ?? process.platform;
     const folderStarts = deps.folderStarts ?? ((dir) => defaultFolderStarts(dir, platform));
     const message = await startFailure(cwd, r.stderr, folderStarts, platform);
@@ -26938,9 +27203,11 @@ function buildStatusSnapshot(auth, usage, billingCaveat, grokHomeNote2) {
   const nextSteps = [];
   if (!auth.ok) {
     if (grokHomeNote2 && auth.reason === "not_logged_in") {
-      nextSteps.push("\uBA3C\uC800 `grokHomeNote`\uB97C \uBCF4\uC138\uC694 \u2014 `GROK_HOME` \uAC12\uC774 \uC6D0\uC778\uC774\uBA74 `grok login`\uB9CC\uC73C\uB85C\uB294 \uD480\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
+      nextSteps.push("\uBA3C\uC800 `grokHomeNote`\uB97C \uBCF4\uC138\uC694 \u2014 `GROK_HOME`\xB7`GROK_AUTH_PATH` \uAC12\uC774 \uC6D0\uC778\uC774\uBA74 `grok login`\uB9CC\uC73C\uB85C\uB294 \uD480\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     }
     nextSteps.push("`/grok:setup` \uB610\uB294 auth \uBA54\uC2DC\uC9C0\uB300\uB85C CLI \uC124\uCE58\xB7`grok login`\uC744 \uC644\uB8CC\uD558\uC138\uC694.");
+  } else if (usage.unreadable) {
+    nextSteps.push("\uC774\uB825 \uD30C\uC77C\uC744 \uC77D\uC9C0 \uBABB\uD55C \uAE4C\uB2ED\uC740 `usageHeadline`\uC5D0 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC704\uC784\uC740 \uADF8\uB300\uB85C \uC4F8 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
   } else if (usage.total <= 0) {
     nextSteps.push("`/grok:tour` \uB610\uB294 \uC791\uC740 `/grok:delegate`\uB85C \uCCAB \uC131\uACF5(billing \uD655\uC778)\uC744 \uB9CC\uB4DC\uC138\uC694.");
   } else {
@@ -26975,8 +27242,8 @@ function buildStatusSnapshot(auth, usage, billingCaveat, grokHomeNote2) {
 }
 
 // src/config-keys.ts
-import { closeSync, openSync, readSync, statSync as statSync4 } from "node:fs";
-import { join as join9 } from "node:path";
+import { closeSync as closeSync2, openSync as openSync2, readSync as readSync2, statSync as statSync7 } from "node:fs";
+import { join as join10 } from "node:path";
 var CONFIG_READ_LIMIT_BYTES = 1024 * 1024;
 var CAVEAT_MODEL_LIMIT = 20;
 var CAVEAT_NAME_LIMIT = 200;
@@ -27401,22 +27668,22 @@ function liveModelCredentials(decls, childEnv, platform) {
   return out;
 }
 function readRegularFileCapped(path, limit) {
-  const st = statSync4(path);
+  const st = statSync7(path);
   if (!st.isFile()) throw new TomlScanError("config.toml: not a regular file");
   if (st.size > limit) throw new TomlScanError("config.toml: larger than the read limit");
-  const fd = openSync(path, "r");
+  const fd = openSync2(path, "r");
   try {
     const buf = Buffer.alloc(st.size + 1);
     let n = 0;
     while (n < buf.length) {
-      const r = readSync(fd, buf, n, buf.length - n, null);
+      const r = readSync2(fd, buf, n, buf.length - n, null);
       if (r === 0) break;
       n += r;
     }
     if (n > st.size) throw new TomlScanError("config.toml: changed while being read");
     return buf.toString("utf8", 0, n);
   } finally {
-    closeSync(fd);
+    closeSync2(fd);
   }
 }
 var defaultBillingCaveatDeps = {
@@ -27429,7 +27696,7 @@ var credentialLabel = (c) => {
 };
 function configBillingCaveat(mode, env, deps = defaultBillingCaveatDeps, baseDir) {
   if (mode !== "subscription") return void 0;
-  const configPath = join9(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "config.toml");
+  const configPath = join10(baseDir === void 0 ? grokHome(env) : grokHomeFor(env, baseDir), "config.toml");
   try {
     let text;
     try {
@@ -27801,7 +28068,7 @@ var INSIDE_WORKER_REFUSAL = {
   reason: "inside_grok_worker",
   message: "\uC774 grok-build \uC11C\uBC84\uB294 \uC774 \uD50C\uB7EC\uADF8\uC778\uC774 \uB744\uC6B4 Grok \uC6CC\uCEE4 \uC548\uC5D0\uC11C \uC2E4\uD589 \uC911\uC774\uB77C \uC5B4\uB5A4 \uB3C4\uAD6C\uB3C4 \uC2E4\uD589\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC5EC\uAE30\uC11C \uB610 \uB2E4\uB978 Grok\uC744 \uB744\uC6B0\uBA74 \uADF8 \uD3B8\uC9D1\uC740 \uC704\uC784\uD55C \uCABD\uC774 \uAC80\uD1A0\uD558\uB294 \uBC94\uC704 \uBC16\uC5D0 \uB0A8\uC744 \uC218 \uC788\uACE0, \uCFFC\uD130\uB3C4 \uB450 \uBC88 \uC501\uB2C8\uB2E4. \uBC1B\uC740 \uC791\uC5C5\uC740 \uC774 \uB3C4\uAD6C \uC5C6\uC774 \uC9C1\uC811 \uC218\uD589\uD558\uC138\uC694."
 };
-var COMMIT_SIGNALS = 'committed:true means grok made a git commit (this wrapper never does) \u2014 its files are then missing from filesChanged, and message names the folder and the commit to inspect or undo from; absent means it could not be checked, not "no commit". resumedCwd names the folder a resume/continue ran in instead of cwd \u2014 review there (a timed-out run may have stopped before doing anything; a run grok refused before starting has none). Show message whenever a result carries one, completed included: it can also say that the prompt, with any files it @-mentions or skill it invokes, was too long for grok \u2014 its request to the model left out part of the prompt or of what grok added to it \u2014 so the result may not reflect the whole prompt.';
+var COMMIT_SIGNALS = `committed:true means grok made a git commit (this wrapper never does) \u2014 its files are then missing from filesChanged, and message names the folder and the commit to inspect or undo from; absent means it could not be checked, not "no commit" \u2014 or that another grok run was in the same repository and git cannot say whose it is; message then says so, and filesChanged may list that run's files. resumedCwd names the folder a resume/continue ran in instead of cwd \u2014 review there (a timed-out run may have stopped before doing anything; a run grok refused before starting has none). Show message whenever a result carries one, completed included: it can also say that the prompt, with any files it @-mentions or skill it invokes, was too long for grok \u2014 its request to the model left out part of the prompt or of what grok added to it \u2014 so the result may not reflect the whole prompt.`;
 var RECORD_SIGNALS = `A timeout carries partial \u2014 incomplete: true, toolCalls, lastMessage and reasoningTail (the end of grok's reasoning summary, not a verified verdict) \u2014 when grok's session record could be read. Every result but an auth_error or a blocked refusal (nothing ran) may carry filesWritten: the files grok's own write/edit tools wrote, by grok's session record, also outside a git repository where filesChanged is empty; files a shell command, an MCP tool or a sub-agent wrote are not in it, and an absent filesWritten means the record could not be read, not "no files".`;
 var SIZING_GUIDANCE = "Sizing (measured 2026-12-21, grok 1.0.116): one claim or task per call, and independent ones as separate calls in parallel \u2014 four claims in one verify took 428 s, one per call in parallel at most 170 s; Claude Code moves a call that runs past 120 s to the background and reports its result when it ends. Give file paths for grok to read rather than pasting file bodies into the prompt: pasted bodies were slower and used more tokens, and one such run reported a file write it never made. After a timeout, its message gives the next moves: a single task cut short below the tool's default budget can resume the session with at least that default; a many-part request is split (a larger budget alone did not finish those); or resume and ask grok to stop and write up what it has. ";
 var MEDIA_SIGNALS = "Media: grok's media tools (image_gen, image_edit, image_to_video, reference_to_video) are off unless allow_media is true \u2014 then image_gen and image_edit are on, and the result lists the images grok made in mediaFiles (they stay in grok's session folder). ";
@@ -27862,7 +28129,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     }
   };
   const runAndRecord = async (input, signal) => {
-    const base = input.worktree ? newWorktreeStandIn() : folderOf(input.cwd);
+    const base = input.worktree ? newWorktreeStandIn(folderOf(input.cwd)) : folderOf(input.cwd);
     const pre = deps.checkAuth(mode, base);
     if (!pre.ok) {
       const note2 = pre.reason === "not_logged_in" ? noteFor(base) : void 0;
@@ -27893,7 +28160,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
         timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
-        worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath."),
+        worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; grok starts in the same subfolder of it as cwd is in its repository; changes land there (not in cwd) for review. Returns worktreePath (the worktree root)."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
         ...strengthFields,
         ...webSearchField,
@@ -27951,7 +28218,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
         timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
-        worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath. It separates edits for review; it is not a sandbox."),
+        worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; grok starts in the same subfolder of it as cwd is in its repository; changes land there (not in cwd) for review. Returns worktreePath (the worktree root). It separates edits for review; it is not a sandbox."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
         ...strengthFields
       }).strict()
@@ -27993,7 +28260,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         prompt: string2().describe("Task instruction for grok (English recommended)."),
         cwd: string2().describe("Absolute path of the working directory."),
         timeout_ms: number2().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
-        worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath."),
+        worktree: boolean2().optional().describe("Run grok in a fresh isolated git worktree from HEAD; grok starts in the same subfolder of it as cwd is in its repository; changes land there (not in cwd) for review. Returns worktreePath (the worktree root)."),
         sandbox: string2().optional().describe("grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement."),
         ...strengthFields,
         ...webSearchField,

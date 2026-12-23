@@ -60,7 +60,8 @@ const PROMPT_FLAGS = new Set(['-p', '--single', '--print', '--prompt-file', '--p
  * prompt. The recorder refuses to guess (see `-mp x` below); leaving them out keeps that promise.
  */
 // 1.0.92 added `-f`, a switch (`-fx` failed on `-x`, measured 2026-11-28), so `-fp x` is `-f -p x` (A83).
-const BOOLEAN_SHORTS = new Set(['c', 'v', 'h', 'f']);
+// 1.0.116 hides `-b` (--background, a switch grok refuses as deprecated), so `-bp x` is `-b -p x` (A119).
+const BOOLEAN_SHORTS = new Set(['c', 'v', 'h', 'f', 'b']);
 
 /**
  * A single-dash token whose first character is an option letter: `-p`, `-vp`, `-vpHello`, `-p2+2`.

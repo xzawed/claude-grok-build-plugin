@@ -81,7 +81,7 @@ child.stderr.on('data', (d) => { stderr += d; });
 try {
   const session = await openSession(child, era, {
     clientInfo: { name: 'service-audit', version: '1.0.0' },
-    timeoutFor: (method, params) => rpcTimeoutMs(method, params?.arguments),
+    timeoutFor: (method, params) => rpcTimeoutMs(method, params?.arguments, params?.name),
     timeoutMessage: (method, capMs) => harnessTimeoutMessage(method, capMs),
   });
 

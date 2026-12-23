@@ -350,7 +350,7 @@ describe('probe:contract wires the module in', () => {
     expect(src).toContain("    completionsNote = `completions unavailable: ${String(err && err.message).split('\\n')[0]}`;\n  }\n  removeReadHome(); // the last read in READ_ENV is done\n");
     const removal = at('  removeReadHome(); // the last read in READ_ENV is done\n');
     expect(at('hashPages(helpPages(subcommands, nested), pageText, nestedUnreadable,')).toBeLessThan(removal);
-    expect(at("parseCompletionSubcommands(grok(['completions', 'bash']))")).toBeLessThan(removal);
+    expect(at("const script = grok(['completions', 'bash']);")).toBeLessThan(removal);
     expect(removal).toBeLessThan(at("parseModels(grok(['models'], process.env))"));
   });
   it('hashes every page once, from the pages already read, without reading a failed parent again', () => {

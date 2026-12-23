@@ -25,7 +25,8 @@ wrapper-managed trees under `~/.grok-build/worktrees`).
    `apply: true`. Show the `candidates` list first and let the user decide.
    - `createdDaysAgo` is the age of the directory itself, i.e. when it was **created**. Editing a
      file inside it does not refresh that, so do not present it as "unused for N days".
-   - A candidate with `dirty: true` holds uncommitted work; `apply` skips those and reports them
+   - A candidate with `dirty: true` holds uncommitted work, or a commit that no branch has
+     (`strandedCommit`: `git branch <name> <commit>` keeps it); `apply` skips those and reports them
      in `skippedDirty`. To remove one anyway, use `action: "remove"` on it explicitly, after
      `action: "diff"`.
    - `owner` is the repo that registered the tree. The base dir is global, so trees from other

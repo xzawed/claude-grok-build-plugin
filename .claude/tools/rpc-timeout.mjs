@@ -22,6 +22,12 @@
 export const DEFAULT_RPC_TIMEOUT_MS = 240_000;
 
 /**
+ * What the server gives a call that names no timeout_ms (src/delegate.ts DEFAULT_TIMEOUT_MS; the test compares them). A120:
+ * without these the harness gave up at 240 s on a run the server would have let go on for 600 to 1200 s.
+ */
+const TOOL_BUDGET_MS = new Map([['grok_build_delegate', 600_000], ['grok_build_verify', 900_000], ['grok_build_plan', 1_200_000]]);
+
+/**
  * Added on top of the tool's own cap. The server turns ITS cap into a structured
  * `status: "timeout"` result, which tells the operator far more than a transport error, so the
  * harness must lose that race deliberately. The margin covers spawn, git work around the run,
@@ -37,11 +43,12 @@ export const RPC_TIMEOUT_MARGIN_MS = 30_000;
  * never drops below the default — a tool asking for 5 s must not leave the harness 5 s to spawn
  * a server, connect, and get an answer back.
  */
-export function rpcTimeoutMs(method, args) {
+export function rpcTimeoutMs(method, args, toolName) {
   if (method !== 'tools/call') return DEFAULT_RPC_TIMEOUT_MS;
   const raw = args && typeof args === 'object' ? args.timeout_ms : undefined;
-  const wanted = typeof raw === 'number' ? raw : Number.NaN;
-  if (!Number.isFinite(wanted) || wanted <= 0) return DEFAULT_RPC_TIMEOUT_MS;
+  const asked = typeof raw === 'number' && Number.isFinite(raw) && raw > 0 ? raw : undefined;
+  const wanted = asked ?? TOOL_BUDGET_MS.get(toolName);
+  if (wanted === undefined) return DEFAULT_RPC_TIMEOUT_MS;
   return Math.min(MAX_TIMER_MS, Math.max(DEFAULT_RPC_TIMEOUT_MS, wanted + RPC_TIMEOUT_MARGIN_MS));
 }
 

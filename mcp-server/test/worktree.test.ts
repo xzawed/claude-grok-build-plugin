@@ -249,14 +249,16 @@ describe('removeGrokWorktree', () => {
 });
 
 describe('applyGrokWorktree', () => {
-  it('no-ops on empty cached diff; still stages then resets worktree index', async () => {
+  it('no-ops on empty cached diff; stages in a throwaway index only (A118)', async () => {
     const calls: string[][] = [];
+    const staged: (string | undefined)[] = [];
     let appliedToCwd = false;
     const r = await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
       gitEntryKind: () => 'file',
-      captureGit: async (args) => {
-        if (args.includes('--cached')) return { stdout: '', stderr: '' };
+      captureGit: async (args, opts) => {
+        if (args.includes('add')) staged.push(opts?.env?.GIT_INDEX_FILE);
+        calls.push(args);
         return { stdout: '', stderr: '' };
       },
       runGit: async (a) => {
@@ -266,12 +268,13 @@ describe('applyGrokWorktree', () => {
     });
     expect(r.ok).toBe(true);
     expect(appliedToCwd).toBe(false);
-    expect(calls.some((c) => c.includes('add') && c.includes('-A'))).toBe(true);
-    expect(calls.some((c) => c.includes('reset'))).toBe(true);
+    expect(staged).toEqual([expect.stringContaining('grok-index-')]);
+    expect(calls.some((c) => c.includes('reset'))).toBe(false);
     expect(r.message).toMatch(/변경이 없습니다/);
   });
-  it('stages worktree (incl. untracked via add -A), applies cached patch to cwd, resets stage', async () => {
+  it('stages a copy (incl. untracked via add -A) and applies the cached patch to cwd', async () => {
     const calls: string[][] = [];
+    const reads: { args: string[]; index?: string }[] = [];
     // new-file style patch as produced for previously untracked files after git add -A
     const patch =
       'diff --git a/new.txt b/new.txt\n' +
@@ -282,7 +285,8 @@ describe('applyGrokWorktree', () => {
     const r = await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
       gitEntryKind: () => 'file',
-      captureGit: async (args) => {
+      captureGit: async (args, opts) => {
+        reads.push({ args, index: opts?.env?.GIT_INDEX_FILE });
         if (args.includes('--name-only')) return { stdout: 'new.txt\0', stderr: '' };
         if (args.includes('--cached')) return { stdout: patch, stderr: '' };
         return { stdout: '', stderr: '' };
@@ -292,13 +296,51 @@ describe('applyGrokWorktree', () => {
     expect(r.ok).toBe(true);
     expect(r.message).toMatch(/커밋하지 않았습니다/);
     expect(r.filesChanged).toContain('new.txt');
-    expect(calls[0]).toEqual(['-C', '/abs/wt', '-c', 'core.safecrlf=false', 'add', '-A']);
-    expect(calls.some((c) => c.includes('reset'))).toBe(true);
+    const add = reads.find(({ args }) => args.includes('add'));
+    expect(add?.args).toEqual(['-C', '/abs/wt', '-c', 'core.splitIndex=false', '-c', 'core.safecrlf=false', 'add', '-A']);
+    // Every reading of the staged state is of the index that was staged.
+    const cached = reads.filter(({ args }) => args.includes('--cached'));
+    expect(cached).toHaveLength(3);
+    for (const { index } of cached) expect(index).toBe(add?.index);
+    expect(add?.index).toBeDefined();
     const applyCalls = calls.filter((c) => c.includes('apply'));
     expect(applyCalls[0]?.includes('--check')).toBe(true);
     expect(applyCalls[1]?.includes('--check')).toBe(false);
   });
-  it('fails closed when apply --check throws; still attempts reset', async () => {
+  // A118: git's raw lines as `diff-index --cached --raw -z HEAD` prints them — one file per case that could be miscounted.
+  const RAW = [
+    ':100644 100755 a1 b1 M', 'made-exec.sh', ':100755 100644 a1 b1 M', 'made-plain.sh', ':000000 100755 00 b1 A', 'new-exec.sh',
+    ':100755 100755 a1 b2 M', 'edited-exec.sh', ':100755 000000 a1 00 D', 'deleted-exec.sh', ':000000 100644 00 b1 A', 'new-plain.txt',
+  ];
+  const applyRaw = async (raw: string[], fileMode: () => string) => {
+    let index: string | undefined;
+    const r = await applyGrokWorktree('/abs/repo', '/abs/wt', {
+      baseDir: '/abs', gitEntryKind: () => 'file', runGit: async () => {},
+      captureGit: async (args, opts) => {
+        index = opts?.env?.GIT_INDEX_FILE ?? index;
+        if (args.includes('config')) return { stdout: fileMode(), stderr: '' };
+        if (args.includes('--raw')) return { stdout: raw.map((f) => `${f}\0`).join(''), stderr: '' };
+        if (args.includes('--name-only')) return { stdout: 'x\0', stderr: '' };
+        return { stdout: args.includes('--cached') ? 'diff --git a/x b/x\n' : '', stderr: '' };
+      },
+    });
+    expect(r.ok).toBe(true);
+    expect(index).toBeDefined();
+    expect(existsSync(dirname(index!))).toBe(false); // the throwaway index goes with its folder
+    return r.message!;
+  };
+  it('names the files whose executable bit changed, and no other, when the target keeps no such bit', async () => {
+    const message = await applyRaw(RAW, () => 'false\n');
+    expect(message).toContain('+x made-exec.sh, -x made-plain.sh, +x new-exec.sh. 필요하면');
+    const many = Array.from({ length: 7 }, (_, i) => [':100644 100755 a b M', `f${i}`]).flat();
+    expect(await applyRaw(many, () => 'false\n')).toContain('+x f4 외 2개. 필요하면');
+  });
+  it('says nothing of executable bits when the target keeps them, or does not say', async () => {
+    expect(await applyRaw(RAW, () => 'true\n')).not.toContain('실행 비트');
+    expect(await applyRaw(RAW, () => { throw new Error('exit 1'); })).not.toContain('실행 비트');
+  });
+
+  it('fails closed when apply --check throws, and writes nothing in the worktree', async () => {
     const calls: string[][] = [];
     const r = await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
@@ -311,7 +353,7 @@ describe('applyGrokWorktree', () => {
     });
     expect(r.ok).toBe(false);
     expect(r.message).toMatch(/apply 실패/);
-    expect(calls.some((c) => c.includes('reset'))).toBe(true);
+    expect(calls.filter((c) => c.includes('/abs/wt'))).toEqual([]);
   });
 });
 
@@ -877,10 +919,12 @@ describe('v0.2.11 residuals', () => {
     await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
       gitEntryKind: () => 'file',
-      captureGit: async (args) =>
-        args.includes('--name-only')
+      captureGit: async (args, opts) => {
+        seen.push({ args, timeoutMs: opts?.timeoutMs });
+        return args.includes('--name-only')
           ? { stdout: 'a.txt\0', stderr: '' }
-          : { stdout: 'diff --git a/a.txt b/a.txt\n+++ b/a.txt\n@@\n+x\n', stderr: '' },
+          : { stdout: 'diff --git a/a.txt b/a.txt\n+++ b/a.txt\n@@\n+x\n', stderr: '' };
+      },
       runGit: async (args, timeoutMs) => { seen.push({ args, timeoutMs }); },
     });
     // `add -A` hashes every file and `git apply` writes them; both scale with the tree
@@ -901,7 +945,7 @@ describe('v0.2.11 residuals', () => {
 
 describe('applyGrokWorktree containment (audit: apply had no path guard)', () => {
   // remove and prune both call isPathInsideBase; apply validated only isAbsolute, and its
-  // `git add -A` + `git reset HEAD -- .` run against worktreePath BEFORE the `apply --check`
+  // `git add -A` + `git reset HEAD -- .` ran against worktreePath BEFORE the `apply --check`
   // that may abort. Pointed at an ordinary repo it wiped that repo's staged index even on failure.
   it('refuses a worktree path outside the base dir, without running git', async () => {
     const baseDir = mkdtempSync(join(tmpdir(), 'grok-base-'));

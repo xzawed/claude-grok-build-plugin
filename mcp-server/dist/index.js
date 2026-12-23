@@ -22400,7 +22400,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.71";
+  return "0.2.72";
 }
 
 // src/auth.ts
@@ -22852,8 +22852,29 @@ var TOKEN_SHAPES = [
   // prose — `npm_` is a common identifier prefix (npm_config_registry, npm_package_version,
   // npm_lifecycle_event), so a rule without a length bound would re-create exactly the
   // over-correction Grok caught in the A6 round. Real tokens carry 36 base62 characters.
-  /\bnpm_[A-Za-z0-9]{30,}/g
+  /\bnpm_[A-Za-z0-9]{30,}/g,
   // npm token
+  // A114: last, so that every shape above reads the text it always read.
+  /\bxapp-[A-Za-z0-9-]{20,}/gi,
+  // Slack app-level token
+  /\bxoxe-[A-Za-z0-9-]{20,}/gi,
+  // Slack refresh token
+  /\bya29\.[A-Za-z0-9_-]{20,}/g,
+  // Google OAuth access token
+  /\bGOCSPX-[A-Za-z0-9_-]{20,}/g,
+  // Google OAuth client secret
+  /\bglpat-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*/g,
+  // GitLab, incl. the routable form with dots
+  /\brk_(?:live|test)_[A-Za-z0-9]{16,}/g,
+  // Stripe restricted key
+  /\bwhsec_[A-Za-z0-9+/]{20,}={0,2}/g,
+  // webhook signing secret (Stripe, Svix)
+  /\bhf_[A-Za-z0-9]{30,}/g,
+  // Hugging Face
+  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,
+  // SendGrid
+  /\bASIA[0-9A-Z]{16}\b/g
+  // AWS temporary access key id
 ];
 var URL_TAIL = /([^\s:/@]*):([^\s@/]+)@/y;
 var SCHEME_CHAR = /[A-Za-z0-9+.-]/;
@@ -22889,6 +22910,26 @@ function anyUrlSpans(s) {
   }
   return spans;
 }
+var BASIC_VALUE = /\bBasic\s+([A-Za-z0-9+/_-]{4,}={0,2})/gi;
+var CONTROL_OR_BROKEN = /[\p{Cc}\p{Co}\p{Cn}\u{FFFD}]/u;
+var URL_USER = /:\/\/([^\s:/@]{20,})(?::[^\s@/]*)?@/g;
+function decodesToPair(value) {
+  const pair = Buffer.from(value, "base64").toString("utf8");
+  const colon = pair.indexOf(":");
+  return (colon > 0 ? pair.length >= 3 : colon === 0 && pair.length >= 8) && !CONTROL_OR_BROKEN.test(pair);
+}
+function credentialSpans(s) {
+  const spans = [];
+  BASIC_VALUE.lastIndex = 0;
+  for (let m = BASIC_VALUE.exec(s); m !== null; m = BASIC_VALUE.exec(s)) {
+    if (decodesToPair(m[1])) spans.push([BASIC_VALUE.lastIndex - m[1].length, BASIC_VALUE.lastIndex]);
+  }
+  URL_USER.lastIndex = 0;
+  for (let m = URL_USER.exec(s); m !== null; m = URL_USER.exec(s)) {
+    if (looksLikeSecretValue(m[1])) spans.push([m.index + 3, m.index + 3 + m[1].length]);
+  }
+  return spans;
+}
 var AUTH_SCHEME = /\b((?:Bearer|Basic)\s+)([A-Za-z0-9._~+/-]{20,}={0,2})/gi;
 var KEY_BEGIN = /-----BEGIN [A-Z ]*PRIVATE KEY-----/g;
 var KEY_END = /-----END [A-Z ]*PRIVATE KEY-----/g;
@@ -22908,7 +22949,7 @@ function redactKeyBlocks(s) {
 var PRIVATE_KEY_OPENING = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*/g;
 function redactSecrets(s) {
   const text = redactKeyBlocks(redactUrlCredentials(s)).replace(PRIVATE_KEY_OPENING, "<redacted>").replace(AUTH_SCHEME, (m, prefix, value) => looksLikeSecretValue(value) ? `${prefix}<redacted>` : m);
-  let out = maskSpans(text, [...floorSpans(text), ...assignmentSpans(text), ...anyUrlSpans(text)]);
+  let out = maskSpans(text, [...floorSpans(text), ...assignmentSpans(text), ...anyUrlSpans(text), ...credentialSpans(text)]);
   for (const shape of TOKEN_SHAPES) {
     out = typeof shape === "function" ? shape(out) : out.replace(shape, (m) => looksLikeSecretValue(m) ? "<redacted>" : m);
   }
@@ -23419,12 +23460,13 @@ async function runGitBounded(args, timeoutMs = GIT_TIMEOUT_MS, env) {
 var defaultRunGit = async (args, timeoutMs) => {
   await runGitBounded(args, timeoutMs);
 };
-var defaultCaptureGit = (args, opts) => runGitBounded(args, void 0, opts?.env);
-async function defaultCapturePatchBytes(args) {
+var defaultCaptureGit = (args, opts) => runGitBounded(args, opts?.timeoutMs, opts?.env);
+async function defaultCapturePatchBytes(args, env) {
   const { stdout } = await execFileAsync("git", args, {
     encoding: "buffer",
     timeout: GIT_BULK_TIMEOUT_MS,
-    maxBuffer: GIT_MAX_BUFFER
+    maxBuffer: GIT_MAX_BUFFER,
+    env: { ...process.env, ...env }
   });
   return Buffer.isBuffer(stdout) ? stdout : Buffer.from(String(stdout ?? ""), "utf8");
 }
@@ -23577,12 +23619,47 @@ function filesUnder(dir, prefix) {
   return entries2.flatMap((e) => e.isDirectory() ? filesUnder(join6(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]);
 }
 var isRealDirectory = (path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
-async function isUnborn(worktreePath, capture) {
+async function readHead(worktreePath, capture) {
   const { stdout } = await capture(["-C", worktreePath, "status", "--porcelain=v2", "--branch", "-uno", "--ignore-submodules=all"]);
-  return /^# branch\.oid \(initial\)$/m.test(stdout);
+  const oid = /^# branch\.oid (\S+)$/m.exec(stdout)?.[1];
+  const detached = /^# branch\.head \(detached\)$/m.test(stdout);
+  return { unborn: oid === "(initial)", ...detached && oid !== void 0 ? { detachedAt: oid } : {} };
+}
+var keepCommand = (commit) => `\`git branch <\uC774\uB984> ${commit}\``;
+async function strandedCommit(worktreePath, capture) {
+  const { detachedAt } = await readHead(worktreePath, capture);
+  if (detachedAt === void 0) return void 0;
+  const { stdout } = await capture([
+    "-C",
+    worktreePath,
+    "for-each-ref",
+    "--count=1",
+    `--contains=${detachedAt}`,
+    "--format=%(refname)",
+    "refs/heads",
+    "refs/tags",
+    "refs/remotes"
+  ]);
+  return stdout.trim() === "" ? detachedAt : void 0;
+}
+async function withIndexCopy(worktreePath, capture, use) {
+  const dir = mkdtempSync(join6(tmpdir(), "grok-index-"));
+  try {
+    const env = { GIT_INDEX_FILE: join6(dir, "index") };
+    const { stdout } = await capture(["-C", worktreePath, "rev-parse", "--git-path", "index"]);
+    const index = resolve2(worktreePath, stdout.replace(/\r?\n$/, ""));
+    if (statSync4(index, { throwIfNoEntry: false })?.isFile()) copyFileSync(index, env.GIT_INDEX_FILE);
+    else await capture(["-C", worktreePath, ...WHOLE_INDEX, "read-tree", "HEAD"], { env });
+    return await use(env);
+  } finally {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+    } catch {
+    }
+  }
 }
 async function submodulePaths(worktreePath, capture) {
-  if (await isUnborn(worktreePath, capture)) return [];
+  if ((await readHead(worktreePath, capture)).unborn) return [];
   const { stdout } = await capture(["-C", worktreePath, "ls-tree", "-r", "-d", "-z", "--full-tree", "HEAD"]);
   return stdout.split("\0").flatMap((line) => /^160000 commit [0-9a-f]+\t(.+)$/s.exec(line)?.[1] ?? []);
 }
@@ -23612,23 +23689,19 @@ function readWork(worktreePath, zStatus, submodules) {
 var WORK_STATUS_ARGS = [...STATUS_ARGS, "--ignore-submodules=none"];
 var undeliverableNote = (paths) => `\uC11C\uBE0C\uBAA8\uB4C8\uC774\uB098 \uBCC4\uB3C4 git \uC800\uC7A5\uC18C\uB77C \uD328\uCE58\uB85C \uC62E\uAE38 \uC218 \uC5C6\uB294 \uD3F4\uB354: ${paths.join(", ")}`;
 var PLAIN_NAMES = ["-c", "core.quotepath=false"];
-var STAGE_ALL = ["-c", "core.safecrlf=false", "add", "-A"];
+var WHOLE_INDEX = ["-c", "core.splitIndex=false"];
+var STAGE_ALL = [...WHOLE_INDEX, "-c", "core.safecrlf=false", "add", "-A"];
 var STAGED_DIFF = ["diff-index", "--cached", "--no-renames", "--no-ext-diff", "--no-textconv", "--no-color"];
 async function captureDiffStat(worktreePath, capture, nestedRepos = []) {
-  let dir;
   try {
-    dir = mkdtempSync(join6(tmpdir(), "grok-diffstat-"));
-    const env = { GIT_INDEX_FILE: join6(dir, "index") };
-    await capture(["-C", worktreePath, "read-tree", "HEAD"], { env });
-    const excluded = nestedRepos.length > 0 ? ["--", ".", ...nestedRepos.map((p) => `:(exclude,literal)${p}`)] : [];
-    await capture(["-C", worktreePath, ...STAGE_ALL, ...excluded], { env });
-    const { stdout } = await capture(["-C", worktreePath, ...PLAIN_NAMES, "diff", "--cached", "--stat", "HEAD"], { env });
-    return stdout;
+    return await withIndexCopy(worktreePath, capture, async (env) => {
+      const excluded = nestedRepos.length > 0 ? ["--", ".", ...nestedRepos.map((p) => `:(exclude,literal)${p}`)] : [];
+      await capture(["-C", worktreePath, ...STAGE_ALL, ...excluded], { env });
+      return (await capture(["-C", worktreePath, ...PLAIN_NAMES, "diff", "--cached", "--stat", "HEAD"], { env })).stdout;
+    });
   } catch {
     const { stdout } = await capture(["-C", worktreePath, ...PLAIN_NAMES, "diff", "HEAD", "--stat"]);
     return stdout;
-  } finally {
-    if (dir) rmSync(dir, { recursive: true, force: true });
   }
 }
 async function diffGrokWorktree(worktreePath, deps = {}) {
@@ -23771,6 +23844,25 @@ var TargetSnapshot = class {
     chmodSync(full, b.mode);
   }
 };
+function executableBits(rawZ) {
+  const fields = rawZ.split("\0");
+  const out = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [before, after] = fields[i].replace(/^:/, "").split(" ");
+    if (after === "100755" && before !== "100755") out.push(`+x ${fields[i + 1]}`);
+    else if (before === "100755" && after === "100644") out.push(`-x ${fields[i + 1]}`);
+  }
+  return out;
+}
+async function ignoresFileMode(root, capture) {
+  try {
+    return (await capture(["-C", root, "config", "--type=bool", "--get", "core.fileMode"])).stdout.trim() === "false";
+  } catch {
+    return false;
+  }
+}
+var BITS_SHOWN = 5;
+var executableBitsNote = (bits) => ` \u26A0\uFE0F \uC774 \uC800\uC7A5\uC18C\uC758 \uC791\uC5C5 \uD2B8\uB9AC\uC5D0\uB294 \uC2E4\uD589 \uBE44\uD2B8\uAC00 \uB0A8\uC9C0 \uC54A\uC544(core.fileMode=false) \uB2E4\uC74C\uC740 \uC62E\uACA8\uC9C0\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4: ${bits.slice(0, BITS_SHOWN).join(", ")}${bits.length > BITS_SHOWN ? ` \uC678 ${bits.length - BITS_SHOWN}\uAC1C` : ""}. \uD544\uC694\uD558\uBA74 \uCEE4\uBC0B\uD560 \uB54C \`git add --chmod=+x <\uACBD\uB85C>\`(\uB610\uB294 -x)\uB85C \uB123\uC73C\uC138\uC694.`;
 function statNoFollow(path) {
   try {
     return lstatSync(path);
@@ -23796,9 +23888,9 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
   }
   const capture = deps.captureGit ?? defaultCaptureGit;
   const runGit = deps.runGit ?? defaultRunGit;
-  const capturePatch = deps.captureGit ? async (args) => Buffer.from((await deps.captureGit(args)).stdout, "utf8") : defaultCapturePatchBytes;
+  const capturePatch = deps.captureGit ? async (args, env) => Buffer.from((await deps.captureGit(args, { env })).stdout, "utf8") : defaultCapturePatchBytes;
   try {
-    if (await isUnborn(worktreePath, capture)) {
+    if ((await readHead(worktreePath, capture)).unborn) {
       return {
         ok: false,
         message: `\uC544\uBB34\uAC83\uB3C4 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 worktree(${worktreePath})\uAC00 \uCEE4\uBC0B\uC774 \uC5C6\uB294 \uBE0C\uB79C\uCE58\uC5D0 \uC788\uC5B4(git checkout --orphan \uB4F1) \uBB34\uC5C7\uC774 \uBC14\uB00C\uACE0 \uC9C0\uC6CC\uC84C\uB294\uC9C0 \uBE44\uAD50\uD560 \uCEE4\uBC0B\uC774 \uC5C6\uC2B5\uB2C8\uB2E4. \uD544\uC694\uD55C \uD30C\uC77C\uC744 \uC9C1\uC811 \uC62E\uAE30\uAC70\uB098, worktree\uB97C \uC6D0\uB798 \uBE0C\uB79C\uCE58\uB85C \uB418\uB3CC\uB9B0 \uB4A4 \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.`
@@ -23813,31 +23905,16 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
         message: `\uC544\uBB34\uAC83\uB3C4 \uC801\uC6A9\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 ${undeliverableNote(work.undeliverable)}. \uADF8 \uC548\uC758 \uC791\uC5C5\uC740 worktree(${worktreePath})\uC5D0 \uADF8\uB300\uB85C \uC788\uC2B5\uB2C8\uB2E4. \uADF8 \uD3F4\uB354\uC758 \uB0B4\uC6A9\uC744 \uC9C1\uC811 \uC62E\uAE34 \uB4A4 worktree\uC5D0\uC11C \uCE58\uC6B0\uACE0(\uC11C\uBE0C\uBAA8\uB4C8\uC740 \uC6D0\uB798 \uCEE4\uBC0B\uC73C\uB85C \uB418\uB3CC\uB9AC\uACE0) apply\uB97C \uB2E4\uC2DC \uC2E4\uD589\uD558\uC138\uC694.`
       };
     }
-    await runGit(["-C", worktreePath, ...STAGE_ALL], GIT_BULK_TIMEOUT_MS);
-    let patch = Buffer.alloc(0);
-    let staged = [];
-    try {
-      patch = await capturePatch(["-C", worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, "-p", "--binary", "HEAD"]);
-      const { stdout: namesZ } = await capture([
-        "-C",
-        worktreePath,
-        ...PLAIN_NAMES,
-        ...STAGED_DIFF,
-        "--name-only",
-        "-z",
-        "HEAD"
-      ]);
-      staged = namesZ.split("\0").filter(Boolean);
-    } finally {
-      try {
-        await runGit(["-C", worktreePath, "reset", "HEAD", "--", "."], GIT_BULK_TIMEOUT_MS);
-      } catch {
-        try {
-          await runGit(["-C", worktreePath, "reset", "HEAD"]);
-        } catch {
-        }
-      }
-    }
+    const { patch, staged, bits } = await withIndexCopy(worktreePath, capture, async (env) => {
+      await capture(["-C", worktreePath, ...STAGE_ALL], { env, timeoutMs: GIT_BULK_TIMEOUT_MS });
+      const { stdout: namesZ } = await capture(["-C", worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, "--name-only", "-z", "HEAD"], { env });
+      const { stdout: rawZ } = await capture(["-C", worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, "--raw", "-z", "HEAD"], { env });
+      return {
+        patch: await capturePatch(["-C", worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, "-p", "--binary", "HEAD"], env),
+        staged: namesZ.split("\0").filter(Boolean),
+        bits: executableBits(rawZ)
+      };
+    });
     if (patch.length === 0 || patch.toString("utf8").trim().length === 0) {
       return {
         ok: true,
@@ -23848,6 +23925,7 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
     const patchDir = mkdtempSync(join6(tmpdir(), "grok-apply-"));
     const patchPath = join6(patchDir, "changes.patch");
     let keepCopies = false;
+    let bitsNote = "";
     try {
       writeFileSync(patchPath, patch, { mode: 384 });
       let applyRoot = cwd;
@@ -23869,6 +23947,7 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
         const outcome = failed.length > 0 ? `\u26A0\uFE0F \uC77C\uBD80\uB9CC \uC801\uC6A9\uB41C \uC0C1\uD0DC\uC5D0\uC11C \uBA48\uCDC4\uACE0 \uB2E4\uC74C\uC740 \uB418\uB3CC\uB9AC\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4 \u2014 \uC9C1\uC811 \uB418\uB3CC\uB9AC\uC138\uC694: ${failed.join(", ")}.` : changedAny ? "\uC77C\uBD80\uB9CC \uC801\uC6A9\uB41C \uD30C\uC77C\uC740 \uBAA8\uB450 \uC801\uC6A9 \uC804 \uC0C1\uD0DC\uB85C \uB418\uB3CC\uB838\uC2B5\uB2C8\uB2E4." : "\uB300\uC0C1\uC740 \uBC14\uB00C\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.";
         throw new Error(`${e instanceof Error ? e.message : String(e)} \u2014 ${outcome}`);
       }
+      if (bits.length > 0 && await ignoresFileMode(applyRoot, capture)) bitsNote = executableBitsNote(bits);
     } finally {
       if (!keepCopies) {
         try {
@@ -23879,7 +23958,7 @@ async function applyGrokWorktree(cwd, worktreePath, deps = {}) {
     }
     return {
       ok: true,
-      message: "worktree \uBCC0\uACBD(\uC2E0\uADDC \uD30C\uC77C \uD3EC\uD568)\uC744 cwd \uC6CC\uD0B9\uD2B8\uB9AC\uC5D0 \uC801\uC6A9\uD588\uC2B5\uB2C8\uB2E4. \uCEE4\uBC0B\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 diff\uB97C \uAC80\uD1A0\uD558\uC138\uC694.",
+      message: "worktree \uBCC0\uACBD(\uC2E0\uADDC \uD30C\uC77C \uD3EC\uD568)\uC744 cwd \uC6CC\uD0B9\uD2B8\uB9AC\uC5D0 \uC801\uC6A9\uD588\uC2B5\uB2C8\uB2E4. \uCEE4\uBC0B\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4 \u2014 diff\uB97C \uAC80\uD1A0\uD558\uC138\uC694." + bitsNote,
       filesChanged: staged
     };
   } catch (e) {
@@ -23896,7 +23975,12 @@ async function worktreeDirtyState(worktreePath, deps) {
   try {
     const { stdout } = await capture(["-C", worktreePath, ...WORK_STATUS_ARGS]);
     const { changed } = readWork(worktreePath, stdout, await submodulePaths(worktreePath, capture));
-    return { dirty: stdout.length > 0 || changed.length > 0, entries: changed.slice(0, 10) };
+    if (stdout.length > 0 || changed.length > 0) {
+      const stranded2 = await strandedCommit(worktreePath, capture).catch(() => void 0);
+      return { dirty: true, entries: changed.slice(0, 10), stranded: stranded2 };
+    }
+    const stranded = await strandedCommit(worktreePath, capture);
+    return { dirty: stranded !== void 0, entries: [], stranded };
   } catch {
     return { dirty: void 0, entries: [] };
   }
@@ -23915,10 +23999,16 @@ async function removeGrokWorktree(cwd, worktreePath, deps = {}, opts = {}) {
   const runGit = deps.runGit ?? defaultRunGit;
   if (!opts.force) {
     const state = await worktreeDirtyState(worktreePath, deps);
+    if (state.stranded !== void 0 && state.entries.length === 0) {
+      return {
+        ok: false,
+        message: `worktree\uC758 HEAD(${state.stranded.slice(0, 12)})\uAC00 \uC5B4\uB290 \uBE0C\uB79C\uCE58\xB7\uD0DC\uADF8\uC5D0\uB3C4 \uC5C6\uB294 \uCEE4\uBC0B\uC785\uB2C8\uB2E4: ${worktreePath}. worktree\uB97C \uC9C0\uC6B0\uBA74 \uADF8 \uCEE4\uBC0B\uC744 \uAC00\uB9AC\uD0A4\uB294 \uAC83\uC774 \uC5C6\uC5B4\uC9D1\uB2C8\uB2E4. \uBA3C\uC800 \uC800\uC7A5\uC18C\uC5D0\uC11C ${keepCommand(state.stranded)}\uB85C \uB0A8\uAE30\uC138\uC694. \uC815\uB9D0 \uBC84\uB9B4 \uAC70\uB77C\uBA74 force:true\uB97C \uBA85\uC2DC\uD558\uC138\uC694.`
+      };
+    }
     if (state.dirty !== false) {
       return {
         ok: false,
-        message: `worktree\uC5D0 \uC544\uC9C1 \uC801\uC6A9\uB418\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${worktreePath}` + (state.entries.length > 0 ? ` \u2014 ${state.entries.join(", ")}` : " \u2014 \uC0C1\uD0DC\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5C8\uC2B5\uB2C8\uB2E4") + '. \uBA3C\uC800 action:"apply"\uB85C \uAC00\uC838\uC624\uAC70\uB098 diff\uB85C \uD655\uC778\uD558\uC138\uC694. \uC815\uB9D0 \uBC84\uB9B4 \uAC70\uB77C\uBA74 force:true\uB97C \uBA85\uC2DC\uD558\uC138\uC694 (\uC774 \uD50C\uB7EC\uADF8\uC778\uC740 \uCEE4\uBC0B\uD558\uC9C0 \uC54A\uC73C\uBBC0\uB85C \uC0AD\uC81C\uD558\uBA74 \uBCF5\uAD6C\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4).'
+        message: `worktree\uC5D0 \uC544\uC9C1 \uC801\uC6A9\uB418\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uC2B5\uB2C8\uB2E4: ${worktreePath}` + (state.entries.length > 0 ? ` \u2014 ${state.entries.join(", ")}` : " \u2014 \uC0C1\uD0DC\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5C8\uC2B5\uB2C8\uB2E4") + '. \uBA3C\uC800 action:"apply"\uB85C \uAC00\uC838\uC624\uAC70\uB098 diff\uB85C \uD655\uC778\uD558\uC138\uC694.' + (state.stranded !== void 0 ? ` apply\uB294 \uCEE4\uBC0B\uC744 \uC62E\uAE30\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 HEAD(${state.stranded.slice(0, 12)})\uB3C4 \uC5B4\uB290 \uBE0C\uB79C\uCE58\xB7\uD0DC\uADF8\uC5D0\uB3C4 \uC5C6\uC73C\uB2C8 \uC800\uC7A5\uC18C\uC5D0\uC11C ${keepCommand(state.stranded)}\uB85C \uB0A8\uAE30\uC138\uC694.` : "") + " \uC815\uB9D0 \uBC84\uB9B4 \uAC70\uB77C\uBA74 force:true\uB97C \uBA85\uC2DC\uD558\uC138\uC694 (\uC774 \uD50C\uB7EC\uADF8\uC778\uC740 \uCEE4\uBC0B\uD558\uC9C0 \uC54A\uC73C\uBBC0\uB85C \uC0AD\uC81C\uD558\uBA74 \uBCF5\uAD6C\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4)."
       };
     }
   }
@@ -24047,7 +24137,11 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     try {
       const { stdout } = await capture(["-C", path, ...WORK_STATUS_ARGS]);
       answersGit = true;
-      c.dirty = stdout.length > 0 || readWork(path, stdout, await submodulePaths(path, capture)).changed.length > 0;
+      const changed = stdout.length > 0 || readWork(path, stdout, await submodulePaths(path, capture)).changed.length > 0;
+      if (changed) c.dirty = true;
+      const stranded2 = await strandedCommit(path, capture);
+      if (stranded2 !== void 0) c.strandedCommit = stranded2;
+      c.dirty = changed || stranded2 !== void 0;
     } catch {
     }
     if (!answersGit && forgotten) c.orphan = true;
@@ -24065,7 +24159,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
       skippedOrphan: [],
       skippedDirty: [],
       failed: [],
-      message: candidates.length ? `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree ${candidates.length}\uAC1C` + (dirty ? ` (\uADF8\uC911 ${dirty}\uAC1C\uB294 \uCEE4\uBC0B\uB418\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774 \uC788\uAC70\uB098 \uC0C1\uD0DC\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 apply\uD574\uB3C4 \uAC74\uB108\uB701\uB2C8\uB2E4)` : "") + (orphans.length ? ` (\uADF8\uC911 ${orphans.length}\uAC1C\uB294 ${orphanNote(orphans)})` : "") + ". \uC9C0\uC6B0\uB824\uBA74 apply\uB97C \uCF1C\uC138\uC694. \uB098\uC774\uB294 \uC0DD\uC131 \uC2DC\uAC01 \uAE30\uC900\uC774\uC9C0 \uB9C8\uC9C0\uB9C9 \uC0AC\uC6A9 \uC2DC\uAC01\uC774 \uC544\uB2D9\uB2C8\uB2E4." : `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 (${baseDir}).`
+      message: candidates.length ? `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree ${candidates.length}\uAC1C` + (dirty ? ` (\uADF8\uC911 ${dirty}\uAC1C\uB294 \uCEE4\uBC0B\uB418\uC9C0 \uC54A\uC740 \uBCC0\uACBD\uC774\uB098 \uC5B4\uB290 \uBE0C\uB79C\uCE58\uC5D0\uB3C4 \uC5C6\uB294 \uCEE4\uBC0B\uC774 \uC788\uAC70\uB098 \uC0C1\uD0DC\uB97C \uD655\uC778\uD560 \uC218 \uC5C6\uC5B4 apply\uD574\uB3C4 \uAC74\uB108\uB701\uB2C8\uB2E4)` : "") + (orphans.length ? ` (\uADF8\uC911 ${orphans.length}\uAC1C\uB294 ${orphanNote(orphans)})` : "") + (candidates.some((c) => c.strandedCommit !== void 0) ? `. \uADF8 \uCEE4\uBC0B\uC740 ${keepCommand("<strandedCommit>")}\uB85C \uB0A8\uAE38 \uC218 \uC788\uC2B5\uB2C8\uB2E4` : "") + ". \uC9C0\uC6B0\uB824\uBA74 apply\uB97C \uCF1C\uC138\uC694. \uB098\uC774\uB294 \uC0DD\uC131 \uC2DC\uAC01 \uAE30\uC900\uC774\uC9C0 \uB9C8\uC9C0\uB9C9 \uC0AC\uC6A9 \uC2DC\uAC01\uC774 \uC544\uB2D9\uB2C8\uB2E4." : `${maxAgeDays}\uC77C \uC774\uC0C1 \uC804\uC5D0 \uB9CC\uB4E4\uC5B4\uC9C4 worktree\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 (${baseDir}).`
     };
   }
   const removed = [];
@@ -24091,6 +24185,8 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
   const parts = [`worktree ${removed.length}\uAC1C \uC81C\uAC70`];
   if (skippedOrphan.length) parts.push(`\uAC74\uB108\uB6F4 \uACE0\uC544 ${skippedOrphan.length}\uAC1C \u2014 ${orphanNote(skippedOrphan)}`);
   if (skippedDirty.length) parts.push(`\uBBF8\uCEE4\uBC0B \uBCC0\uACBD \uB610\uB294 \uC0C1\uD0DC \uBD88\uBA85\uC73C\uB85C \uAC74\uB108\uB700 ${skippedDirty.length}\uAC1C`);
+  const stranded = candidates.flatMap((c) => c.strandedCommit ?? []);
+  if (stranded.length) parts.push(`\uADF8\uC911 ${stranded.length}\uAC1C\uC758 HEAD\uB294 \uC5B4\uB290 \uBE0C\uB79C\uCE58\uC5D0\uB3C4 \uC5C6\uB294 \uCEE4\uBC0B \u2014 ${stranded.map(keepCommand).join(", ")}\uB85C \uB0A8\uAE30\uC138\uC694`);
   if (failed.length) parts.push(`\uC2E4\uD328 ${failed.length}\uAC1C`);
   return {
     ok: true,
@@ -26286,7 +26382,7 @@ import { isAbsolute as isAbsolute3 } from "node:path";
 
 // src/prompt-flags.ts
 var PROMPT_FLAGS = /* @__PURE__ */ new Set(["-p", "--single", "--print", "--prompt-file", "--prompt-json"]);
-var BOOLEAN_SHORTS = /* @__PURE__ */ new Set(["c", "v", "h", "f"]);
+var BOOLEAN_SHORTS = /* @__PURE__ */ new Set(["c", "v", "h", "f", "b"]);
 var SHORT_TOKEN = /^-[A-Za-z]/;
 function extractPromptRun(args) {
   for (let i = 0; i < args.length; i++) {
@@ -26379,7 +26475,10 @@ function grokPositionals(args) {
     if (tok.startsWith("-")) {
       if (tok.includes("=")) continue;
       if (VALUE_FLAGS.has(tok)) {
-        if (!sawAmbiguousFlag) i += 1;
+        const next = args[i + 1];
+        if (next !== void 0 && !promptFlagTakes(next)) {
+          if (positionals.length === 0) sawAmbiguousFlag = true;
+        } else if (!sawAmbiguousFlag) i += 1;
         continue;
       }
       if (positionals.length === 0) sawAmbiguousFlag = true;
@@ -26390,7 +26489,7 @@ function grokPositionals(args) {
   return { positionals, subcommandCertain: !sawAmbiguousFlag };
 }
 var BLOCKED_WORDS = /* @__PURE__ */ new Set([...NON_HEADLESS, ...MISSING_SUBCOMMANDS, "login"]);
-var NESTED_BLOCKED = /* @__PURE__ */ new Map([["mcp", /* @__PURE__ */ new Set(["login"])]]);
+var NESTED_BLOCKED = /* @__PURE__ */ new Map([["mcp", /* @__PURE__ */ new Set(["login"])], ["memory", /* @__PURE__ */ new Set(["serve"])]]);
 function blockedGrokWord(args) {
   const { positionals, subcommandCertain } = grokPositionals(args);
   const scanned = !subcommandCertain ? positionals : KNOWN_SUBCOMMANDS.has(positionals[0]) ? positionals.slice(0, 1) : positionals.slice(0, 2);
@@ -26499,7 +26598,12 @@ var BOOLEAN_FLAGS = /* @__PURE__ */ new Set([
   "--skip-worktree-setup",
   "--show-thinking",
   "--disable-auto-update",
-  "--stream-partial-output"
+  "--stream-partial-output",
+  // A119: hidden, listed by `completions bash` on 1.0.116 (2026-12-23, the same probes). grok ends both with "The --cloud (or
+  // --background) flag has been deprecated.", exit 1, no request.
+  "--cloud",
+  "--background",
+  "-b"
 ]);
 var HIDDEN_VALUE_FLAGS = /* @__PURE__ */ new Set([
   "--append-system-prompt",
@@ -26521,7 +26625,16 @@ var HIDDEN_VALUE_FLAGS = /* @__PURE__ */ new Set([
   "--new-session-id",
   "--workspace",
   "--worktree-base",
-  "-H"
+  "-H",
+  // A119: as above, 1.0.116. `--api-key` and `--auth-token` set nothing there: with a session the request went out on the
+  // session, without one grok sent none, and it says so ("This build has no sign-in that reads them") — contract §16.
+  "--exclude-tools",
+  "--api-key",
+  "--auth-token",
+  "--image",
+  "--plugin-dir",
+  "--min-version",
+  "--statsig-overrides"
 ]);
 var PRINTS_AND_EXITS = /* @__PURE__ */ new Set(["-h", "--help", "-v", "--version", "-V"]);
 var PROMPT_VALUE_FLAGS = /* @__PURE__ */ new Set(["-p", "--single", "--print"]);
@@ -26899,6 +27012,35 @@ async function runInFlight2(mode, args, deps, opts, flight) {
     billing,
     ...cancelled ? { cancelled: true, message: CANCELLED_MESSAGE } : {},
     ...refusal2 ?? {}
+  };
+}
+
+// src/clip-answer.ts
+var MAX_ANSWER_CHARS = 1e5;
+function clip(text) {
+  if (text.length <= MAX_ANSWER_CHARS) return text;
+  const mark = `
+
+[\u2026 \uAC00\uC6B4\uB370 \uC0DD\uB7B5: \uC804\uCCB4 ${text.length}\uC790 \u2026]
+
+`;
+  const half = Math.floor((MAX_ANSWER_CHARS - mark.length) / 2);
+  const head = text.slice(0, half).replace(/[\uD800-\uDBFF]$/, "");
+  const tail = text.slice(-half).replace(/^[\uDC00-\uDFFF]/, "");
+  return head + mark + tail;
+}
+function clipAnswer(result) {
+  const { summary, message, verification } = result;
+  const cutSummary = summary !== void 0 && summary.length > MAX_ANSWER_CHARS;
+  if (!cutSummary && (message?.length ?? 0) <= MAX_ANSWER_CHARS && (verification?.summary.length ?? 0) <= MAX_ANSWER_CHARS) return result;
+  const where = result.sessionId ? ` \uC804\uBB38\uC740 \`/grok:export ${result.sessionId}\`\uB85C \uBCFC \uC218 \uC788\uC2B5\uB2C8\uB2E4.` : "";
+  const note = `grok\uC758 \uB2F5\uC774 \uAE38\uC5B4 \uC55E\uB4A4\uB9CC \uC2E4\uC5C8\uC2B5\uB2C8\uB2E4(\uAE00\uB9C8\uB2E4 \uCD5C\uB300 ${MAX_ANSWER_CHARS}\uC790).${where}`;
+  return {
+    ...result,
+    ...summary !== void 0 ? { summary: clip(summary) } : {},
+    ...cutSummary ? { summaryTotalChars: summary.length } : {},
+    ...verification ? { verification: { ...verification, summary: clip(verification.summary) } } : {},
+    message: message ? `${clip(message)} ${note}` : note
   };
 }
 
@@ -28168,11 +28310,12 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     const t0 = deps.now();
     const { credentialRefused, notStarted, ...result } = await deps.runDelegate(mode, input, signal);
     if (!notStarted) deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
-    const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
+    const answer = clipAnswer(result);
+    const annotated = caveat ? { ...answer, billingCaveat: caveat } : answer;
     const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.rateLimited === true ? RATE_LIMIT_CAVEAT_NOTE : result.status === "auth_error" && credentialRefused === true ? AUTH_CAVEAT_NOTE : void 0;
     const mediaNote2 = caveat && input.allowMedia === true && result.status !== "auth_error" ? MEDIA_CAVEAT_NOTE : void 0;
     const notes = [note, mediaNote2].filter((n) => n !== void 0).join(" ");
-    const shown = notes ? { ...annotated, message: result.message ? `${result.message} ${notes}` : notes } : annotated;
+    const shown = notes ? { ...annotated, message: answer.message ? `${answer.message} ${notes}` : notes } : annotated;
     return json(shown, result.status !== "completed");
   };
   server.registerTool(

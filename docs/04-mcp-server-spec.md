@@ -218,7 +218,8 @@ tool `grok_build_plan`으로 구현돼 있다(아래 §2b 참고 — Phase 3 완
   status: "completed";
   mode: "subscription" | "api";           // 서버에 설정된 인증 모드 (관측값 아님)
   billing: "subscription" | "metered_api"; // 과금 방식 — 항상 mode와 함께 반환해 투명성 확보
-  summary: string;          // grok --output-format json의 text 필드
+  summary: string;          // grok --output-format json의 text 필드. 100,000자를 넘으면 앞뒤만 싣고 가운데에 표시를 둔다(A116)
+  summaryTotalChars?: number; // 잘랐을 때만: 원래 길이. message가 전문을 보는 명령을 말한다. message와 verification.summary도 같은 상한이다
   filesChanged: string[];   // spawn 전후 git porcelain 스냅샷의 차집합 (after \ before).
                             // 위임 중 새로 dirty 된 경로만. pre-dirty 파일은 제외(이미 dirty인
                             // 파일을 grok이 더 고친 경우 under-report 가능 → worktree 권장). 같은 저장소에서 다른
@@ -769,8 +770,9 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
 - **diff** — worktree uncommitted 파일 + 통계. 서브모듈 폴더 안의 파일도 목록에 넣는다(worktree는 서브모듈을 체크아웃하지 않아 `git status`에는
   보이지 않는다 — A102). apply가 옮기지 못하는 폴더가 있으면 `message`가 이름을 댄다. 통계만 만들지 못하면(커밋이 없는 저장소) 목록은 그대로 `ok: true`로 돌려주고
   `message`가 까닭을 말한다(A95)
-- **apply** — worktree에서 `git add -A` 후 스테이지된 변경(untracked 신규 파일 포함)을
-  cwd에 `git apply --check` → `git apply` (worktree는 즉시 `reset HEAD`; 커밋 안 함). `filesChanged`는 이름을 바꾼 파일의 옛 이름도 담는다.
+- **apply** — worktree의 인덱스를 임시 폴더에 복사해 거기에 `git add -A`한 변경(untracked 신규 파일 포함)을
+  cwd에 `git apply --check` → `git apply` (커밋 안 함). worktree의 인덱스는 건드리지 않는다 — 인덱스에만 있는 것(Windows의 실행 비트)이 남는다(A118).
+  대상이 실행 비트를 담지 못하면(`core.fileMode=false`) `message`가 그 파일과 `git add --chmod=+x`를 말한다. `filesChanged`는 이름을 바꾼 파일의 옛 이름도 담는다.
   - 패치는 plumbing(`diff-index`)으로 만든다 — 사용자의 `diff.*`·`color.*`·`apply.whitespace` 설정과 textconv·외부 diff가 내용이나
     경로를 바꾸지 않는다(A100).
   - **전부 아니면 전무다.** 패치로 옮길 수 없는 작업 — 서브모듈 안의 변경, 다른 커밋으로 옮겨진 서브모듈(`git apply`는 exit 0을 주고도
@@ -780,7 +782,8 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
     파일이 있으면 그 이름과 원본 사본을 남긴 폴더를 말한다(A101).
 - **remove** — 커밋되지 않았거나 상태를 읽을 수 없는 worktree는 `force: true`가 아니면 **거절**한다.
   `force`(remove 전용)는 미커밋 작업이 남아 있어도 지운다. 이 플러그인은 커밋하지 않으므로 그 작업은
-  복구할 수 없다 — 먼저 diff 또는 apply. 소유 레포를 찾을 수 없는 고아는 이 래퍼가 만든 이름일 때만 `force`로 폴더째 지운다(A104). 통과한 뒤에야 `git worktree remove --force`를 실행한다.
+  복구할 수 없다 — 먼저 diff 또는 apply. 파일은 깨끗해도 분리된 HEAD가 어느 브랜치·태그·원격 추적 브랜치에도 없는 커밋이면 같은 까닭으로
+  거절하고, 커밋과 `git branch`를 말한다(A118). 소유 레포를 찾을 수 없는 고아는 이 래퍼가 만든 이름일 때만 `force`로 폴더째 지운다(A104). 통과한 뒤에야 `git worktree remove --force`를 실행한다.
   경로는 `~/.grok-build/worktrees` **하위만** 허용.
   이어서 동반 브랜치 `grok/<name>`을 `git branch -d`로 지운다 — `-D`가 아니라 `-d`이므로
   머지되지 않은 커밋이 있으면 git이 거절하고, 그 경우 `branchDeleted: false`로 보고만 한다.
@@ -788,7 +791,8 @@ grok의 `config.toml`을 **읽기만** 한다) + `buildStatusSnapshot` (`status.
   트리를 찾는다. 나이는 디렉토리 mtime이라 **생성 시각**이지 마지막 사용 시각이 아니다
   (중첩 파일을 고쳐도 부모 mtime은 안 바뀐다) — 그래서 `createdDaysAgo`라는 이름을 쓴다.
   **기본은 dry run**, `apply: true`일 때만 지운다. 안전장치 두 가지:
-  (a) **미커밋 변경이 있는 트리는 절대 지우지 않는다**(`skippedDirty`로 보고) — 적용하지 않은
+  (a) **미커밋 변경이나 어느 브랜치에도 없는 커밋이 있는 트리는 절대 지우지 않는다**(`skippedDirty`로 보고; 그 커밋은 후보의
+  `strandedCommit`) — 적용하지 않은
   grok 작업을 나이만 보고 날리지 않기 위해서다.
   (b) base dir는 **전역**인데 `git worktree remove`는 **레포별**이므로, 각 트리의 `.git` 파일에서
   `gitdir:`을 읽어 **등록한 레포**를 찾아 그쪽에서 제거한다. 하나가 실패해도 나머지는
@@ -947,6 +951,10 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
   (`--api-key <K>` 등)를 받는데, 그 값이 `login` 앞 자리에 들어가기 때문이다. 그래서 이름이 `login`인 서버를 다루는 명령과
   `mcp help login`도 거부된다(실패 시 닫는 쪽). 같은 서버에 대한 `mcp list-tools`·`mcp doctor`는 브라우저를 열지 않고
   인증이 필요하다고만 알렸다. 그 둘과 `list`·`add`·`remove`·`enable`·`disable`은 그대로 돈다.
+- **`memory serve`(`status: "blocked"`, A113):** `completions bash`에만 나오는 숨은 명령이다. 도움말은 "*Serve memory to this user's grok
+  processes over a local socket until idle*" — 호출보다 오래 사는 서버라 `mcp login`과 같은 방법으로 거부한다.
+- **값을 받는 플래그 뒤의 옵션(A112):** grok은 `-`로 시작하는 토큰을 값으로 주지 않는다(계약 §16). 거부 목록도 그렇게 읽는다 —
+  `-p --model sessions login`의 서브커맨드는 `login`이다.
 - **프롬프트가 될 맨 단어(`status: "blocked"`, A11·A52):** grok은 서브커맨드가 아닌 첫 위치 인자를 프롬프트로 받는다. `-p` 없는
   프롬프트는 어느 쪽이든 거부한다 — 혼자면 대화형 UI가 열려 실측에서 그 단어를 모델에 보냈고(인증 hook도 위임 이력도 거치지 않는 턴),
   grok 1.0.92는 뒤의 단어를 서브커맨드 이름까지 그 프롬프트에 붙여 보낸다(`hello world`·`fix the bug sessions list` 실측 — 1.0.70까지는

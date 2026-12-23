@@ -98,7 +98,15 @@ function grokPositionals(args: string[]): { positionals: string[]; subcommandCer
     if (tok.startsWith('-')) {
       // `--flag=value` carries its own value; `--flag value` consumes the next token.
       if (tok.includes('=')) continue;
-      if (VALUE_FLAGS.has(tok)) { if (!sawAmbiguousFlag) i += 1; continue; }
+      if (VALUE_FLAGS.has(tok)) {
+        // A112 (MEASURED 2026-12-23 on 1.0.116): grok gives a value flag no token that starts with "-" — `-p --model sessions
+        // login --help` printed the page of `login`. Skipping `--model` there made `sessions` the subcommand. A grok that
+        // does take it reads the words after it differently, so the slot is not certain either way.
+        const next = args[i + 1];
+        if (next !== undefined && !promptFlagTakes(next)) { if (positionals.length === 0) sawAmbiguousFlag = true; }
+        else if (!sawAmbiguousFlag) i += 1;
+        continue;
+      }
       if (positionals.length === 0) sawAmbiguousFlag = true;
       continue;
     }
@@ -123,7 +131,9 @@ const BLOCKED_WORDS = new Set([...NON_HEADLESS, ...MISSING_SUBCOMMANDS, 'login']
 // 1.0.104) that no table here gives a value, so their value would sit in the slot ahead of `login`. The cost is refusing
 // a server that is literally named `login` (`mcp remove login`) and `mcp help login` — fail closed, with a message that
 // names the command.
-const NESTED_BLOCKED: ReadonlyMap<string, ReadonlySet<string>> = new Map([['mcp', new Set(['login'])]]);
+// A113: `memory serve` is hidden — only `completions` lists it. Its own page on 1.0.116: "Serve memory to this user's grok
+// processes over a local socket until idle", so it outlives the call.
+const NESTED_BLOCKED: ReadonlyMap<string, ReadonlySet<string>> = new Map([['mcp', new Set(['login'])], ['memory', new Set(['serve'])]]);
 
 // Two regimes, because the snapshot above is not trustworthy forever.
 //
@@ -249,6 +259,9 @@ const BOOLEAN_FLAGS = new Set([
   // --disable-indexing ("Accepted and ignored"), --no-auto-update and --include-partial-messages.
   '--disable-indexing', '--warm-request-context', '--skip-worktree-setup', '--show-thinking', '--disable-auto-update',
   '--stream-partial-output',
+  // A119: hidden, listed by `completions bash` on 1.0.116 (2026-12-23, the same probes). grok ends both with "The --cloud (or
+  // --background) flag has been deprecated.", exit 1, no request.
+  '--cloud', '--background', '-b',
 ]);
 // Value flags grok 1.0.44 accepts but --help does not list, classified the other way round (`F
 // --version` failed with "a value is required", `F=x --version` printed the version). They stay out of
@@ -266,6 +279,9 @@ const HIDDEN_VALUE_FLAGS = new Set([
   // New in 1.0.92 (A83, measured as above): `--new-session-id`, `--workspace` and `--worktree-base` name --session-id,
   // --cwd and --worktree-ref in "a value is required", and `-H` is --header's short (`-Hx` fails on the header value).
   '--new-session-id', '--workspace', '--worktree-base', '-H',
+  // A119: as above, 1.0.116. `--api-key` and `--auth-token` set nothing there: with a session the request went out on the
+  // session, without one grok sent none, and it says so ("This build has no sign-in that reads them") — contract §16.
+  '--exclude-tools', '--api-key', '--auth-token', '--image', '--plugin-dir', '--min-version', '--statsig-overrides',
 ]);
 // grok prints help or its version and exits, so a bare word beside one of these is never sent
 // (measured 2026-10-09: `--help sesions`, `sesions --help`, `-h x`, `--version x`, `-v x` and `-V x`

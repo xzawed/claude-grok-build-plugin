@@ -1,7 +1,7 @@
 import { existsSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { grokAuthPath, grokBinDir, grokHome, grokHomeFor, prependGrokBin } from './env.js';
+import { grokAuthPath, grokBinDir, grokHome, grokHomeFor, prependGrokBin, signInAdvice } from './env.js';
 import { getServerVersion } from './version.js';
 import type { AuthMode, AuthCheckResult, Billing } from './types.js';
 
@@ -100,12 +100,15 @@ export function checkAuth(mode: AuthMode, deps: AuthDeps, baseDir?: string): Aut
   }
   if (mode === 'subscription') {
     if (!deps.authFileExists(baseDir)) {
+      // A122: a login puts the session there only from a terminal that has the variable too.
+      const advice = signInAdvice(deps.env);
       return {
         ok: false, ...base, reason: 'not_logged_in',
         message: deps.env.GROK_AUTH_PATH
           ? `GROK_AUTH_PATH가 가리키는 세션 파일이 없습니다: ${authFilePath(deps.env, baseDir)}. 이 변수가 있으면 grok은 홈의 auth.json을 보지 `
-            + '않습니다 — 값을 고치거나, 기본 자리의 로그인을 쓰려면 변수를 지운 뒤 Claude Code를 재시작하세요.'
-          : '구독 로그인이 필요합니다. 터미널에서 `grok login`을 실행한 뒤 다시 시도하세요.',
+            + `않습니다. ${advice.text}`
+            + (advice.fixFirst ? '' : ' 그 자리를 쓰려던 것이 아니면 값을 고치거나 변수를 지운 뒤 Claude Code를 재시작하세요.')
+          : `구독 로그인이 필요합니다. ${advice.text}`,
       };
     }
     // A56 (docs/10, MEASURED 2026-10-23 through the shipped bundle): this branch only stats

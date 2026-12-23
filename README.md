@@ -185,13 +185,13 @@ collapsed under the tables.
 | Command | What it does |
 |---|---|
 | `/grok:route` | Recommend Claude vs Grok + **`nextAction`** (runs and bills nothing; on a human gate it names the plan and asks before running it) |
-| `/grok:plan "<task>"` | Plan preview — reads files; the shell, edits and MCP tools are denied, even ones your own allow rules approve. grok enforces that, so still check `planWroteFiles` |
+| `/grok:plan "<task>"` | Plan preview — reads files; the shell, edits and MCP tools are denied, even ones your own allow rules approve. grok enforces that, so still check `planWroteFiles`; when the field is missing it could not be told, so check `git status` and `git log` yourself in the folder it ran in |
 | `/grok:delegate "<task>"` | Delegate a task; grok edits in `cwd`, no auto-commit |
 | `/grok:verify "<task>"` | Delegate + grok self-verification (prompt checklist) |
 | `/grok:review` | Post-edit quality gate (diff + billing; never auto-commit) |
 | `/grok:worktree` | List / diff / apply / remove / prune isolation worktrees (no auto-commit) |
 | `/grok:resume` | Continue a prior Grok session (`lastSession.sessionId`) |
-| `/grok:usage` | Usage summary + insights (success rate, subscription share) |
+| `/grok:usage` | Usage summary + insights (success rate, which leaves out cancelled runs; subscription share) |
 
 **Setup, presets, passthrough**
 
@@ -300,6 +300,9 @@ Claude a structured summary — `status`, `filesChanged`, `billing`, `committed`
 review the diff with `/grok:review` and commit yourself (11). Full architecture:
 [`docs/01-architecture.md`](docs/01-architecture.md).
 
+When Claude Code cancels the call, or the session ends, the server stops grok too. What grok had written by then stays
+in the folder, so review it as you would any other run.
+
 ## Billing and approval safety
 
 > [!CAUTION]
@@ -340,10 +343,13 @@ review the diff with `/grok:review` and commit yourself (11). Full architecture:
 > cancelled — `stopReason: "cancelled"`), so the plugin always passes it.
 >
 > `grok` edits directly in the target `cwd`; the plugin **never commits** (it tells grok not to,
-> and reports `committed` if grok does) — you review first.
+> and reports `committed: true` when it sees that grok did) — you review first. A result with no `committed` field
+> means it could not be told, for example because another run was in the same repository; it does
+> not mean there was no commit. Read `message` if there is one, and look at `git log`.
 > For riskier work, isolate the run through the tool’s own fields, not grok flags:
 > `worktree: true` (the wrapper makes a real `git worktree`; grok’s own `--worktree` is a
-> no-op under headless `-p` and the wrapper never passes it) and
+> no-op under headless `-p` and the wrapper never passes it; grok starts in the same subfolder of the
+> worktree as `cwd` is in its repository, so write the prompt’s paths from there) and
 > `sandbox: "workspace" | "strict" | …`. Both are reachable from `/grok:delegate`.
 > Kernel enforcement of `sandbox` is Linux/macOS only.
 
@@ -357,7 +363,7 @@ Chosen **once, at the server level**, via `GROK_BUILD_AUTH_MODE` — there is no
 |---|---|---|
 | Trigger | unset, or `=subscription` | `GROK_BUILD_AUTH_MODE=api` |
 | Env handling | API keys **stripped** before spawn | keys **passed through** |
-| Auth source | `~/.grok/auth.json` (`grok login`) | the API key in your environment |
+| Auth source | `~/.grok/auth.json` (`grok login`). If `GROK_AUTH_PATH` is set, only the file it names; otherwise, if `GROK_HOME` is set, the `auth.json` in it | the API key in your environment |
 | Billing | xAI subscription (flat) | metered API |
 | Response `billing` | `"subscription"` | `"metered_api"` |
 
@@ -409,7 +415,7 @@ From inside Claude Code, after install + a one-time `grok login`:
    that matters: **`billing: "subscription"`**, not `metered_api`.
    - Nothing was committed. Review the diff with **`/grok:review`**.
 3. **`/grok:plan "add input validation to the main function"`** → a plan summary; check that
-   `planWroteFiles` is `false` (a plan run is not guaranteed read-only).
+   `planWroteFiles` is `false` (a plan run is not guaranteed read-only; if the field is missing it could not be told, so check `git status` and `git log`).
 4. **`/grok:route`** → a `nextAction` recommendation; **`/grok:usage`** → history plus the
    `lastSession` that **`/grok:resume`** continues.
 
@@ -419,7 +425,7 @@ From inside Claude Code, after install + a one-time `grok login`:
 |---|---|---|
 | The grok tools don't appear in Claude Code, so `/grok:setup` cannot call them | The plugin's MCP server did not start. Usually the `node` on your PATH is older than Node.js 20. Otherwise `GROK_BUILD_AUTH_MODE` is neither `subscription` nor `api`, and the server stopped with one line naming the value | Run `node --version` and update Node.js — or fix or unset the variable — then restart Claude Code |
 | `/grok:setup` isn't found after `/reload-plugins` | The `/grok:*` invocation strings and the marketplace schema aren't frozen across Claude Code versions | Run `/help` for the exact form, then see [`docs/03-plugin-spec.md`](docs/03-plugin-spec.md) |
-| `/grok:delegate` is blocked before it runs, telling you to run `grok login` | You aren't logged in. The PreToolUse hook and the server's own auth check both gate this; under the default (unset) mode the hook stops you first | Run `grok login` in your terminal, then retry |
+| `/grok:delegate` is blocked before it runs, telling you to run `grok login` | You aren't logged in. The PreToolUse hook and the server's own auth check both gate this; under the default (unset) mode the hook stops you first | Run `grok login` in your terminal, then retry. If the message names `GROK_AUTH_PATH` or `GROK_HOME`, that variable decides where the session file is: run `grok login` in a terminal where it has the same value, because a login without it is saved elsewhere and not used. If the message says to fix the value first, do that and restart Claude Code before you sign in |
 | `/grok:status` shows a **`grokHomeNote`** about a relative `GROK_HOME`, or a delegation still says to log in after you did | `GROK_HOME` is a relative path (or, on Windows, one like `\grok` that starts at the drive root with no drive letter). grok resolves it against the folder it runs in — the task folder, or a brand-new worktree with `worktree: true` — and does not expand `~` (measured on Windows). So each folder has its own grok home, and a `grok login` run from another folder may have landed in another one | Set `GROK_HOME` to an absolute path — on Windows one that starts with the drive letter, like `C:\…` (grok puts a drive-less `\grok` on the drive of the folder it runs in) — and restart Claude Code. If per-folder homes are what you want, run `grok login` from the task folder. With `worktree: true`, a home inside the new worktree never has a session — use an absolute `GROK_HOME` for worktree runs |
 | **`grokHomeNote`** says `GROK_HOME` has whitespace at the start or end | A space, tab or line break is part of the value. A classic source is cmd: `set GROK_HOME=C:\x && claude` puts the space before `&&` into it. grok keeps the whitespace as part of the path: with a trailing space it looks for its session in a folder whose name ends in that space — not the one you signed in to; with a trailing tab or line break, or a space in front of a drive letter, the path is invalid and grok fails outright | Remove the whitespace — in cmd, `set "GROK_HOME=C:\x"` — and restart Claude Code, before running `grok login` again |
 | A delegation ends with **`paymentRequired: true`** and an HTTP 402 message | The model API refused the turn for payment. On a subscription with xAI's words "Grok Build usage balance exhausted", your Grok Build usage is used up. It did not fall back to the metered keys in your environment: subscription mode never hands grok `XAI_API_KEY` or `GROK_CODE_XAI_API_KEY`. If the same result carries `billingCaveat`, a model with its own key in grok's `config.toml` may be the one that was refused | Wait until the usage is back — retrying sends the same request and gets the same answer. In `api` mode, or beside `billingCaveat`, check the usage and billing of the credential the request used |

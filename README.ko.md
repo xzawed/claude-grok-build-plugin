@@ -185,13 +185,13 @@ plan(`/grok:plan` — 실제 grok 실행)을 알리고 돌리기 전에 묻습�
 | 커맨드 | 하는 일 |
 |---|---|
 | `/grok:route` | Claude vs Grok 추천 + **`nextAction`** (실행·과금 없음 — 사람의 승인이 필요하면 plan을 알리고 돌리기 전에 물음) |
-| `/grok:plan "<작업>"` | 계획 미리보기 — 파일은 읽고, 셸·편집·MCP 도구는 사용자의 허용 규칙이 승인한 것까지 거부됩니다. 지키는 것은 grok이라 `planWroteFiles`는 여전히 확인하세요 |
+| `/grok:plan "<작업>"` | 계획 미리보기 — 파일은 읽고, 셸·편집·MCP 도구는 사용자의 허용 규칙이 승인한 것까지 거부됩니다. 지키는 것은 grok이라 `planWroteFiles`는 여전히 확인하세요. 그 필드가 없으면 가릴 수 없었다는 뜻이니 실행된 폴더에서 `git status`와 `git log`를 직접 확인하세요 |
 | `/grok:delegate "<작업>"` | 작업 위임 — grok이 `cwd`에서 직접 편집, 자동 커밋 없음 |
 | `/grok:verify "<작업>"` | 위임 + grok 자기검증 (프롬프트 체크리스트) |
 | `/grok:review` | 위임 후 품질 게이트 (diff + billing; 자동 커밋 없음) |
 | `/grok:worktree` | 격리 worktree list/diff/apply/remove/prune (자동 커밋 없음) |
 | `/grok:resume` | 이전 Grok 세션 이어가기 (`lastSession.sessionId`) |
-| `/grok:usage` | 사용량 요약 + insights(성공률·구독 비중) |
+| `/grok:usage` | 사용량 요약 + insights(성공률 — 취소한 실행은 빼고 셉니다, 구독 비중) |
 
 **설치·프리셋·패스스루**
 
@@ -298,6 +298,9 @@ sequenceDiagram
 사용자는 `/grok:review`로 diff를 검토한 뒤 직접 커밋합니다(11). 전체 아키텍처:
 [`docs/01-architecture.md`](docs/01-architecture.md).
 
+Claude Code가 호출을 취소하거나 세션이 끝나면 서버가 grok도 멈춥니다. 그때까지 grok이 쓴 것은 폴더에 남으므로 다른
+실행처럼 검토하세요.
+
 ## 과금·승인 안전
 
 > [!CAUTION]
@@ -335,10 +338,13 @@ sequenceDiagram
 > 플래그를 붙입니다.
 >
 > `grok`은 대상 `cwd`에서 직접 편집하고, 플러그인은 **커밋하지 않습니다**(grok에게도 하지 말라고 하고,
-> grok이 커밋하면 `committed`로 알립니다) — 사람이 먼저 검토합니다.
+> grok이 커밋한 것을 보면 `committed: true`로 알립니다) — 사람이 먼저 검토합니다. 결과에 `committed`가 없으면
+> 가릴 수 없었다는 뜻이지(같은 저장소에서 다른 실행이 함께 돈 경우 등) 커밋이 없었다는 뜻이 아닙니다. `message`가
+> 있으면 읽고 `git log`를 확인하세요.
 > 위험한 작업은 grok 플래그가 아니라 **tool 필드로** 격리하세요 — `worktree: true`(래퍼가 진짜
 > `git worktree`를 만듭니다. grok 자신의 `--worktree`는 헤드리스 `-p`에서 no-op이고 래퍼는
-> 넘기지도 않습니다)와 `sandbox: "workspace" | "strict" | …`이며, 둘 다 `/grok:delegate`로
+> 넘기지도 않습니다. grok은 worktree 안에서 `cwd`가 저장소에서 있던 것과 같은 하위 폴더에서 시작하므로 프롬프트의
+> 경로는 거기서부터 적으세요)와 `sandbox: "workspace" | "strict" | …`이며, 둘 다 `/grok:delegate`로
 > 지정합니다. `sandbox`의 커널 강제는 Linux/macOS만입니다.
 
 전체 근거와 검증 체크리스트: [`docs/02-auth-strategy.md`](docs/02-auth-strategy.md).
@@ -351,7 +357,7 @@ sequenceDiagram
 |---|---|---|
 | 트리거 | 미설정 또는 `=subscription` | `GROK_BUILD_AUTH_MODE=api` |
 | env 처리 | spawn 전 API 키 **제거** | 키 **그대로 통과** |
-| 인증 근거 | `~/.grok/auth.json` (`grok login`) | 환경에 있는 API 키 |
+| 인증 근거 | `~/.grok/auth.json` (`grok login`). `GROK_AUTH_PATH`가 있으면 그것이 가리키는 파일만, 없고 `GROK_HOME`이 있으면 그 안의 `auth.json` | 환경에 있는 API 키 |
 | 과금 | xAI 구독 정액 | API 종량제 |
 | 응답 `billing` | `"subscription"` | `"metered_api"` |
 
@@ -403,7 +409,7 @@ Claude Code 안에서, 설치 + 최초 1회 `grok login` 후:
    **`billing`이 `"subscription"`인지**(`metered_api`가 아닌지) 확인하세요.
    - 커밋된 것은 없습니다. **`/grok:review`** 로 diff를 검토하세요.
 3. **`/grok:plan "add input validation to the main function"`** → 계획 요약. `planWroteFiles`가 `false`인지 확인하세요
-   (plan 실행이 읽기 전용이라는 보장은 없습니다).
+   (plan 실행이 읽기 전용이라는 보장은 없습니다; 그 필드가 없으면 가릴 수 없었다는 뜻이니 `git status`와 `git log`를 확인하세요).
 4. **`/grok:route`** → `nextAction` 추천; **`/grok:usage`** → 이력과 함께
    **`/grok:resume`** 이 이어갈 `lastSession`.
 
@@ -413,7 +419,7 @@ Claude Code 안에서, 설치 + 최초 1회 `grok login` 후:
 |---|---|---|
 | Claude Code에 grok 도구가 보이지 않아 `/grok:setup`이 부르지 못함 | 플러그인의 MCP 서버가 뜨지 않은 것입니다. 대개 PATH의 `node`가 Node.js 20보다 낮습니다. 아니면 `GROK_BUILD_AUTH_MODE`가 `subscription`도 `api`도 아니어서 서버가 그 값을 밝히는 한 줄을 남기고 멈춘 것입니다 | `node --version`으로 확인해 Node.js를 올리거나, 그 변수를 고치거나 지운 뒤 Claude Code를 재시작 |
 | `/reload-plugins` 후에도 `/grok:setup`이 안 잡힘 | `/grok:*` 호출 문자열과 마켓플레이스 스키마는 Claude Code 버전에 따라 고정이 아닙니다 | `/help`로 실제 형식을 확인한 뒤 [`docs/03-plugin-spec.md`](docs/03-plugin-spec.md) 참고 |
-| `/grok:delegate`가 실행 전에 차단되고 `grok login` 안내가 나옴 | 로그인이 안 된 상태입니다. PreToolUse hook과 서버 자체 인증 확인이 이중으로 막으며, 기본값(env 미설정)에서는 hook이 먼저 막습니다 | 터미널에서 `grok login` 후 다시 시도 |
+| `/grok:delegate`가 실행 전에 차단되고 `grok login` 안내가 나옴 | 로그인이 안 된 상태입니다. PreToolUse hook과 서버 자체 인증 확인이 이중으로 막으며, 기본값(env 미설정)에서는 hook이 먼저 막습니다 | 터미널에서 `grok login` 후 다시 시도. 메시지가 `GROK_AUTH_PATH`나 `GROK_HOME`을 말하면 그 변수가 세션 파일의 자리를 정하는 것입니다 — 같은 값으로 설정한 터미널에서 `grok login`을 실행하세요. 변수 없이 한 로그인은 다른 자리에 저장되어 쓰이지 않습니다. 메시지가 값을 먼저 고치라고 하면 고치고 Claude Code를 재시작한 뒤에 로그인하세요 |
 | `/grok:status`에 상대 경로 `GROK_HOME`에 대한 **`grokHomeNote`** 가 보이거나, 로그인했는데도 위임이 로그인하라고 함 | `GROK_HOME`이 상대 경로입니다(Windows에서는 `\grok`처럼 드라이브 문자 없이 루트부터 쓴 경로도). grok은 그것을 자신이 실행되는 폴더 — 작업 폴더, `worktree: true`면 새로 만든 worktree — 기준으로 풀고 `~`도 풀지 않습니다(Windows 실측). 그래서 폴더마다 grok 홈이 따로 있고, 다른 폴더에서 한 `grok login`은 다른 홈에 들어갔을 수 있습니다 | `GROK_HOME`을 절대 경로로 설정하고 Claude Code를 재시작하세요 — Windows에서는 `C:\…`처럼 드라이브 문자부터 적으세요(드라이브 없는 `\grok`은 grok이 실행되는 폴더의 드라이브에 둡니다). 폴더마다 다른 홈을 원한다면 작업 폴더에서 `grok login`을 실행하세요. `worktree: true`에서는 새 worktree 안의 홈에 세션이 있을 수 없으니, worktree 위임에는 절대 경로 `GROK_HOME`을 쓰세요 |
 | **`grokHomeNote`** 가 `GROK_HOME` 앞이나 끝의 공백을 말함 | 값에 스페이스·탭·줄바꿈이 들어 있습니다. 흔한 원인은 cmd입니다 — `set GROK_HOME=C:\x && claude`는 `&&` 앞의 공백까지 값에 넣습니다. grok은 그 문자까지 경로로 씁니다: 끝 공백이면 로그인한 폴더가 아니라 이름이 공백으로 끝나는 폴더에서 세션을 찾고, 끝의 탭·줄바꿈이나 드라이브 문자 앞의 공백이면 경로가 잘못돼 grok이 아예 실패합니다 | 공백을 지우고(cmd에서는 `set "GROK_HOME=C:\x"`) Claude Code를 재시작하세요 — `grok login`을 다시 하기보다 이것이 먼저입니다 |
 | 위임이 **`paymentRequired: true`** 와 HTTP 402 안내로 끝남 | 모델 API가 결제·사용량을 이유로 그 턴을 거절한 것입니다. 구독에서 xAI가 "Grok Build usage balance exhausted"라고 했으면 Grok Build 사용량이 소진된 것입니다. env의 종량제 키로 넘어가지 않았습니다 — 구독 모드는 `XAI_API_KEY`·`GROK_CODE_XAI_API_KEY`를 grok에 넘기지 않습니다. 같은 결과에 `billingCaveat`가 있으면 grok의 `config.toml`에서 자체 키를 가진 모델이 거절됐을 수 있습니다 | 사용량이 돌아올 때까지 기다리세요 — 다시 시도해도 같은 요청이라 같은 답이 옵니다. `api` 모드이거나 `billingCaveat`가 함께 있으면 그 요청이 쓴 자격증명의 사용량·결제 상태를 확인하세요 |

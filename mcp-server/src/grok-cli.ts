@@ -1,7 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import { extractPromptRun, promptFlagTakes, trailingPromptFlag } from './prompt-flags.js';
-import { buildGrokEnv } from './env.js';
+import { buildGrokEnv, signInAdvice } from './env.js';
 import { Flight, OTHER_RUN_NOTE } from './overlap.js';
 import {
   billingFor, defaultDirExists, defaultGitChangedFiles, diffChangedFiles, longCwdHint, spawnErrorCode,
@@ -972,7 +972,9 @@ async function runInFlight(
         ? '`grok mcp login`은 MCP 서버의 브라우저 로그인을 열고 사람이 끝내기를 기다리므로 여기서 실행하지 않습니다'
           + ' (실측: 시간 제한까지 기다렸고, 호출이 끝난 뒤에도 grok이 연 브라우저가 남았습니다). 터미널에서 `grok mcp login <서버 이름>`을 직접 실행하세요.'
           + ' 이름이 `login`인 서버를 다루는 명령도 같은 이유로 여기서는 거부됩니다 — 터미널에서 실행하세요.'
-        : `\`grok ${sub}\`는 대화형/서버 모드라 헤드리스로 실행할 수 없습니다. 터미널에서 직접 실행하세요.`;
+        // A122: a login has to run where the variable that decides the session file is set, so this one says more.
+        : `\`grok ${sub}\`는 대화형/서버 모드라 헤드리스로 실행할 수 없습니다. `
+          + (sub === 'login' && mode === 'subscription' ? signInAdvice(deps.env).text : '터미널에서 직접 실행하세요.');
     return { status: 'blocked', exitCode: null, cwd, mode, billing, message };
   }
   // A11: after the denylist, so a word that is BOTH unknown and denylisted keeps the specific

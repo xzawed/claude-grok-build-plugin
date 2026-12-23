@@ -181,6 +181,21 @@ describe('plugin surface', () => {
     }
   });
 
+  // A122: grok login writes to the file GROK_AUTH_PATH names only when the terminal has that variable too, so "run
+  // `grok login`" alone sends a user whose terminal lacks it round in a circle: signed in at home, refused again.
+  it('the sign-in guidance names GROK_AUTH_PATH and the terminal it must be set in (A122)', () => {
+    for (const rel of ['commands/setup.md', 'commands/login.md', 'commands/logout.md']) {
+      const text = readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' ');
+      expect(text, rel).toMatch(/`GROK_AUTH_PATH`[^.]*same value in the terminal/);
+      expect(text, `${rel} must say a bad value comes first`).toMatch(/fix (?:that|it) first/);
+    }
+    // The note may be about either variable (A110), so the words around it must not say it is GROK_HOME's.
+    for (const rel of ['commands/setup.md', 'commands/status.md', 'commands/tour.md', 'skills/grok-first-mile/SKILL.md']) {
+      const text = readFileSync(join(repoRoot, rel), 'utf8').replace(/\s+/g, ' ');
+      expect(text, rel).toMatch(/`grokHomeNote`.{0,120}`GROK_HOME` or `GROK_AUTH_PATH`/);
+    }
+  });
+
   it('routing skill warns about the un-gated grok_cli bypass and billingMismatch', () => {
     const text = readFileSync(join(repoRoot, 'skills/grok-routing/SKILL.md'), 'utf8');
     expect(text, 'routing skill must warn about grok_cli edits').toContain('grok_cli');

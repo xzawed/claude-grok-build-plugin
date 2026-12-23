@@ -28,7 +28,7 @@
   Node의 fs는 거치지 않는다 — 점 하나로 끝나는 `GROK_HOME` 성분(`C:\x.`)은 grok에게 `C:\x`다. **끝 공백은
   정규화되지 않는다** — cmd의 `set GROK_HOME=C:\x && …`가 넣은 공백이면 grok도 세션을 못 찾으므로 "로그인 필요"가
   맞는 답이고, `grokHomeNote`가 `grok login`보다 먼저 변수를 고치고 Claude Code를 재시작하라고 말한다. 실측: 계약 §8.
-  **`GROK_AUTH_PATH`가 있으면 그 파일이 세션이다**(A110, v0.2.71): grok은 홈의 `auth.json`을 보지 않으므로 사전 확인도 그 파일만 본다. 실측: 계약 §10.
+  **`GROK_AUTH_PATH`가 있으면 그 파일이 세션이다**(A110, v0.2.71): grok은 홈의 `auth.json`을 보지 않으므로 사전 확인도 그 파일만 본다. `grok login`도 거기에 쓴다 — 단 그 변수가 있는 터미널에서만이라, `GROK_AUTH_PATH`나 절대 경로 `GROK_HOME`이 있으면 로그인 안내가 그 변수를 말한다(A122, v0.2.73). 실측: 계약 §10.
 - `grok` CLI의 자격증명 우선순위는 **① per-model `api_key`/`env_key`(config.toml) →
   ② 활성 세션 토큰 → ③ `XAI_API_KEY` 폴백** 이다 (xAI user-guide
   `02-authentication.md` L289–291).

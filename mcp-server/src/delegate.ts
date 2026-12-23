@@ -5,7 +5,7 @@ import { constants, statSync, lstatSync, existsSync, readdirSync, readFileSync, 
 import { lstat, open, readlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, isAbsolute, join, resolve, win32 } from 'node:path';
-import { buildGrokEnv, grokHome, grokHomeFor, win32FolderAsEntered } from './env.js';
+import { buildGrokEnv, grokHome, grokHomeFor, signInAdvice, win32FolderAsEntered } from './env.js';
 import { normalizeCwd } from './usage.js';
 import { isSuccessfulStopReason, parseGrokResult } from './grok-result.js';
 import { Flight, OTHER_RUN_NOTE, ownPaths } from './overlap.js';
@@ -302,11 +302,12 @@ export function isTimedOutDeviceAuth(stderr: string): boolean {
   return DEVICE_AUTH_SIGNALS.some((re) => re.test(stderr || ''));
 }
 
-export function authNeededMessage(mode: AuthMode, opts?: { timedOutDeviceFlow?: boolean }): string {
+/** `env` is the server's own: it says where a login has to land (A122 — signInAdvice). */
+export function authNeededMessage(
+  mode: AuthMode, opts?: { timedOutDeviceFlow?: boolean }, env: NodeJS.ProcessEnv = process.env,
+): string {
   if (mode === 'subscription') {
-    return opts?.timedOutDeviceFlow
-      ? '구독 세션 인증이 필요/만료됐습니다 (grok이 재로그인을 기다리다 타임아웃). `grok login`을 실행한 뒤 다시 시도하세요.'
-      : '구독 세션 인증이 필요/만료됐습니다. 터미널에서 `grok login`을 실행한 뒤 다시 시도하세요.';
+    return `구독 세션 인증이 필요/만료됐습니다${opts?.timedOutDeviceFlow ? ' (grok이 재로그인을 기다리다 타임아웃)' : ''}. ${signInAdvice(env).text}`;
   }
   return 'API 인증에 실패했습니다. `XAI_API_KEY`가 유효한지 확인하세요.';
 }

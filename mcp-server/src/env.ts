@@ -1,3 +1,4 @@
+import { statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, delimiter, posix, win32 } from 'node:path';
 import type { AuthMode } from './types.js';
@@ -208,6 +209,62 @@ export function sessionFileDependsOnFolder(env: NodeJS.ProcessEnv, platform: Nod
   return raw ? grokHomeDependsOnFolder(raw, platform) : false;
 }
 
+/**
+ * A122: which variable the user's terminal needs for a `grok login` to land where grok looks. MEASURED 2026-12-23 (grok
+ * 1.0.116, win32, a fake OIDC issuer on loopback, throwaway homes): `grok login` with GROK_AUTH_PATH set writes the session
+ * to that file, making its folder, and leaves the home without an auth.json; without it, it writes under GROK_HOME. So "run
+ * `grok login`" from a terminal that lacks the variable signs in somewhere else, and the next call is refused again.
+ * A value that depends on the folder, or has whitespace at an end, is to be fixed first, and then "sign in now" must not
+ * come before it (Grok's review: the two sentences side by side contradicted each other). Said here and not only in
+ * grokHomeNote, because an auth_error carries no such note. A GROK_AUTH_PATH that names a folder can hold no session:
+ * `grok login` ended with exit 1 there (measured the same day).
+ */
+export function signInAdvice(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): { fixFirst: boolean; text: string } {
+  const name = env.GROK_AUTH_PATH ? 'GROK_AUTH_PATH' : 'GROK_HOME';
+  const raw = env[name];
+  if (!raw) return { fixFirst: false, text: '터미널에서 `grok login`을 실행한 뒤 다시 시도하세요.' };
+  if (raw.trim() === '') {
+    return {
+      fixFirst: true,
+      text: `세션 파일의 자리를 정하는 \`${name}\` 변수의 값이 공백뿐입니다 — 먼저 변수를 지우고 Claude Code를 재시작한 뒤, 터미널에서 \`grok login\`을 실행하세요.`,
+    };
+  }
+  // Only a value that names one place: a relative one would be looked up in this process's folder, not in grok's. The path
+  // is the one grok opens (Windows drops a trailing dot or space); with such a value the folder argument is not used.
+  if (name === 'GROK_AUTH_PATH' && !grokHomeDependsOnFolder(raw, platform) && isFolder(grokAuthPath(env, '', platform) ?? raw)) {
+    return {
+      fixFirst: true,
+      text: '`GROK_AUTH_PATH` 변수가 파일이 아니라 폴더를 가리켜 `grok login`도 세션을 저장하지 못합니다 — 파일 경로로 고치거나 '
+        + '변수를 지운 뒤 Claude Code를 재시작하세요.',
+    };
+  }
+  // Trimmed first, as in grokHomeNote: a space in front makes an absolute path relative, and the space is then what to fix.
+  const padded = raw !== raw.trim();
+  const fix = grokHomeDependsOnFolder(raw.trim(), platform)
+    ? `값이 ${padded ? '앞이나 끝에 공백이 있고 ' : ''}grok이 실행되는 폴더에 따라 달라집니다 — 폴더마다 다른 자리를 쓰려는 것이 아니면 먼저 절대 경로로 고치고`
+    : padded ? '값의 앞이나 끝에 공백이 있습니다 — 의도한 것이 아니면 먼저 값을 고치고' : undefined;
+  if (fix) {
+    return {
+      fixFirst: true,
+      text: `세션 파일의 자리를 정하는 \`${name}\` 변수의 ${fix} Claude Code를 재시작한 뒤, 이 변수를 같은 값으로 설정한 터미널에서 `
+        + '`grok login`을 실행하세요.',
+    };
+  }
+  return {
+    fixFirst: false,
+    text: `세션 파일의 자리를 \`${name}\` 변수가 정하므로, 이 변수를 같은 값으로 설정한 터미널에서 \`grok login\`을 실행한 뒤 다시 시도하세요 — `
+      + '변수 없이 한 로그인은 다른 자리에 저장되어 쓰이지 않습니다.',
+  };
+}
+
+function isFolder(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
 function whitespaceKinds(s: string): string {
   const kinds = new Set<string>();
   for (const ch of s) {
@@ -235,9 +292,11 @@ export function grokHomeNote(env: NodeJS.ProcessEnv, baseDir: string | undefined
   // A110: with GROK_AUTH_PATH the home does not decide the session, so nothing about it explains a missing one. A value that
   // depends on the folder gets the note a relative GROK_HOME gets: whose answer this is.
   if (env.GROK_AUTH_PATH) {
-    return baseDir !== undefined && sessionFileDependsOnFolder(env, platform)
-      ? `GROK_AUTH_PATH('${env.GROK_AUTH_PATH}')는 상대 경로라 grok이 실행되는 작업 폴더에 따라 달라지고, ~도 풀리지 않습니다. 이 답은 `
-        + `${grokAuthPath(env, baseDir, platform)} 기준입니다 — 절대 경로(Windows는 드라이브 문자부터)로 설정하세요.`
+    // Without its whitespace, as for GROK_HOME below: where that is the thing to fix, signInAdvice in the message says so (A122).
+    const named = env.GROK_AUTH_PATH.trim();
+    return baseDir !== undefined && named !== '' && grokHomeDependsOnFolder(named, platform)
+      ? `GROK_AUTH_PATH('${env.GROK_AUTH_PATH}')는 상대 경로라(Windows에서는 \\auth.json처럼 드라이브 없이 루트부터 쓴 경로도) grok이 실행되는 작업 폴더에 따라 달라지고, ~도 풀리지 않습니다. 이 답은 `
+        + `${grokAuthPath(env, baseDir, platform)} 기준입니다 — 폴더마다 다른 파일을 의도한 게 아니라면 절대 경로(Windows는 드라이브 문자부터)로 설정하세요.`
       : undefined;
   }
   if (!raw) return undefined;

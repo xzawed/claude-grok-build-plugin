@@ -11,9 +11,10 @@ Do **not** skip safety: no auto-commit, no destructive bulk work, no forcing API
 ## Step 1 — Ready?
 
 Prefer **`grok_build_status`** with the absolute `cwd` of the current project (or `grok_auth_check` with
-that `cwd` if status is unavailable). If it carries **`grokHomeNote`**, show it: `GROK_HOME` depends on the
-folder, so the Step 4 sample folder may have a grok home of its own and may not be signed in — or `GROK_HOME` has
-whitespace at either end, which grok keeps: fix the variable and restart Claude Code before logging in again.
+that `cwd` if status is unavailable). If it carries **`grokHomeNote`**, show it: `GROK_HOME` or
+`GROK_AUTH_PATH` (the note names which) depends on the folder, so the Step 4 sample folder may look for its session
+elsewhere and may not be signed in — or `GROK_HOME` has whitespace at either end, which grok keeps: they do
+what the note says and restart Claude Code before logging in again.
 
 - If neither tool is available, the server did not start: stop and follow `/grok:setup` ("If the grok tools are
   missing").

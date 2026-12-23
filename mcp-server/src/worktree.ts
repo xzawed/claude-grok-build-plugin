@@ -317,15 +317,13 @@ function filesUnder(dir: string, prefix: string): string[] {
 
 const isRealDirectory = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
-/** On a branch without a commit yet (`git checkout --orphan`, a new repository). Any other failure to read HEAD throws. */
+/**
+ * On a branch without a commit yet (`git checkout --orphan`, a new repository). Read from what git says, not from a failure: a
+ * git killed from outside exits 1 on win32, as `rev-parse --quiet` does for such a branch (measured). Throws when git cannot answer.
+ */
 async function isUnborn(worktreePath: string, capture: GitCapture): Promise<boolean> {
-  try {
-    await capture(['-C', worktreePath, 'rev-parse', '--verify', '--quiet', 'HEAD']);
-    return false;
-  } catch (e) {
-    if ((e as { code?: unknown }).code === 1) return true; // git's quiet "no such revision"; a fatal error is 128, a timeout has no code
-    throw e;
-  }
+  const { stdout } = await capture(['-C', worktreePath, 'status', '--porcelain=v2', '--branch', '-uno', '--ignore-submodules=all']);
+  return /^# branch\.oid \(initial\)$/m.test(stdout);
 }
 
 /**

@@ -23357,13 +23357,8 @@ function filesUnder(dir, prefix) {
 }
 var isRealDirectory = (path) => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 async function isUnborn(worktreePath, capture) {
-  try {
-    await capture(["-C", worktreePath, "rev-parse", "--verify", "--quiet", "HEAD"]);
-    return false;
-  } catch (e) {
-    if (e.code === 1) return true;
-    throw e;
-  }
+  const { stdout } = await capture(["-C", worktreePath, "status", "--porcelain=v2", "--branch", "-uno", "--ignore-submodules=all"]);
+  return /^# branch\.oid \(initial\)$/m.test(stdout);
 }
 async function submodulePaths(worktreePath, capture) {
   if (await isUnborn(worktreePath, capture)) return [];

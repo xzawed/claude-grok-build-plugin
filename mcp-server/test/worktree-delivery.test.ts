@@ -320,11 +320,13 @@ describe('a branch without a commit (git checkout --orphan) in the worktree — 
     expect(existsSync(wt)).toBe(false);
   });
 
-  it('a HEAD git could not read in time is not a branch without a commit: remove refuses', async () => {
+  // MEASURED 2026-12-23, win32: a git our timeout killed rejects with code null, one killed from outside with code 1 — the
+  // code `rev-parse --quiet` gives for a branch without a commit.
+  it.each([null, 1])('a git that died (code %s) is not a branch without a commit: remove refuses', async (code) => {
     repo = newRepo(join(root, 'repo'), { 'a.txt': 'a\n' });
     addWorktree();
     const captureGit = async (args: string[], opts?: { env?: NodeJS.ProcessEnv }): ReturnType<typeof runGitBounded> => {
-      if (args.includes('rev-parse')) throw Object.assign(new Error('Command failed'), { killed: true, code: null });
+      if (args.includes('rev-parse') || args.includes('--branch')) throw Object.assign(new Error('Command failed'), { code });
       return runGitBounded(args, undefined, opts?.env);
     };
     expect(await removeGrokWorktree(repo, wt, { baseDir, captureGit })).toMatchObject({ ok: false });

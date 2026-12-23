@@ -202,6 +202,8 @@ export async function createDelegationWorktree(cwd: string, deps: WorktreeDeps =
   } catch (e) {
     const runGit = deps.runGit ?? defaultRunGit;
     try { await runGit(['-C', cwd, 'worktree', 'remove', '--force', path], GIT_BULK_TIMEOUT_MS); } catch { /* listed by grok_build_worktree */ }
+    // A remove that failed after the folder was gone leaves its registration, and with it the branch (FOUND BY BUGBOT).
+    try { await runGit(['-C', cwd, 'worktree', 'prune']); } catch { /* best effort */ }
     try { await runGit(['-C', cwd, 'branch', '-d', `grok/${basename(path)}`]); } catch { /* best effort */ }
     if (!existsSync(path)) throw e;
     throw new Error(`${e instanceof Error ? e.message : String(e)}; 만든 worktree를 치우지 못했습니다: ${path}`);

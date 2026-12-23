@@ -23242,8 +23242,9 @@ var Flight = class _Flight {
   static inFlight = /* @__PURE__ */ new Set();
   roots = /* @__PURE__ */ new Map();
   session;
+  continuing = false;
   started = false;
-  /** The runs seen beside this one, by the root they shared, and those of the same session. */
+  /** The runs seen beside this one, by the root they shared, and those whose writes this one's session record may hold. */
   beside = /* @__PURE__ */ new Map();
   sameSession = /* @__PURE__ */ new Set();
   sharedRoots;
@@ -23254,13 +23255,18 @@ var Flight = class _Flight {
     this.roots.set(folder, root);
     _Flight.inFlight.add(this);
     for (const other of _Flight.inFlight) {
-      if (other === this || other.sharedRoots !== void 0) continue;
+      if (other === this || other.stopped) continue;
       for (const theirs of other.roots.values()) {
         if (!touches(root, theirs)) continue;
         this.mark(root, other);
         other.mark(theirs, this);
+        if (other.continuing) this.sameSession.add(other);
       }
     }
+  }
+  /** Its last git reading is done, so its grok writes no more. */
+  get stopped() {
+    return this.sharedRoots !== void 0;
   }
   mark(root, other) {
     const marked = this.beside.get(root) ?? /* @__PURE__ */ new Set();
@@ -23268,14 +23274,26 @@ var Flight = class _Flight {
   }
   /**
    * Call before the spawn. Two resumes of one session append to one record (FOUND BY GROK reviewing A108), so neither can say
-   * which writes in it are its own. Two forks of it are two sessions; a fork copies what the original held when it started.
+   * which writes in it are its own. A fork writes to a record of its own, so it puts nothing in another's (FOUND BY BUGBOT) —
+   * but it copies what the original held when it started, a resume's writes included.
    */
   resumes(id, fork) {
     this.session = { id, fork };
     for (const other of _Flight.inFlight) {
-      if (other === this || other.session?.id !== id || fork && other.session.fork) continue;
-      this.sameSession.add(other);
-      other.sameSession.add(this);
+      if (other === this || other.session?.id !== id) continue;
+      if (!other.session.fork && !other.stopped) this.sameSession.add(other);
+      if (!fork) other.sameSession.add(this);
+    }
+  }
+  /**
+   * Call before the spawn of a continue that does not fork. grok names the session it picked only at the end, so it may be the
+   * one of any run beside it (FOUND BY BUGBOT). Its own record is never read: there is no telling where its part begins.
+   */
+  continues() {
+    this.continuing = true;
+    const mine = [...this.roots.values()];
+    for (const other of _Flight.inFlight) {
+      if (other !== this && [...other.roots.values()].some((theirs) => mine.some((root) => touches(root, theirs)))) other.sameSession.add(this);
     }
   }
   /** Whether grok ran: true just before the spawn, false again when it never started. A call that ran nothing is no other run. */
@@ -23299,7 +23317,7 @@ var Flight = class _Flight {
     const root = this.roots.get(folder);
     return root !== void 0 && this.sharedRoots?.has(root) === true;
   }
-  /** Whether another grok continued the same session before `end`. */
+  /** Whether another grok continued the same session, or may have, before `end`. */
   get sharesSession() {
     return this.sharedSession === true;
   }
@@ -23469,6 +23487,10 @@ async function createDelegationWorktree(cwd, deps = {}) {
     const runGit = deps.runGit ?? defaultRunGit;
     try {
       await runGit(["-C", cwd, "worktree", "remove", "--force", path], GIT_BULK_TIMEOUT_MS);
+    } catch {
+    }
+    try {
+      await runGit(["-C", cwd, "worktree", "prune"]);
     } catch {
     }
     try {
@@ -26111,6 +26133,7 @@ async function runInFlight(mode, input, deps, flight) {
     ...options.extraArgs
   ];
   if (input.resumeSessionId !== void 0) flight.resumes(input.resumeSessionId, input.forkSession === true);
+  else if (input.continueSession && input.forkSession !== true) flight.continues();
   const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
   const spawnedAt = Date.now();
   flight.ran(true);
@@ -26165,7 +26188,7 @@ async function runInFlight(mode, input, deps, flight) {
     record: record2,
     otherRun: otherRun !== void 0
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
-  const mixedRecord = flight.sharesSession && record2 !== void 0 && record2.writes.length > 0 ? "\u26A0\uFE0F \uAC19\uC740 \uC138\uC158\uC744 \uC774\uC5B4 \uAC04 \uB2E4\uB978 \uC2E4\uD589\uC774 \uD568\uAED8 \uB3CC\uC558\uC2B5\uB2C8\uB2E4 \u2014 filesWritten\uC5D0 \uADF8 \uC2E4\uD589\uC758 \uC4F0\uAE30\uAC00 \uC11E\uC600\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : void 0;
+  const mixedRecord = flight.sharesSession && record2 !== void 0 && record2.writes.length > 0 ? "\u26A0\uFE0F \uAC19\uC740 \uC138\uC158\uC744 \uC774\uC5B4 \uAC14\uAC70\uB098 \uC774\uC5B4 \uAC14\uC744 \uC218 \uC788\uB294 \uB2E4\uB978 \uC2E4\uD589\uC774 \uD568\uAED8 \uB3CC\uC558\uC2B5\uB2C8\uB2E4 \u2014 filesWritten\uC5D0 \uADF8 \uC2E4\uD589\uC758 \uC4F0\uAE30\uAC00 \uC11E\uC600\uC744 \uC218 \uC788\uC2B5\uB2C8\uB2E4." : void 0;
   const classified = [otherRun, mixedRecord].reduce(
     (res, note) => note === void 0 ? res : { ...res, message: joinMessage(res.message, note) },
     measured

@@ -299,8 +299,25 @@ describe('A108 — which readings another run can be in', () => {
       expect(a.sharedIn(root)).toBe(false);
       expect(a.sharesSession).toBe(true);
       b.end();
-      // a's grok had stopped before b's first reading.
+      // a's grok had stopped before b's first reading, and before b's part of the record began (FOUND BY GROK).
       expect(b.sharedIn(root)).toBe(false);
+      expect(b.sharesSession).toBe(false);
+    } finally { a.end(); b.end(); }
+  });
+
+  // FOUND BY GROK: a continue that starts between the last git reading and the reading of the record was seen by nobody.
+  it.each([
+    ['before the other enters', (a: Flight, b: Flight) => { b.enter(root); b.continues(); b.ran(true); a.enter(root); a.ran(true); a.treeRead(); }, true],
+    ['after the other\'s git reading', (a: Flight, b: Flight) => { a.enter(root); a.ran(true); a.treeRead(); b.enter(root); b.continues(); b.ran(true); }, true],
+    ['in another folder', (a: Flight, b: Flight) => { a.enter(root); a.ran(true); b.enter(`${root}-2`); b.continues(); b.ran(true); a.treeRead(); }, false],
+    ['without ever running', (a: Flight, b: Flight) => { a.enter(root); a.ran(true); b.enter(root); b.continues(); a.treeRead(); }, false],
+    ['after the other\'s end', (a: Flight, b: Flight) => { a.enter(root); a.ran(true); a.end(); b.enter(root); b.continues(); b.ran(true); }, false],
+  ])('a continue that starts %s', (_when, order, shares) => {
+    const [a, b] = [new Flight(), new Flight()];
+    try {
+      order(a, b);
+      a.end();
+      expect(a.sharesSession).toBe(shares);
     } finally { a.end(); b.end(); }
   });
 });
@@ -405,6 +422,59 @@ describe('A108 — two resumes of one session share one record', () => {
     expect(plan.message).toContain('filesWritten');
   });
 
+  // FOUND BY BUGBOT on PR #272: a continue names its session only when it ends, so it was never taken for the same one.
+  it.each([['starts first', true], ['starts second', false]])('a continue beside it may have continued the same session: it %s', async (_when, first) => {
+    const repo = newRepo({ 'a.txt': 'a\n' });
+    const { env, updates } = session(repo);
+    const both = together(2); const wrote = together(2);
+    const plan = () => start(repo, { plan: true, resumeSessionId: ID }, async () => { await both(); await wrote(); }, { env });
+    const cont = () => start(repo, { continueSession: true }, async () => {
+      await both(); const f = put(join(repo, 'n.txt'), 'n\n'); appendFileSync(updates, `${recordedWrite('c1', f)}\n`); await wrote();
+    }, { env });
+    const rs = await Promise.all(first ? [cont(), plan()] : [plan(), cont()]);
+    const r = rs[first ? 1 : 0];
+    expect(r.filesWritten).toHaveLength(1);
+    expect(r.planWroteFiles).toBeUndefined();
+    expect(r.message).toContain('같은 세션');
+  });
+  it('a continue in another repository, or one that forks, is another session', async () => {
+    const repo = newRepo({ 'a.txt': 'a\n' });
+    const other = join(root, 'other'); execFileSync('git', ['clone', '-q', repo, other]);
+    const { env, updates } = session(repo);
+    for (const [dir, over] of [[other, { continueSession: true }], [repo, { continueSession: true, forkSession: true }]] as const) {
+      writeFileSync(updates, ''); rmSync(join(repo, 'n.txt'), { force: true });
+      const both = together(2);
+      const [plan] = await Promise.all([
+        start(repo, { plan: true, resumeSessionId: ID }, async () => { const f = put(join(repo, 'n.txt'), 'n\n'); appendFileSync(updates, `${recordedWrite('c1', f)}\n`); await both(); }, { env }),
+        start(dir, over, both, { env }),
+      ]);
+      expect(plan.planWroteFiles).toBe(true);
+      expect(plan.message).not.toContain('같은 세션');
+    }
+  });
+
+  // FOUND BY BUGBOT on PR #272: the fork writes to its own record, so the resumed session's record holds no write of it. The
+  // other way round it can: a fork copies what the original held when it started.
+  it('a fork beside a resume: the resume\'s record is its own, the fork\'s may hold the resume\'s writes', async () => {
+    const repo = newRepo({ 'a.txt': 'a\n' });
+    const { env, updates } = session(repo);
+    const both = together(2); const wrote = together(2);
+    const [plan, fork] = await Promise.all([
+      start(repo, { plan: true, resumeSessionId: ID }, async () => { await both(); const f = put(join(repo, 'n.txt'), 'n\n'); appendFileSync(updates, `${recordedWrite('c1', f)}\n`); await wrote(); }, { env }),
+      start(repo, { resumeSessionId: ID, forkSession: true }, async () => {}, {
+        env, spawn: async (args) => {
+          await both(); await wrote();
+          put(join(dirname(dirname(updates)), args[args.indexOf('--session-id') + 1], 'updates.jsonl'), readFileSync(updates, 'utf8'));
+          return { code: 0, stdout: ENVELOPE, stderr: '', timedOut: false };
+        },
+      }),
+    ]);
+    expect(plan.planWroteFiles).toBe(true);
+    expect(plan.message).not.toContain('같은 세션');
+    expect(fork.filesWritten).toHaveLength(1);
+    expect(fork.message).toContain('같은 세션');
+  });
+
   it('two forks of one session are two sessions', async () => {
     const repo = newRepo({ 'a.txt': 'a\n' });
     const { env, updates } = session(repo);
@@ -488,6 +558,19 @@ describe('A109 — the auth check asks about the same depth grok will run at', (
     for (const dir of [join(repo, 'gen', 'out'), join(repo, 'half', 'out'), join(repo, 'j', 'b'), repo]) {
       expect(segmentsInRepo(dir)).toEqual(git(dir, 'rev-parse', '--show-prefix').trim().split('/').filter(Boolean));
     }
+  });
+
+  // FOUND BY BUGBOT on PR #272: a git killed late in `worktree remove` leaves the registration and the branch, unsaid.
+  it('a remove that failed after the folder was gone leaves no registration and no branch', async () => {
+    const repo = newRepo({ 'docs': 'a file\n' });
+    rmSync(join(repo, 'docs')); mkdirSync(join(repo, 'docs'));
+    const runGit = async (args: string[]) => {
+      if (args.includes('remove')) { rmSync(args[args.length - 1], { recursive: true, force: true }); throw new Error('killed'); }
+      execFileSync('git', args, { stdio: 'ignore' });
+    };
+    await expect(createDelegationWorktree(join(repo, 'docs'), { baseDir: join(root, 'wts'), runGit })).rejects.toThrow('폴더가 아닌 것');
+    expect(git(repo, 'worktree', 'list', '--porcelain')).not.toContain('grok-');
+    expect(git(repo, 'branch', '--list', 'grok/*')).toBe('');
   });
 
   it('a worktree that could not be cleared away is named', async () => {

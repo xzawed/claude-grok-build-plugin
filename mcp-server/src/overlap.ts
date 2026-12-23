@@ -40,13 +40,14 @@ export function repoRootOf(folder: string): string {
 /** A repository inside another (a submodule, a nested clone) shows in the outer one's status, so either direction counts. */
 const touches = (a: string, b: string): boolean => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 
-/** One run's part in the list. Order: `enter` (each folder), `resumes`, `ran`, `treeRead`, `end`, then ask. */
+/** One run's part in the list. Order: `enter` (each folder), `resumes` or `continues`, `ran`, `treeRead`, `end`, then ask. */
 export class Flight {
   private static readonly inFlight = new Set<Flight>();
   private readonly roots = new Map<string, string>();
   private session: { id: string; fork: boolean } | undefined;
+  private continuing = false;
   private started = false;
-  /** The runs seen beside this one, by the root they shared, and those of the same session. */
+  /** The runs seen beside this one, by the root they shared, and those whose writes this one's session record may hold. */
   private readonly beside = new Map<string, Set<Flight>>();
   private readonly sameSession = new Set<Flight>();
   private sharedRoots: Set<string> | undefined;
@@ -58,14 +59,20 @@ export class Flight {
     this.roots.set(folder, root);
     Flight.inFlight.add(this);
     for (const other of Flight.inFlight) {
-      // One whose last git reading is done has stopped its grok: it is in neither reading of this one.
-      if (other === this || other.sharedRoots !== undefined) continue;
+      // One whose grok has stopped is in neither reading of this one.
+      if (other === this || other.stopped) continue;
       for (const theirs of other.roots.values()) {
         if (!touches(root, theirs)) continue;
         this.mark(root, other);
         other.mark(theirs, this);
+        if (other.continuing) this.sameSession.add(other);
       }
     }
+  }
+
+  /** Its last git reading is done, so its grok writes no more. */
+  private get stopped(): boolean {
+    return this.sharedRoots !== undefined;
   }
 
   private mark(root: string, other: Flight): void {
@@ -75,14 +82,28 @@ export class Flight {
 
   /**
    * Call before the spawn. Two resumes of one session append to one record (FOUND BY GROK reviewing A108), so neither can say
-   * which writes in it are its own. Two forks of it are two sessions; a fork copies what the original held when it started.
+   * which writes in it are its own. A fork writes to a record of its own, so it puts nothing in another's (FOUND BY BUGBOT) —
+   * but it copies what the original held when it started, a resume's writes included.
    */
   resumes(id: string, fork: boolean): void {
     this.session = { id, fork };
     for (const other of Flight.inFlight) {
-      if (other === this || other.session?.id !== id || (fork && other.session.fork)) continue;
-      this.sameSession.add(other);
-      other.sameSession.add(this);
+      if (other === this || other.session?.id !== id) continue;
+      if (!other.session.fork && !other.stopped) this.sameSession.add(other);
+      if (!fork) other.sameSession.add(this);
+    }
+  }
+
+  /**
+   * Call before the spawn of a continue that does not fork. grok names the session it picked only at the end, so it may be the
+   * one of any run beside it (FOUND BY BUGBOT). Its own record is never read: there is no telling where its part begins.
+   */
+  continues(): void {
+    this.continuing = true;
+    const mine = [...this.roots.values()];
+    // Not `beside`: one that has read git but not yet its record is still in flight (FOUND BY GROK).
+    for (const other of Flight.inFlight) {
+      if (other !== this && [...other.roots.values()].some((theirs) => mine.some((root) => touches(root, theirs)))) other.sameSession.add(this);
     }
   }
 
@@ -110,7 +131,7 @@ export class Flight {
     return root !== undefined && this.sharedRoots?.has(root) === true;
   }
 
-  /** Whether another grok continued the same session before `end`. */
+  /** Whether another grok continued the same session, or may have, before `end`. */
   get sharesSession(): boolean {
     return this.sharedSession === true;
   }

@@ -3304,6 +3304,7 @@ async function runInFlight(
   // Design 2026-12-21 §6.1: where this run's part of its session record will start — the sizes are read now, before grok
   // appends.
   if (input.resumeSessionId !== undefined) flight.resumes(input.resumeSessionId, input.forkSession === true);
+  else if (input.continueSession && input.forkSession !== true) flight.continues();
   const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
 
   const spawnedAt = Date.now();
@@ -3367,7 +3368,7 @@ async function runInFlight(
     otherRun: otherRun !== undefined,
   }), { committed, planWroteFiles, moved, worktreePath, plan: input.plan === true });
   const mixedRecord = flight.sharesSession && record !== undefined && record.writes.length > 0
-    ? '⚠️ 같은 세션을 이어 간 다른 실행이 함께 돌았습니다 — filesWritten에 그 실행의 쓰기가 섞였을 수 있습니다.'
+    ? '⚠️ 같은 세션을 이어 갔거나 이어 갔을 수 있는 다른 실행이 함께 돌았습니다 — filesWritten에 그 실행의 쓰기가 섞였을 수 있습니다.'
     : undefined;
   const classified = [otherRun, mixedRecord].reduce<DelegateResult>(
     (res, note) => (note === undefined ? res : { ...res, message: joinMessage(res.message, note) }), measured);

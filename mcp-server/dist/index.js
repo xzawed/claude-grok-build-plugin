@@ -22381,7 +22381,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.69";
+  return "0.2.70";
 }
 
 // src/auth.ts
@@ -22986,7 +22986,8 @@ function buildUsageInsights(s) {
     };
   }
   const completed = s.byStatus.completed;
-  const successRatePct = Math.round(completed / s.total * 1e3) / 10;
+  const judged = s.total - s.byStatus.cancelled;
+  const successRatePct = judged > 0 ? Math.round(completed / judged * 1e3) / 10 : null;
   const subscriptionBillingPct = Math.round(s.byBilling.subscription / s.total * 1e3) / 10;
   const tips = [];
   if (s.byBilling.metered_api > 0 && s.byBilling.metered_api === s.total) {
@@ -22994,7 +22995,7 @@ function buildUsageInsights(s) {
   } else if (s.byBilling.metered_api > 0) {
     tips.push(`\uC885\uB7C9\uC81C \uC704\uC784 ${s.byBilling.metered_api}\uAC74\uC774 \uC788\uC2B5\uB2C8\uB2E4. \uAC00\uB2A5\uD558\uBA74 \uAD6C\uB3C5 \uBAA8\uB4DC\uB85C \uD1B5\uC77C\uD574 \uACFC\uAE08\uC744 \uB2E8\uC21C\uD654\uD558\uC138\uC694.`);
   }
-  if (successRatePct < 70) {
+  if (successRatePct !== null && successRatePct < 70) {
     tips.push("\uC131\uACF5\uB960\uC774 \uB0AE\uC2B5\uB2C8\uB2E4. \uBC94\uC704\uB97C \uC904\uC774\uAC70\uB098 `/grok:plan` \uD6C4 \uC704\uC784, \uC704\uD5D8 \uC791\uC5C5\uC740 worktree:true\uB97C \uAD8C\uC7A5\uD569\uB2C8\uB2E4.");
   }
   if (s.counts.worktree === 0 && s.total >= 3) {
@@ -23010,7 +23011,7 @@ function buildUsageInsights(s) {
       "\uAD6C\uB3C5 \uC6CC\uCEE4\uB97C \uC798 \uC4F0\uACE0 \uC788\uC2B5\uB2C8\uB2E4. \uC774\uC5B4\uC11C \uC791\uC5C5\uD560 \uB54C recent.sessionId\uB85C `resume`\uD558\uBA74 \uBA40\uD2F0\uD134 \uB9E5\uB77D\uC744 \uC774\uC5B4\uAC08 \uC218 \uC788\uC2B5\uB2C8\uB2E4."
     );
   }
-  const headline = `\uC704\uC784 ${s.total}\uAC74 \xB7 \uC131\uACF5\uB960 ${successRatePct}% \xB7 \uAD6C\uB3C5 \uACFC\uAE08 ${subscriptionBillingPct}%` + (s.byBilling.metered_api > 0 ? ` \xB7 \uC885\uB7C9\uC81C ${s.byBilling.metered_api}\uAC74` : "");
+  const headline = `\uC704\uC784 ${s.total}\uAC74 \xB7 ${successRatePct === null ? "\uBAA8\uB450 \uCDE8\uC18C\uB428" : `\uC131\uACF5\uB960 ${successRatePct}%`}${judged > 0 && s.byStatus.cancelled > 0 ? ` (\uCDE8\uC18C ${s.byStatus.cancelled}\uAC74 \uC81C\uC678)` : ""} \xB7 \uAD6C\uB3C5 \uACFC\uAE08 ${subscriptionBillingPct}%` + (s.byBilling.metered_api > 0 ? ` \xB7 \uC885\uB7C9\uC81C ${s.byBilling.metered_api}\uAC74` : "");
   return {
     successRatePct,
     subscriptionBillingPct,
@@ -23023,7 +23024,7 @@ function accumulate(summary, e) {
   else summary.byMode.unknown += 1;
   if (e.billing === "subscription" || e.billing === "metered_api") summary.byBilling[e.billing] += 1;
   else summary.byBilling.unknown += 1;
-  if (e.status === "completed" || e.status === "auth_error" || e.status === "timeout" || e.status === "grok_error") {
+  if (e.status === "completed" || e.status === "auth_error" || e.status === "timeout" || e.status === "grok_error" || e.status === "cancelled") {
     summary.byStatus[e.status] += 1;
   } else {
     summary.byStatus.unknown += 1;
@@ -23040,7 +23041,7 @@ function summarizeHistory(entries2, opts = {}) {
     total: filtered.length,
     byMode: { subscription: 0, api: 0, unknown: 0 },
     byBilling: { subscription: 0, metered_api: 0, unknown: 0 },
-    byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 },
+    byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 },
     counts: { plan: 0, check: 0, worktree: 0 },
     totalFilesChanged: 0
   };
@@ -24356,6 +24357,10 @@ var MAX_TIMEOUT_MS = 2147483647;
 var EXIT_GRACE_MS = 2e3;
 function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_MS, watch = {}) {
   return new Promise((resolve2) => {
+    if (watch.signal?.aborted) {
+      resolve2({ code: null, stdout: "", stderr: "", timedOut: false, stopped: true });
+      return;
+    }
     let signInStarted = false;
     let onSignIn = () => {
     };
@@ -24388,6 +24393,7 @@ function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_M
     let timedOut = false;
     let started = false;
     let settled = false;
+    let stopped = false;
     let exitCode;
     let grace;
     outPipe.setEncoding("utf8");
@@ -24413,7 +24419,8 @@ function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_M
       clearTimeout(timer);
       if (grace) clearTimeout(grace);
       signIn?.stop();
-      resolve2(signInStarted ? { ...result, signInStarted: true } : result);
+      watch.signal?.removeEventListener("abort", onAbort);
+      resolve2({ ...result, ...signInStarted ? { signInStarted: true } : {}, ...stopped ? { stopped: true } : {} });
     };
     const startGrace = (code) => {
       if (grace) return;
@@ -24431,12 +24438,20 @@ function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_M
       startGrace(null);
     }, Math.min(timeoutMs, MAX_TIMEOUT_MS));
     onSignIn = () => {
-      if (settled || signInStarted) return;
+      if (settled || signInStarted || stopped) return;
       signInStarted = true;
       clearTimeout(timer);
       killTree();
       startGrace(null);
     };
+    const onAbort = () => {
+      if (settled || timedOut || signInStarted || exitCode !== void 0) return;
+      stopped = true;
+      clearTimeout(timer);
+      killTree();
+      startGrace(null);
+    };
+    watch.signal?.addEventListener("abort", onAbort, { once: true });
     outPipe.on("data", (d) => {
       stdout = appendBounded(stdout, String(d), STDOUT_CAP_BYTES, "head");
     });
@@ -24458,14 +24473,14 @@ function spawnBounded(command, args, cwd, env, timeoutMs, graceMs = EXIT_GRACE_M
     });
   });
 }
-var defaultSpawn = (args, cwd, env, timeoutMs) => spawnBounded(
+var defaultSpawn = (args, cwd, env, timeoutMs, signal) => spawnBounded(
   "grok",
   args,
   cwd,
   env,
   timeoutMs,
   EXIT_GRACE_MS,
-  defaultSpawnWatch(env, cwd)
+  { ...defaultSpawnWatch(env, cwd), signal }
 );
 function defaultSpawnWatch(env, cwd) {
   try {
@@ -24924,6 +24939,17 @@ function classifySpawnResult(r, input, ctx) {
       ...ctx.record ? { partial: partialOf(ctx.record) } : {}
     });
   }
+  if (r.stopped) {
+    return handle({
+      status: "cancelled",
+      mode,
+      billing,
+      message: CANCELLED_RUN_MESSAGE,
+      filesChanged,
+      worktreePath,
+      ...ctx.record ? { partial: partialOf(ctx.record) } : {}
+    });
+  }
   let parsed;
   try {
     parsed = parseGrokResult(r.stdout);
@@ -25150,9 +25176,9 @@ function promptArgv(prompt) {
     return { ok: false, message: `\uAE34 \uD504\uB86C\uD504\uD2B8(${prompt.length}\uC790)\uB97C \uC784\uC2DC \uD30C\uC77C\uB85C grok\uC5D0 \uB118\uAE30\uC9C0 \uBABB\uD588\uC2B5\uB2C8\uB2E4: ${cause}` };
   }
 }
-async function spawnThenRemove(spawnFn, args, cwd, env, timeoutMs, promptDir) {
+async function spawnThenRemove(spawnFn, args, cwd, env, timeoutMs, promptDir, signal) {
   try {
-    return await spawnFn(args, cwd, env, timeoutMs);
+    return await spawnFn(args, cwd, env, timeoutMs, signal);
   } finally {
     if (promptDir) {
       try {
@@ -25800,6 +25826,7 @@ function changedIn(pairs) {
   }
   return unread ? void 0 : false;
 }
+var CANCELLED_RUN_MESSAGE = "\uD638\uCD9C\uC774 \uCDE8\uC18C\uB418\uC5B4 grok\uC744 \uBA48\uCDC4\uC2B5\uB2C8\uB2E4. \uADF8\uB54C\uAE4C\uC9C0 grok\uC774 \uC4F4 \uAC83\uC740 \uD3F4\uB354\uC5D0 \uADF8\uB300\uB85C \uC788\uC2B5\uB2C8\uB2E4.";
 async function runDelegate(mode, input, deps = {}) {
   const spawnFn = deps.spawn ?? defaultSpawn;
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
@@ -25808,24 +25835,24 @@ async function runDelegate(mode, input, deps = {}) {
   const dirExists = deps.dirExists ?? defaultDirExists;
   const billing = billingFor(mode);
   if (!isAbsolute2(input.cwd)) {
-    return { status: "grok_error", mode, billing, message: "cwd\uB294 \uC808\uB300 \uACBD\uB85C\uC5EC\uC57C \uD569\uB2C8\uB2E4." };
+    return { status: "grok_error", mode, billing, notStarted: true, message: "cwd\uB294 \uC808\uB300 \uACBD\uB85C\uC5EC\uC57C \uD569\uB2C8\uB2E4." };
   }
   const renamed = win32RenamedCwdMessage(input.cwd, deps.platform ?? process.platform, dirExists);
   if (renamed !== void 0) {
-    return { status: "grok_error", mode, billing, message: renamed };
+    return { status: "grok_error", mode, billing, notStarted: true, message: renamed };
   }
   if (!dirExists(input.cwd)) {
-    return { status: "grok_error", mode, billing, message: "cwd \uB514\uB809\uD1A0\uB9AC\uAC00 \uC874\uC7AC\uD558\uC9C0 \uC54A\uAC70\uB098 \uB514\uB809\uD1A0\uB9AC\uAC00 \uC544\uB2D9\uB2C8\uB2E4." };
+    return { status: "grok_error", mode, billing, notStarted: true, message: "cwd \uB514\uB809\uD1A0\uB9AC\uAC00 \uC874\uC7AC\uD558\uC9C0 \uC54A\uAC70\uB098 \uB514\uB809\uD1A0\uB9AC\uAC00 \uC544\uB2D9\uB2C8\uB2E4." };
   }
   const timeoutMs = input.timeoutMs ?? defaultTimeoutMs(input);
   const createWorktree = deps.createWorktree ?? ((c) => createGrokWorktree(c));
   const options = validateDelegateOptions(input);
   if (!options.ok) {
-    return { status: "grok_error", mode, billing, message: options.message };
+    return { status: "grok_error", mode, billing, notStarted: true, message: options.message };
   }
   let effectiveCwd = input.cwd;
   let worktreePath;
-  if (input.worktree) {
+  if (input.worktree && !deps.signal?.aborted) {
     try {
       worktreePath = await createWorktree(input.cwd);
       effectiveCwd = worktreePath;
@@ -25835,6 +25862,7 @@ async function runDelegate(mode, input, deps = {}) {
         status: "grok_error",
         mode,
         billing,
+        notStarted: true,
         message: `worktree \uC0DD\uC131\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4 (${cause}) \u2014 cwd\uAC00 \uCEE4\uBC0B\uC774 \uC788\uB294 git \uC800\uC7A5\uC18C\uC778\uC9C0 \uD655\uC778\uD558\uC138\uC694.`
       };
     }
@@ -25849,9 +25877,12 @@ async function runDelegate(mode, input, deps = {}) {
   const env = buildGrokEnv(mode, deps.env ?? process.env);
   const prompt = input.check ? `${input.prompt}${VERIFY_PROMPT_SUFFIX}` : `${input.prompt}${NO_COMMIT_PROMPT_SUFFIX}`;
   const mintedSessionId = input.resumeSessionId === void 0 && !input.continueSession || input.forkSession === true ? randomUUID() : void 0;
+  if (deps.signal?.aborted) {
+    return { status: "cancelled", mode, billing, notStarted: true, message: "grok\uC744 \uC2DC\uC791\uD558\uAE30 \uC804\uC5D0 \uD638\uCD9C\uC774 \uCDE8\uC18C\uB410\uC2B5\uB2C8\uB2E4.", worktreePath };
+  }
   const promptArgs = promptArgv(prompt);
   if (!promptArgs.ok) {
-    return { status: "grok_error", mode, billing, message: promptArgs.message, worktreePath };
+    return { status: "grok_error", mode, billing, notStarted: true, message: promptArgs.message, worktreePath };
   }
   const offloadsBefore = mayBeCut(prompt) ? offloadSnapshot(mintedSessionId, input.resumeSessionId, sessionsIndex, input.forkSession === true) : void 0;
   const args = [
@@ -25871,12 +25902,13 @@ async function runDelegate(mode, input, deps = {}) {
   ];
   const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
   const spawnedAt = Date.now();
-  const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir);
+  const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir, deps.signal);
   if (r.spawnError) {
     return {
       status: "grok_error",
       mode,
       billing,
+      notStarted: true,
       message: startFailureMessage(effectiveCwd, r.stderr),
       rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || void 0,
       worktreePath
@@ -26515,7 +26547,10 @@ async function runGrokCli(mode, args, deps, opts = {}) {
   const promptRun = parse2.printsAndExits ? void 0 : promptRunOf(args, parse2);
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
   const beforeFiles = promptRun ? await gitChangedFiles(cwd) : void 0;
-  const r = await deps.spawn(["--no-auto-update", ...args], cwd, env, timeoutMs);
+  if (opts.signal?.aborted) {
+    return { status: "cancelled", exitCode: null, cwd, mode, billing, message: "grok\uC744 \uC2DC\uC791\uD558\uAE30 \uC804\uC5D0 \uD638\uCD9C\uC774 \uCDE8\uC18C\uB410\uC2B5\uB2C8\uB2E4." };
+  }
+  const r = await deps.spawn(["--no-auto-update", ...args], cwd, env, timeoutMs, opts.signal);
   opts.onOutput?.(r.stdout ?? "", r.stderr ?? "", r.cutShort === true);
   const changed = beforeFiles ? { promptRun: true, filesChanged: diffChangedFiles(beforeFiles, await gitChangedFiles(cwd)) } : {};
   if (r.spawnError) {
@@ -26548,6 +26583,19 @@ async function runGrokCli(mode, args, deps, opts = {}) {
       ...clipStdout(r.stdout, keep, maxChars, true),
       stderrTail: (r.stderr || "").slice(-1e3),
       message: `grok \uBA85\uB839\uC774 ${Math.round(timeoutMs / 1e3)}\uCD08 \uB0B4\uC5D0 \uB05D\uB098\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4.`
+    };
+  }
+  if (r.stopped) {
+    return {
+      status: "cancelled",
+      exitCode: null,
+      cwd,
+      mode,
+      billing,
+      ...changed,
+      ...clipStdout(r.stdout, keep, maxChars, true),
+      stderrTail: (r.stderr || "").slice(-1e3),
+      message: CANCELLED_RUN_MESSAGE
     };
   }
   const cancelled = r.code === 0 && detectCancelledConfirmation(r.stdout, r.stderr);
@@ -27719,7 +27767,7 @@ async function readGrokSessions(run, mode, input) {
 // src/server.ts
 var defaultServerDeps = {
   checkAuth: (mode, baseDir) => checkAuth(mode, defaultAuthDeps(), baseDir),
-  runDelegate: (mode, input) => runDelegate(mode, input),
+  runDelegate: (mode, input, signal) => runDelegate(mode, input, { signal }),
   recordDelegation,
   readHistory: () => readHistory(),
   summarizeHistory,
@@ -27744,7 +27792,8 @@ var json = (value, isError) => ({
 var CLI_STATUS_TO_DELEGATE = {
   ok: "completed",
   timeout: "timeout",
-  error: "grok_error"
+  error: "grok_error",
+  cancelled: "cancelled"
 };
 var GROK_CLI_MAX_ARGS = 256;
 var INSIDE_WORKER_REFUSAL = {
@@ -27772,6 +27821,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       return void 0;
     }
   };
+  const cliFor = (signal) => (m, args, opts2) => deps.runGrokCli(m, args, { ...opts2, signal });
   server.registerTool(
     "grok_auth_check",
     {
@@ -27811,7 +27861,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       return void 0;
     }
   };
-  const runAndRecord = async (input) => {
+  const runAndRecord = async (input, signal) => {
     const base = input.worktree ? newWorktreeStandIn() : folderOf(input.cwd);
     const pre = deps.checkAuth(mode, base);
     if (!pre.ok) {
@@ -27826,8 +27876,8 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
     }
     const caveat = caveatFor(mode, base);
     const t0 = deps.now();
-    const { credentialRefused, ...result } = await deps.runDelegate(mode, input);
-    deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
+    const { credentialRefused, notStarted, ...result } = await deps.runDelegate(mode, input, signal);
+    if (!notStarted) deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
     const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
     const note = !caveat ? void 0 : result.paymentRequired === true ? PAYMENT_CAVEAT_NOTE : result.rateLimited === true ? RATE_LIMIT_CAVEAT_NOTE : result.status === "auth_error" && credentialRefused === true ? AUTH_CAVEAT_NOTE : void 0;
     const mediaNote2 = caveat && input.allowMedia === true && result.status !== "auth_error" ? MEDIA_CAVEAT_NOTE : void 0;
@@ -27865,7 +27915,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       fork_session,
       disable_web_search,
       allow_media
-    }) => runAndRecord({
+    }, ctx) => runAndRecord({
       prompt,
       cwd,
       timeoutMs: timeout_ms,
@@ -27880,7 +27930,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       forkSession: fork_session,
       disableWebSearch: disable_web_search,
       allowMedia: allow_media
-    })
+    }, ctx.mcpReq.signal)
   );
   server.registerTool(
     "grok_build_plan",
@@ -27919,7 +27969,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       continue: cont,
       max_turns,
       fork_session
-    }) => runAndRecord({
+    }, ctx) => runAndRecord({
       prompt,
       cwd,
       timeoutMs: timeout_ms,
@@ -27933,7 +27983,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       continueSession: cont,
       maxTurns: max_turns,
       forkSession: fork_session
-    })
+    }, ctx.mcpReq.signal)
   );
   server.registerTool(
     "grok_build_verify",
@@ -27965,7 +28015,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       fork_session,
       disable_web_search,
       allow_media
-    }) => runAndRecord({
+    }, ctx) => runAndRecord({
       prompt,
       cwd,
       timeoutMs: timeout_ms,
@@ -27981,7 +28031,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       forkSession: fork_session,
       disableWebSearch: disable_web_search,
       allowMedia: allow_media
-    })
+    }, ctx.mcpReq.signal)
   );
   server.registerTool(
     "grok_build_usage",
@@ -27994,7 +28044,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         turn: number2().int().positive().optional().describe("With session_id: that turn's numbers only.")
       }).strict()
     },
-    async ({ cwd, limit, session_id, turn }) => {
+    async ({ cwd, limit, session_id, turn }, ctx) => {
       if (session_id === void 0) {
         if (turn !== void 0) return json({ ok: false, message: "turn\uC740 session_id\uC640 \uD568\uAED8\uB9CC \uC501\uB2C8\uB2E4." }, true);
         return json(deps.summarizeHistory(deps.readHistory(), { cwd, limit }), false);
@@ -28003,7 +28053,7 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
       if (!isSessionId(session_id)) {
         return json({ ok: false, message: "session_id\uB294 \uC138\uC158 UUID\uC5EC\uC57C \uD569\uB2C8\uB2E4(\uC608: \uC704\uC784 \uACB0\uACFC\uC758 sessionId, grok_build_sessions\uAC00 \uB3CC\uB824\uC900 id)." }, true);
       }
-      const result = await readSessionUsage(deps.runGrokCli, mode, { sessionId: session_id, turn, cwd });
+      const result = await readSessionUsage(cliFor(ctx.mcpReq.signal), mode, { sessionId: session_id, turn, cwd });
       return json(result, !result.ok);
     }
   );
@@ -28035,12 +28085,12 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         force: boolean2().optional().describe("remove only: delete even though the worktree still holds uncommitted work, or its repository cannot be found. This plugin never commits, so that work cannot be recovered \u2014 run diff or apply first.")
       }).strict()
     },
-    async ({ action, cwd, worktree_path, max_age_days, apply, force }) => {
+    async ({ action, cwd, worktree_path, max_age_days, apply, force }, ctx) => {
       if (action === "grok_du" || action === "grok_gc_preview") {
         if (apply === true || force === true) {
           return json({ ok: false, message: `${action}\uB294 \uC77D\uAE30\uB9CC \uD569\uB2C8\uB2E4 \u2014 apply\xB7force\uB97C \uD568\uAED8 \uC4F8 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. grok\uC758 \uC815\uB9AC\uB97C \uC2E4\uC81C\uB85C \uD558\uB824\uBA74 \uD130\uBBF8\uB110\uC5D0\uC11C grok\uC744 \uC9C1\uC811 \uC2E4\uD589\uD558\uC138\uC694.` }, true);
         }
-        const result2 = action === "grok_du" ? await readGrokDu(deps.runGrokCli, mode, { cwd }) : await previewGrokGc(deps.runGrokCli, mode, { cwd, maxAgeDays: max_age_days });
+        const result2 = action === "grok_du" ? await readGrokDu(cliFor(ctx.mcpReq.signal), mode, { cwd }) : await previewGrokGc(cliFor(ctx.mcpReq.signal), mode, { cwd, maxAgeDays: max_age_days });
         return json(result2, !result2.ok);
       }
       if (action === "list") {
@@ -28078,10 +28128,10 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         cwd: string2().optional().describe("Absolute folder grok runs in \u2014 list and search cover its sessions. Default: the server's working directory.")
       }).strict()
     },
-    async ({ action, query, limit, all, cwd }) => {
+    async ({ action, query, limit, all, cwd }, ctx) => {
       const problem = sessionsInputProblem(action, { query, all, limit });
       if (problem) return json({ ok: false, message: problem }, true);
-      const result = await readGrokSessions(deps.runGrokCli, mode, { action, query, limit, all, cwd });
+      const result = await readGrokSessions(cliFor(ctx.mcpReq.signal), mode, { action, query, limit, all, cwd });
       return json(result, !result.ok);
     }
   );
@@ -28129,9 +28179,9 @@ function buildServer(mode, deps = defaultServerDeps, opts = {}) {
         max_chars: number2().int().positive().optional().describe(`Raise the stdout budget for this call (default ${STDOUT_TAIL_CHARS}, ceiling ${MAX_STDOUT_CHARS}). Only worth it when you need a whole document \u2014 \`grok inspect --json\` measured ~81 KB \u2014 and you accept the token cost.`)
       }).strict()
     },
-    async ({ args, cwd, timeout_ms, max_chars }) => {
+    async ({ args, cwd, timeout_ms, max_chars }, ctx) => {
       const t0 = deps.now();
-      const result = await deps.runGrokCli(mode, args, { cwd, timeoutMs: timeout_ms, maxChars: max_chars });
+      const result = await deps.runGrokCli(mode, args, { cwd, timeoutMs: timeout_ms, maxChars: max_chars, signal: ctx.mcpReq.signal });
       if (result.promptRun) {
         const prompt = promptGrokSends(args) ?? "";
         const whole = result.stdoutTail !== void 0 && !result.stdoutTruncated && !result.stdoutCutShort;
@@ -28159,6 +28209,20 @@ async function main() {
   const mode = resolveAuthMode();
   const insideWorker = insideGrokWorker(process.env);
   serveStdio(() => buildServer(mode, defaultServerDeps, { insideWorker }));
+  stopOnSignal();
+}
+var EXIT_DEADLINE_MS = 5e3;
+function stopOnSignal() {
+  let stopping = false;
+  for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]]) {
+    process.on(signal, () => {
+      if (stopping) process.exit(code);
+      stopping = true;
+      process.exitCode = code;
+      setTimeout(() => process.exit(code), EXIT_DEADLINE_MS).unref();
+      process.stdin.destroy();
+    });
+  }
 }
 main().catch((err) => {
   const line = formatStartupFailure(err);

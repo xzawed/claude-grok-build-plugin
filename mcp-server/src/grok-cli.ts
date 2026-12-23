@@ -4,7 +4,7 @@ import { extractPromptRun, promptFlagTakes, trailingPromptFlag } from './prompt-
 import { buildGrokEnv } from './env.js';
 import {
   billingFor, defaultDirExists, defaultGitChangedFiles, diffChangedFiles, longCwdHint, spawnErrorCode,
-  signInStartedMessage, win32RenamedCwdMessage, modelRefusal,
+  signInStartedMessage, win32RenamedCwdMessage, modelRefusal, CANCELLED_RUN_MESSAGE,
   type DirExistsFn, type GitChangedFilesFn, type SpawnFn, type SpawnResult,
 } from './delegate.js';
 import type { AuthMode, Billing } from './types.js';
@@ -597,7 +597,8 @@ export interface GrokCliDeps {
 }
 
 export interface GrokCliResult {
-  status: 'ok' | 'error' | 'blocked' | 'timeout';
+  /** `cancelled` (A106): the caller withdrew the call and grok was stopped — not the unanswered confirmation of the `cancelled` field. */
+  status: 'ok' | 'error' | 'blocked' | 'timeout' | 'cancelled';
   exitCode: number | null;
   /**
    * A25 (docs/10, MEASURED 2026-09-06): the directory this call resolved to — `opts.cwd` when the
@@ -890,6 +891,8 @@ export async function defaultFolderStarts(
 }
 
 export interface GrokCliRunOptions {
+  /** A106: aborts when the caller withdraws the call or goes away; grok is stopped then. */
+  signal?: AbortSignal;
   cwd?: string;
   timeoutMs?: number;
   maxChars?: number;
@@ -1045,7 +1048,11 @@ export async function runGrokCli(
   const promptRun = parse.printsAndExits ? undefined : promptRunOf(args, parse);
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
   const beforeFiles = promptRun ? await gitChangedFiles(cwd) : undefined;
-  const r: SpawnResult = await deps.spawn(['--no-auto-update', ...args], cwd, env, timeoutMs);
+  // A106: withdrawn while the folder was read. No promptRun: nothing ran, so there is no run to record.
+  if (opts.signal?.aborted) {
+    return { status: 'cancelled', exitCode: null, cwd, mode, billing, message: 'grok을 시작하기 전에 호출이 취소됐습니다.' };
+  }
+  const r: SpawnResult = await deps.spawn(['--no-auto-update', ...args], cwd, env, timeoutMs, opts.signal);
   opts.onOutput?.(r.stdout ?? '', r.stderr ?? '', r.cutShort === true);
   const changed = beforeFiles
     ? { promptRun: true, filesChanged: diffChangedFiles(beforeFiles, await gitChangedFiles(cwd)) }
@@ -1072,6 +1079,13 @@ export async function runGrokCli(
       status: 'timeout', exitCode: null, cwd, mode, billing, ...changed,
       ...clipStdout(r.stdout, keep, maxChars, true), stderrTail: (r.stderr || '').slice(-1000),
       message: `grok 명령이 ${Math.round(timeoutMs / 1000)}초 내에 끝나지 않았습니다.`,
+    };
+  }
+  if (r.stopped) {
+    return {
+      status: 'cancelled', exitCode: null, cwd, mode, billing, ...changed,
+      ...clipStdout(r.stdout, keep, maxChars, true), stderrTail: (r.stderr || '').slice(-1000),
+      message: CANCELLED_RUN_MESSAGE,
     };
   }
   // Detected on the FULL output, not on the tail that is about to be cut from it.

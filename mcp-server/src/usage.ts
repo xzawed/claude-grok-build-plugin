@@ -39,7 +39,7 @@ export interface UsageSummary {
   total: number;
   byMode: { subscription: number; api: number; unknown: number };
   byBilling: { subscription: number; metered_api: number; unknown: number };
-  byStatus: { completed: number; auth_error: number; timeout: number; grok_error: number; unknown: number };
+  byStatus: { completed: number; auth_error: number; timeout: number; grok_error: number; cancelled: number; unknown: number };
   counts: { plan: number; check: number; worktree: number };
   totalFilesChanged: number;
   firstTs?: string;
@@ -152,7 +152,9 @@ export function buildUsageInsights(s: Omit<UsageSummary, 'insights' | 'recent' |
       };
   }
   const completed = s.byStatus.completed;
-  const successRatePct = Math.round((completed / s.total) * 1000) / 10;
+  // A106: a run its caller withdrew neither succeeded nor failed, so it is outside the rate.
+  const judged = s.total - s.byStatus.cancelled;
+  const successRatePct = judged > 0 ? Math.round((completed / judged) * 1000) / 10 : null;
   const subscriptionBillingPct = Math.round((s.byBilling.subscription / s.total) * 1000) / 10;
   const tips: string[] = [];
   // `=== s.total`, not `subscription === 0`: the latter left `byBilling.unknown` rows out of the
@@ -163,7 +165,7 @@ export function buildUsageInsights(s: Omit<UsageSummary, 'insights' | 'recent' |
   } else if (s.byBilling.metered_api > 0) {
     tips.push(`종량제 위임 ${s.byBilling.metered_api}건이 있습니다. 가능하면 구독 모드로 통일해 과금을 단순화하세요.`);
   }
-  if (successRatePct < 70) {
+  if (successRatePct !== null && successRatePct < 70) {
     tips.push('성공률이 낮습니다. 범위를 줄이거나 `/grok:plan` 후 위임, 위험 작업은 worktree:true를 권장합니다.');
   }
   if (s.counts.worktree === 0 && s.total >= 3) {
@@ -183,7 +185,7 @@ export function buildUsageInsights(s: Omit<UsageSummary, 'insights' | 'recent' |
     );
   }
   const headline =
-    `위임 ${s.total}건 · 성공률 ${successRatePct}% · 구독 과금 ${subscriptionBillingPct}%` +
+    `위임 ${s.total}건 · ${successRatePct === null ? '모두 취소됨' : `성공률 ${successRatePct}%`}${judged > 0 && s.byStatus.cancelled > 0 ? ` (취소 ${s.byStatus.cancelled}건 제외)` : ''} · 구독 과금 ${subscriptionBillingPct}%` +
     (s.byBilling.metered_api > 0 ? ` · 종량제 ${s.byBilling.metered_api}건` : '');
   return {
     successRatePct,
@@ -212,7 +214,8 @@ function accumulate(summary: UsageAccumulator, e: HistoryEntry): void {
   else summary.byMode.unknown += 1;
   if (e.billing === 'subscription' || e.billing === 'metered_api') summary.byBilling[e.billing] += 1;
   else summary.byBilling.unknown += 1;
-  if (e.status === 'completed' || e.status === 'auth_error' || e.status === 'timeout' || e.status === 'grok_error') {
+  if (e.status === 'completed' || e.status === 'auth_error' || e.status === 'timeout' || e.status === 'grok_error'
+    || e.status === 'cancelled') {
     summary.byStatus[e.status] += 1;
   } else {
     summary.byStatus.unknown += 1;
@@ -238,7 +241,7 @@ export function summarizeHistory(
     total: filtered.length,
     byMode: { subscription: 0, api: 0, unknown: 0 },
     byBilling: { subscription: 0, metered_api: 0, unknown: 0 },
-    byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 },
+    byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 },
     counts: { plan: 0, check: 0, worktree: 0 },
     totalFilesChanged: 0,
   };

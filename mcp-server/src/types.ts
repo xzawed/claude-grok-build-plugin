@@ -106,7 +106,8 @@ export interface DelegateInput {
   forkSession?: boolean;
 }
 
-export type DelegateStatus = 'completed' | 'auth_error' | 'timeout' | 'grok_error';
+/** `cancelled` (A106): the caller withdrew the call or went away, and grok was stopped. Seen in the history; no answer goes out. */
+export type DelegateStatus = 'completed' | 'auth_error' | 'timeout' | 'grok_error' | 'cancelled';
 
 /**
  * A timed-out run's snapshot of what grok had done when the caller's budget ended it — read from grok's own session record
@@ -129,6 +130,11 @@ export interface TimeoutPartial {
 
 export interface DelegateResult {
   status: DelegateStatus;
+  /**
+   * A115: the call was refused, or withdrawn, before grok was started. The delegate's word to server.ts alone, which writes no
+   * history row for it and leaves it out of the response.
+   */
+  notStarted?: true;
   mode: AuthMode;
   billing: Billing;
   summary?: string;

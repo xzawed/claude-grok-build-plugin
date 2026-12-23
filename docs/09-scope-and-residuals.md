@@ -12,7 +12,7 @@
 
 ## 1. 한 줄 결론
 
-**이 플러그인 레포의 의도된 제품 범위(다리 + 협업 표면 + first-mile + 소비자 계약/키트)는 완료다 (최신 릴리스 `v0.2.69`).**  
+**이 플러그인 레포의 의도된 제품 범위(다리 + 협업 표면 + first-mile + 소비자 계약/키트)는 완료다 (최신 릴리스 `v0.2.70`).**  
 남아 있는 문구는 “미구현 기능 백로그”가 아니라 **다른 레포 / 사람 손 / 의도적 보류**다.
 
 > ⚠️ **범위가 끝난 것과 고장난 데가 없는 것은 다르다.** 2026-09-05 기능 감사(배포 번들 53개
@@ -89,6 +89,7 @@ Latest는 그 버전의 태그여야 한다 — 확인은 `gh release list`. 이
 | A89·A90(2026-12-22 README 감사, 오너가 Claude·Grok 합의안을 승인): `/grok:route`가 "(no execution)"이라면서 사람의 승인이 필요한 작업이면 plan(실제 grok 실행)을 묻지 않고 먼저 돌리던 것을 — plan을 알리고 묻고 멈추게 하고(라우팅 스킬은 이미 Grok을 청하거나 동의한 턴만 묻지 않고 plan을 돌린다), 인증 사전 확인이 거절한 delegate·plan·verify 응답이 문장 하나뿐이라 `mode`·`billing`이 없던 것(절대 원칙 1)을 `{ status: "blocked", reason, mode, billing, message }`로 | ✅ v0.2.67 (`docs/releases/v0.2.67.md`) |
 | A91–A97(2026-12-23 전체 코드 감사, 오너 승인): 실패한 실행에서 먼저 멈추는 안내, worktree의 비ASCII 파일 이름, verify 자기점검의 거짓 경고, 스위치 뒤 `inspect`의 머리, 커밋 없는 저장소의 `diff`, `/grok:update`·`/grok:plan`의 문장 | ✅ v0.2.68 (`docs/releases/v0.2.68.md`) |
 | A100–A105(2026-12-23 서비스 감사, 오너 승인): worktree `apply`의 패치가 사용자의 diff 설정과 무관하고, 실패하면 대상을 되돌리고, 서브모듈·중첩 저장소의 작업은 이름을 대고 거절하며, `prune`은 저장소를 찾을 수 없는 worktree를 지우지 않는다 | ✅ v0.2.69 (`docs/releases/v0.2.69.md`) |
+| A106·A107·A115(2026-12-23 서비스 감사, 오너 승인): 호출 취소·stdin 닫기·서버 신호에 grok을 멈춘다, 실행되지 않은 위임은 이력에 남기지 않는다 | ✅ v0.2.70 (`docs/releases/v0.2.70.md`) |
 | 신뢰 게이트 v0.2.17 (툴 핸들러 in-memory e2e, 배포 프론트매터, 태그·릴리스 검사, marketplace.json) | ✅ |
 | 플랫폼 실측 (Win32 핵심 경로, sandbox/unauth 문서화) | ✅ (GUI 클릭 e2e 제외) |
 
@@ -447,6 +448,22 @@ grep -rlnE "FOUND BY GROK|AUDITED BY GROK" mcp-server/src/
 판단한다(v0.2.28은 v0.2.27이 안 본 곳에서 나왔다). ② **깨끗하다는 사실도 데이터이고, 기록하지
 않으면 사라진다**(v0.2.30에서 그 결함을 내가 직접 만들었다). ③ Grok의 답이 **참이면서 결함이
 아닐 수 있다** — `auth.ts`가 그랬고, 구분하지 못하면 없는 일을 만든다.
+
+### 실행 기록 — v0.2.69 (2026-12-23) · 서비스 감사의 worktree 결함 A100–A105, Grok 반증 HOLDS·Bugbot 지적 넷 뒤
+
+| 단계 | 결과 |
+|---|---|
+| 머지 내용 검증 | 오너가 감사 보고 뒤 "Grok과 함께 수행해주세요. 머지 권한 승인합니다"라고 했다. PR #270을 머리 `8ab67ff`에 고정해 squash-merge했다(`bdccb12`, 10:02:49 KST). 머지된 트리와 검토한 머리의 차이는 없다 |
+| CI·검토 | `8ab67ff`에서 세 작업(ubuntu·windows, Node 20)과 Cursor Bugbot이 green이다. 앞의 두 머리에서 Bugbot이 지적 넷을 냈고, 셋은 맞았다. 넷째는 말한 경로(시간 초과)는 일어나지 않았지만 바깥에서 죽은 git으로 같은 일이 일어나 고쳤다. 처분은 릴리스 노트의 검증 절에 있다 |
+| 태그·릴리스 | 태그는 머지 12초 뒤(10:03:01 KST, → `bdccb12`), GitHub 릴리스는 26초 뒤(10:03:15 KST)다. REST 응답의 본문은 태그 파일과 바이트로 같다. `check-release-tag.mjs`의 답은 "*0.2.69 is tagged and released*"다 |
+| 산출물 동일성 | 태그·`origin/main`·PR 머리의 dist blob이 같다: `index.js` `cf8f885`, `hook.js` `4288b3e`, `THIRD_PARTY_NOTICES.md` `4f8df65`(바뀌지 않았다) |
+| 설치본 갱신 | Claude Code 2.1.356·grok 1.0.116. 마켓플레이스 클론의 HEAD가 `bdccb12`가 된 뒤 `claude plugin update`가 **0.2.68 → 0.2.69**라고 알렸다. 캐시 폴더 시각은 10:04:15 KST다. 캐시 dist 셋이 `git hash-object --path`로 태그 blob과 같다 |
+| 5a 헤드리스 | `accept-release` 레포 29/29(머지 전 같은 트리), 캐시 29/29 |
+| 배포 번들 재현 | 감사가 결함을 재현한 입력 여섯을 캐시 번들에 다시 보냈다(쿼터 0). 모두 릴리스 노트의 표와 같다 |
+
+**마지막 칸 — 2026-12-23, 헤드리스 새 세션이 닫았다.** v0.2.68과 같은 방법이다(`claude -p`, 2.1.356, `claude-haiku-5-5`). 세션(pid 40072)의 시작은 10:04:50.081541 KST로 캐시
+폴더보다 뒤이고, 그 직계 MCP 자식(pid 55376, 10:04:50.782725)의 명령줄은 `node …/grok-marketplace/grok/0.2.69/mcp-server/dist/index.js`였다. 도구의 결과는 `serverVersion: 0.2.69`·
+`ready: true`·`billing: subscription`이다. Claude 비용은 USD 0.0070이다.
 
 ### 실행 기록 — v0.2.68 (2026-12-23) · 전체 코드 감사가 연 A91–A97, Grok 반증 3회차 뒤
 

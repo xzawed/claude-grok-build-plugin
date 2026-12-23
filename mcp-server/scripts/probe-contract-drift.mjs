@@ -67,7 +67,7 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { latestPublishedVersion, isSnapshotBehind, behindLatestNote, versionMoved as versionMovedBetween } from './published-version.mjs';
-import { nestedDiff } from './nested-subcommands.mjs';
+import { completionFlags, completionNested, nestedDiff } from './nested-subcommands.mjs';
 import { hashPages, helpBodyReport, helpPages, helpReadEnv } from './help-bodies.mjs';
 import { probeWorkerMarker } from './worker-marker-probe.mjs';
 
@@ -193,7 +193,7 @@ function parseSubcommands(help) {
  * old name, still accepted) and `workspace` ("Expose this workspace to the Computer Hub"), both of
  * which act on the account through the leader. parseSubcommands above would never list them, so the
  * denylist-classification test could not catch an unclassified one. This surface does (A79). It also
- * lists the aliases (`disk-usage`, `v`). It does NOT recurse — nested hidden commands are not covered.
+ * lists the aliases (`disk-usage`, `v`). Hidden nested commands and flags come from the same script (nested-subcommands.mjs).
  */
 function parseCompletionSubcommands(script) {
   const out = new Set();
@@ -252,9 +252,14 @@ function capture() {
     (path) => grok([...path, '--help']));
   // Hidden top-level subcommands --help never lists (A79). A read that fails is noted, not recorded as "none".
   let completionsSubcommands = [];
+  let completionsFlags = [];
+  let completionsNested = {};
   let completionsNote = null;
   try {
-    completionsSubcommands = parseCompletionSubcommands(grok(['completions', 'bash']));
+    const script = grok(['completions', 'bash']);
+    completionsSubcommands = parseCompletionSubcommands(script);
+    completionsFlags = completionFlags(script);
+    completionsNested = completionNested(script);
   } catch (err) {
     completionsNote = `completions unavailable: ${String(err && err.message).split('\n')[0]}`;
   }
@@ -274,6 +279,8 @@ function capture() {
     flags,
     subcommands,
     completionsSubcommands,
+    completionsFlags,
+    completionsNested,
     nested,
     nestedUnreadable,
     helpHashes,
@@ -327,6 +334,11 @@ const subs = surfaceRead ? diffLists(was.subcommands, now.subcommands) : null;
 // diffLists treats that as [], so the first run after this lands reports every name as added — expected,
 // clear with --update once the names are classified.
 const completionsSubs = surfaceRead ? diffLists(was.completionsSubcommands, now.completionsSubcommands) : null;
+// A113, A119: what `completions bash` lists below the top level and among the root flags, hidden ones included. null: not
+// compared, because the snapshot predates the field or the script could not be read.
+const completionsRead = surfaceRead && !now.completionsNote;
+const completionsFlagsMoved = completionsRead && was.completionsFlags ? diffLists(was.completionsFlags, now.completionsFlags) : null;
+const completionsNestedMoved = completionsRead ? nestedDiff(was.completionsNested, now.completionsNested) : null;
 const models = surfaceRead ? diffLists(was.models, now.models) : null;
 // Without the trailing [stable]/[alpha]: that label flipped on an unchanged binary (published-version.mjs
 // says when). Both whole lines stay in the report below, so a label change is still visible.
@@ -362,7 +374,7 @@ const moved = (d) => Boolean(d && (d.added.length || d.removed.length));
 const anyMove = versionMoved
   || requiredFlagLost
   || helpBodies.drifts
-  || [flags, subs, completionsSubs, nested, models].some(moved);
+  || [flags, subs, completionsSubs, completionsFlagsMoved, completionsNestedMoved, nested, models].some(moved);
 // null — not false — when grok did not answer: nothing was compared.
 const drifted = now.acceptsRequiredFlag === null ? null : Boolean(anyMove);
 
@@ -396,6 +408,8 @@ console.log(JSON.stringify({
   flags,
   subcommands: subs,
   hiddenAndAliasSubcommands: completionsSubs,
+  hiddenAndListedFlags: completionsFlagsMoved,
+  hiddenAndListedNested: completionsNestedMoved,
   ...(now.completionsNote ? { completionsNote: now.completionsNote } : {}),
   nestedSubcommands: nested,
   ...(anyNotCompared ? { nestedNotCompared: notCompared } : {}),
@@ -496,7 +510,8 @@ if (drifted) {
   console.error('     top-level subcommand only — decide whether that inheritance is right.');
   console.error('     HIDDEN subcommands (hiddenAndAliasSubcommands, read from `completions bash`, not');
   console.error('     --help) count too: `cursor-worker` and `workspace` act on the account and must be');
-  console.error('     in NON_HEADLESS (A79). Nested hidden commands are still not covered.');
+  console.error('     in NON_HEADLESS (A79). So do a hidden NESTED one (hiddenAndListedNested; A113: `memory serve`');
+  console.error('     is in NESTED_BLOCKED) and a hidden FLAG (hiddenAndListedFlags; A119): each needs its table.');
   for (const line of helpBodies.guidance) console.error(line);
   console.error('  2. Re-measure the contract sections the delta touches and date them in');
   console.error('     docs/specs/grok-cli-contract.md. Each section carries its own version.');

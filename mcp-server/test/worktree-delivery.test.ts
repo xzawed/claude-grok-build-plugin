@@ -400,3 +400,166 @@ describe('A104 — prune does not delete work because its repository is away', (
     expect(existsSync(join(wt, 'README.md'))).toBe(true);
   });
 });
+
+describe('A118 — what git keeps outside the files is not lost either', () => {
+  const setup = (): void => {
+    repo = newRepo(join(root, 'repo'), { 'run.sh': 'echo 1\n', 'a.txt': 'a\n' });
+    // Windows' default, set on every platform: the working tree then cannot hold an executable bit, only the index can.
+    git(repo, 'config', 'core.fileMode', 'false');
+    addWorktree();
+  };
+  const mode = (dir: string, file: string): string => git(dir, 'ls-files', '-s', '--', file).slice(0, 6);
+
+  it('apply leaves the worktree\'s index as it was: an executable bit, a staged file, an unstaged one', async () => {
+    setup();
+    git(wt, 'update-index', '--chmod=+x', 'run.sh');
+    put(join(wt, 'staged.txt'), 's\n');
+    git(wt, 'add', 'staged.txt');
+    put(join(wt, 'loose.txt'), 'l\n');
+    const before = status(wt);
+    const r = await applyGrokWorktree(repo, wt, { baseDir });
+    expect(r).toMatchObject({ ok: true, filesChanged: ['loose.txt', 'run.sh', 'staged.txt'] });
+    expect(status(wt)).toEqual(before);
+    expect(mode(wt, 'run.sh')).toBe('100755');
+    expect(read(repo, 'loose.txt') + read(repo, 'staged.txt')).toBe('l\ns\n');
+  });
+
+  it('says which executable bit the target could not keep, and remove still protects it', async () => {
+    setup();
+    git(wt, 'update-index', '--chmod=+x', 'run.sh');
+    const r = await applyGrokWorktree(repo, wt, { baseDir });
+    expect(r.ok).toBe(true);
+    expect(r.message).toContain('실행 비트');
+    expect(r.message).toContain('run.sh');
+    expect(r.message).toContain('git add --chmod=+x');
+    expect(await removeGrokWorktree(repo, wt, { baseDir })).toMatchObject({ ok: false });
+    expect(existsSync(wt)).toBe(true);
+  });
+
+  it('says nothing about executable bits when none changed, or when the target keeps them', async () => {
+    setup();
+    put(join(wt, 'a.txt'), 'b\n');
+    expect((await applyGrokWorktree(repo, wt, { baseDir })).message).not.toContain('실행 비트');
+    git(repo, 'checkout', '-q', '--', 'a.txt');
+    git(wt, 'update-index', '--chmod=+x', 'run.sh');
+    git(repo, 'config', 'core.fileMode', 'true');
+    // On Windows a repository that claims fileMode sees 100644 on disk, so only the claim is under test there.
+    const r = await applyGrokWorktree(repo, wt, { baseDir });
+    if (r.ok) expect(r.message).not.toContain('실행 비트');
+  });
+
+  it('an index that is gone is read from HEAD: no executable bit is taken for a change', async () => {
+    repo = newRepo(join(root, 'repo'), { 'run.sh': 'echo 1\n', 'a.txt': 'a\n' });
+    git(repo, 'config', 'core.fileMode', 'false');
+    git(repo, 'update-index', '--chmod=+x', 'run.sh');
+    git(repo, 'commit', '-q', '-m', 'x');
+    addWorktree();
+    put(join(wt, 'a.txt'), 'b\n');
+    rmSync(git(wt, 'rev-parse', '--path-format=absolute', '--git-path', 'index').trim());
+    expect(await applyGrokWorktree(repo, wt, { baseDir })).toMatchObject({ ok: true, filesChanged: ['a.txt'] });
+  });
+
+  // Found by Grok, measured on git 2.56: with core.splitIndex a write to the copy left a new sharedindex file in the repository.
+  it('leaves nothing beside a split index', async () => {
+    setup();
+    git(repo, 'config', 'core.splitIndex', 'true');
+    git(wt, 'update-index', '--split-index');
+    for (let i = 0; i < 9; i++) put(join(wt, `new${i}.txt`), 'n\n');
+    const gitDir = git(wt, 'rev-parse', '--absolute-git-dir').trim();
+    const shared = () => readdirSync(gitDir).filter((f) => f.startsWith('sharedindex'));
+    const before = shared();
+    expect(before).toHaveLength(1);
+    expect((await diffGrokWorktree(wt, { baseDir })).diffStat).toContain('new8.txt');
+    expect((await applyGrokWorktree(repo, wt, { baseDir })).filesChanged).toHaveLength(9);
+    expect(shared()).toEqual(before);
+    expect(status(wt)).toHaveLength(9);
+  });
+
+  it('diff counts an executable bit that only the index holds, as its file list does', async () => {
+    setup();
+    git(wt, 'update-index', '--chmod=+x', 'run.sh');
+    const r = await diffGrokWorktree(wt, { baseDir });
+    expect(r.filesChanged).toEqual(['run.sh']);
+    expect(r.diffStat).toContain('run.sh');
+    expect(mode(wt, 'run.sh')).toBe('100755');
+  });
+
+  const strand = (): string => {
+    setup();
+    git(wt, 'checkout', '-q', '--detach');
+    put(join(wt, 'work.txt'), 'grok\n');
+    git(wt, 'add', '-A');
+    git(wt, 'commit', '-q', '-m', 'work');
+    return git(wt, 'rev-parse', 'HEAD').trim();
+  };
+  it('remove refuses while the worktree\'s HEAD is a commit no branch has, and names it', async () => {
+    const sha = strand();
+    const r = await removeGrokWorktree(repo, wt, { baseDir });
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain(sha.slice(0, 12));
+    expect(r.message).toContain('git branch');
+    expect(r.message).toContain('force:true');
+    expect(existsSync(join(wt, 'work.txt'))).toBe(true);
+    git(repo, 'branch', 'keep', sha);
+    expect(await removeGrokWorktree(repo, wt, { baseDir })).toMatchObject({ ok: true });
+  });
+  it.each([['a tag', 'refs/tags/v1'], ['a remote-tracking branch', 'refs/remotes/origin/work']])('%s holds the commit too', async (_label, ref) => {
+    const sha = strand();
+    git(repo, 'update-ref', ref, sha);
+    expect(await removeGrokWorktree(repo, wt, { baseDir })).toMatchObject({ ok: true });
+  });
+  it('names the commit beside changed files too: applying the files and forcing would still lose it', async () => {
+    const sha = strand();
+    put(join(wt, 'more.txt'), 'm\n');
+    const r = await removeGrokWorktree(repo, wt, { baseDir });
+    expect(r.ok).toBe(false);
+    expect(r.message).toContain('more.txt');
+    expect(r.message).toContain(`git branch <이름> ${sha}`);
+    expect((await pruneGrokWorktrees(repo, { maxAgeDays: 0 }, { baseDir })).candidates).toMatchObject([{ dirty: true, strandedCommit: sha }]);
+    git(repo, 'branch', 'keep', sha);
+    expect((await removeGrokWorktree(repo, wt, { baseDir })).message).not.toContain('git branch');
+  });
+  it('changed files stay known when git cannot say whether a branch holds the commit', async () => {
+    strand();
+    put(join(wt, 'more.txt'), 'm\n');
+    const captureGit = async (args: string[], opts?: { env?: NodeJS.ProcessEnv; timeoutMs?: number }) => {
+      if (args.includes('for-each-ref')) throw new Error('git was stopped');
+      return runGitBounded(args, opts?.timeoutMs, opts?.env);
+    };
+    expect((await removeGrokWorktree(repo, wt, { baseDir, captureGit })).message).toContain('more.txt');
+    expect((await pruneGrokWorktrees(repo, { maxAgeDays: 0 }, { baseDir, captureGit })).candidates).toMatchObject([{ dirty: true }]);
+    // With clean files the commit is all there is to know, and it is not known: kept, not called clean.
+    rmSync(join(wt, 'more.txt'));
+    expect((await removeGrokWorktree(repo, wt, { baseDir, captureGit })).ok).toBe(false);
+    expect((await pruneGrokWorktrees(repo, { maxAgeDays: 0, apply: true }, { baseDir, captureGit })).skippedDirty).toEqual([wt]);
+  });
+  it('a ref only this worktree has does not count: it goes with the worktree', async () => {
+    const sha = strand();
+    git(wt, 'update-ref', 'refs/worktree/mine', sha);
+    expect(await removeGrokWorktree(repo, wt, { baseDir })).toMatchObject({ ok: false });
+  });
+  it('force removes it, and a detached HEAD without a commit of its own needs no force', async () => {
+    strand();
+    expect(await removeGrokWorktree(repo, wt, { baseDir }, { force: true })).toMatchObject({ ok: true });
+    addWorktree();
+    git(wt, 'checkout', '-q', '--detach');
+    expect(await removeGrokWorktree(repo, wt, { baseDir })).toMatchObject({ ok: true, branchDeleted: true });
+  });
+  it('prune keeps it, and its preview says so', async () => {
+    const strandedCommit = strand();
+    const preview = await pruneGrokWorktrees(repo, { maxAgeDays: 0 }, { baseDir });
+    expect(preview.candidates).toMatchObject([{ dirty: true, strandedCommit }]);
+    expect(preview.message).toContain('어느 브랜치에도 없는 커밋');
+    expect(preview.message).toContain('git branch');
+    const r = await pruneGrokWorktrees(repo, { maxAgeDays: 0, apply: true }, { baseDir });
+    expect(r).toMatchObject({ removed: [], skippedDirty: [wt] });
+    expect(r.message).toContain('어느 브랜치에도 없는 커밋');
+    expect(r.message).toContain('git branch');
+    expect(existsSync(wt)).toBe(true);
+    git(repo, 'branch', 'keep', strandedCommit);
+    const after = await pruneGrokWorktrees(repo, { maxAgeDays: 0 }, { baseDir });
+    expect(after.candidates).toMatchObject([{ dirty: false }]);
+    expect(after.candidates[0]).not.toHaveProperty('strandedCommit');
+    expect(after.message).not.toContain('git branch');
+  });
+});

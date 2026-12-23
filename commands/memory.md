@@ -4,7 +4,8 @@ description: Manage Grok cross-session memory
 
 Call `grok_cli` with `args` starting `["memory", ...]`. `memory clear` is the only
 subcommand grok exposes — there is no `list`/`search` (`grok memory list` exits 2 with
-`unrecognized subcommand`), so do not invent one. Memory is otherwise driven from grok's
+`unrecognized subcommand`), so do not invent one. (A hidden `memory serve` runs a server until idle;
+`grok_cli` refuses it.) Memory is otherwise driven from grok's
 own TUI (`/memory …`).
 
 `memory clear` is destructive and asks `Are you sure? [y/N]` before deleting. This wrapper

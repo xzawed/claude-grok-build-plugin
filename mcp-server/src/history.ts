@@ -560,6 +560,17 @@ const TOKEN_SHAPES: (RegExp | ((s: string) => string))[] = [
   // npm_lifecycle_event), so a rule without a length bound would re-create exactly the
   // over-correction Grok caught in the A6 round. Real tokens carry 36 base62 characters.
   /\bnpm_[A-Za-z0-9]{30,}/g,                                       // npm token
+  // A114: last, so that every shape above reads the text it always read.
+  /\bxapp-[A-Za-z0-9-]{20,}/gi,                                    // Slack app-level token
+  /\bxoxe-[A-Za-z0-9-]{20,}/gi,                                    // Slack refresh token
+  /\bya29\.[A-Za-z0-9_-]{20,}/g,                                   // Google OAuth access token
+  /\bGOCSPX-[A-Za-z0-9_-]{20,}/g,                                  // Google OAuth client secret
+  /\bglpat-[A-Za-z0-9_-]{20,}(?:\.[A-Za-z0-9_-]+)*/g,              // GitLab, incl. the routable form with dots
+  /\brk_(?:live|test)_[A-Za-z0-9]{16,}/g,                          // Stripe restricted key
+  /\bwhsec_[A-Za-z0-9+/]{20,}={0,2}/g,                             // webhook signing secret (Stripe, Svix)
+  /\bhf_[A-Za-z0-9]{30,}/g,                                        // Hugging Face
+  /\bSG\.[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}/g,                 // SendGrid
+  /\bASIA[0-9A-Z]{16}\b/g,                                        // AWS temporary access key id
 ];
 
 /**
@@ -628,6 +639,36 @@ function anyUrlSpans(s: string): Span[] {
   return spans;
 }
 
+// A114 (docs/10, measured 2026-12-23): two credentials the rules above leave. Read beside the assignment rules, like
+// anyUrlSpans, and for the same reason: they only add masks, and never change the text the floor reads.
+const BASIC_VALUE = /\bBasic\s+([A-Za-z0-9+/_-]{4,}={0,2})/gi;
+const CONTROL_OR_BROKEN = /[\p{Cc}\p{Co}\p{Cn}\u{FFFD}]/u;
+const URL_USER = /:\/\/([^\s:/@]{20,})(?::[^\s@/]*)?@/g;
+
+/**
+ * `user:password` in base64 is a credential at any length. Prose rarely decodes to text with a colon in it: of this repository's
+ * 17,000 words, `Only`, `Older`, `Oidc` (no user, two or three characters) and `2506` (two characters) did.
+ */
+function decodesToPair(value: string): boolean {
+  const pair = Buffer.from(value, 'base64').toString('utf8');
+  const colon = pair.indexOf(':');
+  return (colon > 0 ? pair.length >= 3 : colon === 0 && pair.length >= 8) && !CONTROL_OR_BROKEN.test(pair);
+}
+
+/** AUTH_SCHEME reads `Basic` values of 20 characters or more; and a URL's user may be the token (`https://<token>@host`). */
+function credentialSpans(s: string): Span[] {
+  const spans: Span[] = [];
+  BASIC_VALUE.lastIndex = 0;
+  for (let m = BASIC_VALUE.exec(s); m !== null; m = BASIC_VALUE.exec(s)) {
+    if (decodesToPair(m[1])) spans.push([BASIC_VALUE.lastIndex - m[1].length, BASIC_VALUE.lastIndex]);
+  }
+  URL_USER.lastIndex = 0;
+  for (let m = URL_USER.exec(s); m !== null; m = URL_USER.exec(s)) {
+    if (looksLikeSecretValue(m[1])) spans.push([m.index + 3, m.index + 3 + m[1].length]);
+  }
+  return spans;
+}
+
 // `Bearer authentication-middleware` is a sentence, not a credential — hence the value test.
 // A6: `Basic` too. Base64 of `user:password` is a credential in exactly the same way, and the
 // length + opacity test keeps `uses Basic auth in staging` prose.
@@ -674,7 +715,7 @@ export function redactSecrets(s: string): string {
     .replace(PRIVATE_KEY_OPENING, '<redacted>')
     .replace(AUTH_SCHEME, (m, prefix: string, value: string) =>
       looksLikeSecretValue(value) ? `${prefix}<redacted>` : m);
-  let out = maskSpans(text, [...floorSpans(text), ...assignmentSpans(text), ...anyUrlSpans(text)]);
+  let out = maskSpans(text, [...floorSpans(text), ...assignmentSpans(text), ...anyUrlSpans(text), ...credentialSpans(text)]);
   for (const shape of TOKEN_SHAPES) {
     out = typeof shape === 'function'
       ? shape(out)

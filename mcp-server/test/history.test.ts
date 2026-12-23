@@ -1225,13 +1225,17 @@ describe('A37 pre-merge review, rounds 10 to 19 — every separator, and the fil
   // 2026-12-23 (A117) moved it again for a change OUTSIDE the redactor: the fs import, the `resumedCwd` comment (stale since
   // v0.2.51), and `defaultWrite` with its new `endsMidLine`. `git diff -U0` against d5198d83… touches no line between
   // `HistoryMeta` and `HISTORY_FILE_MODE`, where the whole redactor is.
+  // 2026-12-23 (A114) moved it for a change IN the redactor that only adds masks: `credentialSpans` beside the other spans and
+  // ten token shapes after the old ones. Measured against the file before it: 5,800 lines of 128,000 characters (29 run starts
+  // × 25 joiners × 8 heads) took 56 ms at worst, 55 ms before; 300,000 generated lines showed nothing that file or the v0.2.35
+  // floor hid; 79,164 lines of this repository changed in one, a sample `Basic` credential.
   it('history.ts is the file the reviews measured', () => {
     const source = readFileSync(new URL('../src/history.ts', import.meta.url), 'utf8').split('\r\n').join('\n');
     expect(createHash('sha256').update(source).digest('hex'), 'src/history.ts changed (any byte — a BOM, a comment, a '
       + 'trailing newline). The redactor runs on every prompt: time 128,000-character lines of every joiner and run '
       + 'start, compare against the v0.2.35 floor, and throw mutants at the change as the v0.2.36 pre-merge review did '
       + '(docs/releases/v0.2.36-review.md) — then put the new hash here.')
-      .toBe('86e37998a24fa00060a8a78ea7f900cc4a9f00cfcb628012371366ab77cb0031');
+      .toBe('837dd15ee9d071d9a4112aca0abfd96fc431ac74d4c6af88c3589c4589a126ea');
   });
   // Round 18: a history.js beside it is what vitest and esbuild load, and the pin above reads a path — a transpiled copy
   // that cut before it redacted passed every test with the pin green. Nothing in src or test is JavaScript — round 19:

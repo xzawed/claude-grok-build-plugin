@@ -94,10 +94,10 @@ These are design guarantees, verifiable in the source, and useful context for a 
 `~/.grok-build/history.jsonl` records the **first 200 characters** of each delegated prompt, and
 `grok_build_usage` / `grok_build_status` replay it. `redactSecrets` in
 `mcp-server/src/history.ts` (the source of truth for what is covered; this is a summary) masks known
-secret shapes — vendor key prefixes (xAI, OpenAI/Anthropic `sk-`, AWS, GitHub, Slack, Stripe, Google,
-npm), JWTs, `Bearer`/`Basic` headers, `password:`/`api_key:`-style assignments (judged by the name's
+secret shapes — vendor key prefixes (xAI, OpenAI/Anthropic `sk-`, AWS, GitHub, GitLab, Slack, Stripe, Google,
+npm, Hugging Face, SendGrid), JWTs, `Bearer`/`Basic` headers, `password:`/`api_key:`-style assignments (judged by the name's
 last segment, so prefixed names such as `DB_PASSWORD=` count too), credentials embedded in connection
-strings, and PEM private-key blocks — but **masking is a mitigation, not a guarantee**: an unrecognised
+strings, a long token in the user place of a URL, and PEM private-key blocks — but **masking is a mitigation, not a guarantee**: an unrecognised
 secret shape can be written to that file. Masking happens when a row is written: rows already in the file
 keep the masking of the version that wrote them, and `grok_build_usage` / `grok_build_status` replay them
 as stored — an upgrade does not re-mask old rows. To clear them, edit or delete the file. A row also

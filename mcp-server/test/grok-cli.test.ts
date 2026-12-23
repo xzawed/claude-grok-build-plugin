@@ -210,6 +210,44 @@ describe('isBlockedGrokCommand', () => {
     expect(isBlockedGrokCommand(['--worktree', 'dashboard'])).toBe(true);
   });
 
+  // A112, MEASURED 2026-12-23 on 1.0.116 (throwaway home): `grok -p --model sessions login --help` printed the page of
+  // `login`. `-p` takes no token that starts with "-", so `--model` keeps its own value and `login` is the subcommand. The scan
+  // gave `--model` to `-p`, read `sessions` as the subcommand and never looked at `login`.
+  it('does not let a value flag take an option: the subcommand behind it is still found (A112)', () => {
+    expect(isBlockedGrokCommand(['-p', '--model', 'sessions', 'login'])).toBe(true);
+    expect(isBlockedGrokCommand(['--single', '--cwd', 'sessions', 'wrap', 'cmd'])).toBe(true);
+    expect(isBlockedGrokCommand(['-p', '-m', 'sessions', 'mcp', 'login', 'x'])).toBe(true);
+    // whichever of the two readings a grok has: the first flag takes `--model`, or it does not
+    expect(isBlockedGrokCommand(['--rules', '--model', 'login', 'sessions'])).toBe(true);
+    expect(isBlockedGrokCommand(['--rules', '--model', 'sessions', 'login'])).toBe(true);
+    // after a first word too
+    expect(isBlockedGrokCommand(['word', '-p', '--model', 'sessions', 'login'])).toBe(true);
+  });
+  it('still runs what stands behind a value flag that has its value (A112)', () => {
+    for (const args of [
+      ['-p', 'login'], ['-p', '-', 'sessions', 'search', 'login'], ['--model', 'x', 'sessions', 'search', 'login'],
+      ['-p', '--model', 'x', 'Say'], ['-p', 'hi', '--model', 'login'], ['sessions', 'list', '--cwd'],
+      // the subcommand is known by then, so the words after it are its own
+      ['sessions', 'search', '--cwd', '--debug', 'agent'],
+    ]) expect(isBlockedGrokCommand(args), JSON.stringify(args)).toBe(false);
+  });
+
+  // A113: only `completions` lists it. Its own page (1.0.116): "Serve memory to this user's grok processes over a local socket
+  // until idle" — a server that outlives the call.
+  it('blocks memory serve, wherever it sits after memory (A113)', async () => {
+    for (const args of [['memory', 'serve'], ['memory', '--debug', 'serve'], ['--cwd', '/tmp', 'memory', 'serve', '--socket', 's'],
+      ['--debug', 'memory', 'serve'], ['-p', 'hi', 'memory', 'serve']]) {
+      expect(isBlockedGrokCommand(args), JSON.stringify(args)).toBe(true);
+    }
+    for (const args of [['memory', 'clear'], ['memory', '--help'], ['sessions', 'search', 'memory', 'serve'], ['-p', 'memory serve']]) {
+      expect(isBlockedGrokCommand(args), JSON.stringify(args)).toBe(false);
+    }
+    const r = await runGrokCli('subscription', ['memory', 'serve'], { spawn: async () => { throw new Error('spawned'); }, env: {} }, { cwd: tmpdir() });
+    expect(r).toMatchObject({ status: 'blocked' });
+    expect(r.message).toContain('`grok memory serve`');
+    expect(r.message).not.toContain('브라우저 로그인');
+  });
+
   // A87, MEASURED 2026-12-07 through the SHIPPED v0.2.60 bundle on grok 1.0.104 (win32, throwaway home, a fake MCP +
   // OAuth server on loopback, quota 0): `grok mcp login <NAME>` ("Sign in to an MCP server in the browser", new in
   // 1.0.104) spawned. grok ran discovery and client registration, opened Chrome as its own child on the sign-in page
@@ -1609,6 +1647,32 @@ describe('a bare prompt behind flags grok documents is refused without spawning 
     expect(misplaced).toEqual([]);
   });
 
+  // A119: `--help` leaves hidden flags out, so the hold above never saw them. `completions bash` lists them, shorts included.
+  it('places every root flag `completions bash` lists in exactly one table, hidden ones included', () => {
+    const { completionsFlags = [] } = JSON.parse(readFileSync(new URL('../scripts/contract-snapshot.json', import.meta.url), 'utf8')) as { completionsFlags?: string[] };
+    expect(completionsFlags).toEqual(expect.arrayContaining(['--api-key', '--cloud', '-b', '--model']));
+    expect(completionsFlags.filter((flag) => grokFlagTables(flag).length !== 1)).toEqual([]);
+  });
+  // A113: and hidden NESTED commands. Each one under a parent that runs here was looked at: an alias or a sibling of a listed
+  // command, or refused. A new name fails this until someone decides (NESTED_BLOCKED in grok-cli.ts).
+  it('knows every hidden nested subcommand under a parent that is not refused as a whole', () => {
+    const { nested, completionsNested = {} } = JSON.parse(readFileSync(new URL('../scripts/contract-snapshot.json', import.meta.url), 'utf8')) as {
+      nested: Record<string, string[]>; completionsNested?: Record<string, string[]>;
+    };
+    const hidden = Object.entries(completionsNested)
+      .filter(([parent]) => !isBlockedGrokCommand(parent.split(' ')))
+      .flatMap(([parent, children]) => children.filter((c) => !(nested[parent] ?? []).includes(c)).map((c) => `${parent} ${c}`));
+    expect(hidden).toContain('memory serve');
+    expect(hidden.filter((path) => !isBlockedGrokCommand(path.split(' '))).sort()).toEqual([
+      // aliases of `plugin uninstall` and `worktree list`
+      'plugin remove', 'plugin rm', 'worktree ls',
+      // two levels down, listed by their parent's own page: files and settings, no server and no sign-in
+      'plugin marketplace add', 'plugin marketplace list', 'plugin marketplace remove', 'plugin marketplace update',
+      'worktree db path', 'worktree db rebuild', 'worktree db stats',
+      'worktree redirect add', 'worktree redirect del', 'worktree redirect fixup', 'worktree redirect list', 'worktree redirect unmount',
+    ].sort());
+  });
+
   // The same hold on subcommands (A79). One in neither set is refused only by the prompt rule, and that rule
   // stands down for a prompt-flag run (and, until A83, behind a flag no table knows) — so grok 1.0.70's `worker` spawned.
   // This reads completionsSubcommands, the snapshot's `completions bash` list, which --help's `subcommands`
@@ -1853,6 +1917,10 @@ describe('the A52 parser after its pre-merge review', () => {
     // `--no-auto-update` and `--include-partial-messages`.
     ...['--disable-indexing', '--warm-request-context', '--skip-worktree-setup', '--show-thinking', '--disable-auto-update',
       '--stream-partial-output'].map((f) => [f, ['BOOLEAN_FLAGS']]),
+    // A119: ten that `completions bash` lists on 1.0.116 and no table knew (2026-12-23, the same two probes).
+    ...['--exclude-tools', '--api-key', '--auth-token', '--image', '--plugin-dir', '--min-version', '--statsig-overrides']
+      .map((f) => [f, ['HIDDEN_VALUE_FLAGS']]),
+    ...['--cloud', '--background', '-b'].map((f) => [f, ['BOOLEAN_FLAGS']]),
   ] as [string, string[]][])('classifies the hidden flag %s', (flag, tables) => {
     expect(grokFlagTables(flag)).toEqual(tables);
   });

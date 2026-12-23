@@ -10,6 +10,40 @@
  * so only a separate module can be unit-tested.
  */
 
+/**
+ * Every root flag `grok completions bash` lists, hidden ones included, sorted (A119): `--help` leaves the hidden ones out, and
+ * ten of them were in no table of src/grok-cli.ts.
+ */
+export function completionFlags(script) {
+  const root = /^\s*grok\)\s*\n\s*opts="([^"]*)"/m.exec(script)?.[1] ?? '';
+  return [...new Set(root.split(/\s+/).filter((word) => /^--?[A-Za-z]/.test(word)))].sort();
+}
+
+/**
+ * The children `grok completions bash` lists under each subcommand, hidden ones and aliases included (A113: `memory serve`):
+ * `{ memory: ['clear', 'serve'], 'plugin marketplace': [...] }`. The script writes a command as `grok__subcmd__<name>` with
+ * every "-" of the name mangled the same way, so names are followed from the root, never cut out of that string.
+ */
+export function completionNested(script) {
+  const edges = [...script.matchAll(/^\s*(grok[a-z0-9_]*),([a-z][a-z0-9-]*)\)\s*\n\s*cmd="([a-z0-9_]+)"/gm)];
+  const names = new Map([['grok', '']]);
+  const out = {};
+  for (let found = true; found;) {
+    found = false;
+    for (const [, parent, child, cmd] of edges) {
+      const canonical = cmd === `${parent}__subcmd__${child.replaceAll('-', '__subcmd__')}`;
+      if (child === 'help' || !canonical || !names.has(parent) || names.has(cmd)) continue;
+      names.set(cmd, `${names.get(parent)} ${child}`.trim());
+      found = true;
+    }
+  }
+  for (const [, parent, child] of edges) {
+    const name = names.get(parent);
+    if (name && child !== 'help') out[name] = [...new Set([...(out[name] ?? []), child])].sort();
+  }
+  return out;
+}
+
 /** `{ worktree: ['create', 'list'] }` -> `['worktree create', 'worktree list']`, sorted. */
 export function flattenNested(nested) {
   const out = [];

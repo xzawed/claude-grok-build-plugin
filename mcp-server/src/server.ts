@@ -25,6 +25,7 @@ import {
   runGrokCli, promptGrokSends, GROK_CLI_DEFAULT_TIMEOUT_MS, MAX_STDOUT_CHARS, STDOUT_TAIL_CHARS,
 } from './grok-cli.js';
 import { recordDelegation } from './history.js';
+import { clipAnswer } from './clip-answer.js';
 import { readHistory, summarizeHistory } from './usage.js';
 import {
   listRepoWorktrees,
@@ -339,7 +340,8 @@ export function buildServer(
     const { credentialRefused, notStarted, ...result } = await deps.runDelegate(mode, input, signal);
     // History gets the run as it was; the caveat describes configuration, not the run.
     if (!notStarted) deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
-    const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
+    const answer = clipAnswer(result);
+    const annotated = caveat ? { ...answer, billingCaveat: caveat } : answer;
     // docs/09 §4 J × v0.2.33: the 402 guidance speaks only for the env's metered keys; with a caveat beside it, the 402 may
     // have come from a config.toml model key's account (the pre-merge review's MAJOR — PAYMENT_CAVEAT_NOTE).
     // Appended to the message as it came; nothing of it is trimmed (the third Grok falsification found the first version did).
@@ -357,7 +359,7 @@ export function buildServer(
     // note, on every ending but an auth_error (grok made no image there).
     const mediaNote = caveat && input.allowMedia === true && result.status !== 'auth_error' ? MEDIA_CAVEAT_NOTE : undefined;
     const notes = [note, mediaNote].filter((n): n is string => n !== undefined).join(' ');
-    const shown = notes ? { ...annotated, message: result.message ? `${result.message} ${notes}` : notes } : annotated;
+    const shown = notes ? { ...annotated, message: answer.message ? `${answer.message} ${notes}` : notes } : annotated;
     return json(shown, result.status !== 'completed');
   };
 

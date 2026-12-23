@@ -138,6 +138,8 @@ export interface DelegateResult {
   mode: AuthMode;
   billing: Billing;
   summary?: string;
+  /** A116: how long `summary` was, only when the response carries its head and tail (clip-answer.ts). */
+  summaryTotalChars?: number;
   filesChanged?: string[];
   message?: string;
   rawStderrTail?: string;

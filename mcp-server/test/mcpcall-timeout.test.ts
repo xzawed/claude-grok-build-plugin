@@ -21,6 +21,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_TIMEOUT_MS } from '../src/delegate.js';
 import { DEFAULT_RPC_TIMEOUT_MS, RPC_TIMEOUT_MARGIN_MS, rpcTimeoutMs, harnessCapMessage, harnessTimeoutMessage } from '../../.claude/tools/rpc-timeout.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -42,6 +43,19 @@ describe('audit harness RPC timeout', () => {
     expect(rpcTimeoutMs('tools/call', {})).toBe(DEFAULT_RPC_TIMEOUT_MS);
     expect(rpcTimeoutMs('tools/list', {})).toBe(DEFAULT_RPC_TIMEOUT_MS);
     expect(rpcTimeoutMs('initialize', undefined)).toBe(DEFAULT_RPC_TIMEOUT_MS);
+  });
+
+  // A120: a call without timeout_ms gets the tool's own default budget, 600 to 1200 s — and this harness gave up at 240 s.
+  it('outlives the budget a tool gives a call that names none', () => {
+    for (const [tool, budget] of Object.entries(DEFAULT_TIMEOUT_MS)) {
+      const name = `grok_build_${tool}`;
+      expect(rpcTimeoutMs('tools/call', {}, name), name).toBe(budget + RPC_TIMEOUT_MARGIN_MS);
+      expect(rpcTimeoutMs('tools/call', { timeout_ms: 0 }, name), name).toBe(budget + RPC_TIMEOUT_MARGIN_MS);
+      expect(rpcTimeoutMs('tools/call', { timeout_ms: 5_000 }, name), name).toBe(DEFAULT_RPC_TIMEOUT_MS);
+    }
+    expect(rpcTimeoutMs('tools/call', {}, 'grok_build_status')).toBe(DEFAULT_RPC_TIMEOUT_MS);
+    expect(rpcTimeoutMs('tools/call', {}, 'constructor')).toBe(DEFAULT_RPC_TIMEOUT_MS);
+    expect(readFileSync(mcpcallPath, 'utf8')).toContain('rpcTimeoutMs(method, params?.arguments, params?.name)');
   });
 
   it('never shortens below the default, whatever the caller passes', () => {

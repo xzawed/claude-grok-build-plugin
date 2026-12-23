@@ -19,7 +19,7 @@ export type GitRunner = (args: string[], timeoutMs?: number) => Promise<void>;
  */
 export type GitCapture = (
   args: string[],
-  opts?: { env?: NodeJS.ProcessEnv },
+  opts?: { env?: NodeJS.ProcessEnv; timeoutMs?: number },
 ) => Promise<{ stdout: string; stderr: string }>;
 
 export interface WorktreeDeps {
@@ -88,17 +88,18 @@ const defaultRunGit: GitRunner = async (args, timeoutMs) => {
   await runGitBounded(args, timeoutMs);
 };
 
-const defaultCaptureGit: GitCapture = (args, opts) => runGitBounded(args, undefined, opts?.env);
+const defaultCaptureGit: GitCapture = (args, opts) => runGitBounded(args, opts?.timeoutMs, opts?.env);
 
 /**
  * Byte-exact git capture for the apply patch. Identical bounds to `runGitBounded`, but
  * `encoding: 'buffer'` so no lossy decode happens between git and the patch file.
  */
-async function defaultCapturePatchBytes(args: string[]): Promise<Buffer> {
+async function defaultCapturePatchBytes(args: string[], env: NodeJS.ProcessEnv): Promise<Buffer> {
   const { stdout } = await execFileAsync('git', args, {
     encoding: 'buffer',
     timeout: GIT_BULK_TIMEOUT_MS,
     maxBuffer: GIT_MAX_BUFFER,
+    env: { ...process.env, ...env },
   });
   return Buffer.isBuffer(stdout) ? stdout : Buffer.from(String(stdout ?? ''), 'utf8');
 }
@@ -360,12 +361,53 @@ function filesUnder(dir: string, prefix: string): string[] {
 const isRealDirectory = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
 
 /**
- * On a branch without a commit yet (`git checkout --orphan`, a new repository). Read from what git says, not from a failure: a
- * git killed from outside exits 1 on win32, as `rev-parse --quiet` does for such a branch (measured). Throws when git cannot answer.
+ * Where the worktree's HEAD is. `unborn`: a branch without a commit yet (`git checkout --orphan`, a new repository). Read from
+ * what git says, not from a failure: a git killed from outside exits 1 on win32, as `rev-parse --quiet` does for such a branch
+ * (measured). Throws when git cannot answer.
  */
-async function isUnborn(worktreePath: string, capture: GitCapture): Promise<boolean> {
+async function readHead(worktreePath: string, capture: GitCapture): Promise<{ unborn: boolean; detachedAt?: string }> {
   const { stdout } = await capture(['-C', worktreePath, 'status', '--porcelain=v2', '--branch', '-uno', '--ignore-submodules=all']);
-  return /^# branch\.oid \(initial\)$/m.test(stdout);
+  const oid = /^# branch\.oid (\S+)$/m.exec(stdout)?.[1];
+  const detached = /^# branch\.head \(detached\)$/m.test(stdout);
+  return { unborn: oid === '(initial)', ...(detached && oid !== undefined ? { detachedAt: oid } : {}) };
+}
+
+const keepCommand = (commit: string): string => `\`git branch <이름> ${commit}\``;
+
+/**
+ * A118 (docs/10, MEASURED 2026-12-23): a commit made on a detached HEAD is held by the worktree alone — `worktree remove` takes
+ * its HEAD and reflog with it, and the tree reads clean, so remove and prune deleted it without a word. Returns that commit, or
+ * undefined when a branch, a tag or a remote holds it. Refs only this worktree has (refs/worktree, refs/bisect) go with it, so
+ * they do not count. Throws when git cannot answer.
+ */
+async function strandedCommit(worktreePath: string, capture: GitCapture): Promise<string | undefined> {
+  const { detachedAt } = await readHead(worktreePath, capture);
+  if (detachedAt === undefined) return undefined;
+  const { stdout } = await capture([
+    '-C', worktreePath, 'for-each-ref', '--count=1', `--contains=${detachedAt}`, '--format=%(refname)', 'refs/heads', 'refs/tags', 'refs/remotes',
+  ]);
+  return stdout.trim() === '' ? detachedAt : undefined;
+}
+
+/**
+ * Runs `use` with a throwaway copy of the worktree's index, so staging everything writes nothing in the repository but loose
+ * blobs. A copy, not HEAD's tree: on a file system without an executable bit (core.fileMode=false, Windows' default) only the
+ * index holds that bit. A118: apply used to stage in the real index and `reset` it, which lost whatever only the index held.
+ */
+async function withIndexCopy<T>(
+  worktreePath: string, capture: GitCapture, use: (env: NodeJS.ProcessEnv) => Promise<T>,
+): Promise<T> {
+  const dir = mkdtempSync(join(tmpdir(), 'grok-index-'));
+  try {
+    const env = { GIT_INDEX_FILE: join(dir, 'index') };
+    const { stdout } = await capture(['-C', worktreePath, 'rev-parse', '--git-path', 'index']);
+    const index = resolve(worktreePath, stdout.replace(/\r?\n$/, ''));
+    if (statSync(index, { throwIfNoEntry: false })?.isFile()) copyFileSync(index, env.GIT_INDEX_FILE);
+    else await capture(['-C', worktreePath, ...WHOLE_INDEX, 'read-tree', 'HEAD'], { env });
+    return await use(env);
+  } finally {
+    try { rmSync(dir, { recursive: true, force: true }); } catch { /* a temp folder */ }
+  }
 }
 
 /**
@@ -373,7 +415,7 @@ async function isUnborn(worktreePath: string, capture: GitCapture): Promise<bool
  * of folders. A branch without a commit has none that git status does not list. Throws when git cannot answer.
  */
 async function submodulePaths(worktreePath: string, capture: GitCapture): Promise<string[]> {
-  if (await isUnborn(worktreePath, capture)) return [];
+  if ((await readHead(worktreePath, capture)).unborn) return [];
   const { stdout } = await capture(['-C', worktreePath, 'ls-tree', '-r', '-d', '-z', '--full-tree', 'HEAD']);
   return stdout.split('\0').flatMap((line) => /^160000 commit [0-9a-f]+\t(.+)$/s.exec(line)?.[1] ?? []);
 }
@@ -417,7 +459,10 @@ const undeliverableNote = (paths: string[]): string =>
 const PLAIN_NAMES = ['-c', 'core.quotepath=false'];
 
 /** A100: with core.safecrlf=true in the user's config `add -A` fails on a line ending it would convert. Nothing is committed here. */
-const STAGE_ALL = ['-c', 'core.safecrlf=false', 'add', '-A'];
+// Only ever run on a copy of the index (withIndexCopy), which is written whole: with the user's core.splitIndex git puts the
+// shared half of it in the repository (found by Grok, measured on git 2.56).
+const WHOLE_INDEX = ['-c', 'core.splitIndex=false'];
+const STAGE_ALL = [...WHOLE_INDEX, '-c', 'core.safecrlf=false', 'add', '-A'];
 
 /**
  * A100 (2026-12-23 audit, reproduced on the v0.2.68 bundle): `git diff` obeys the user's own diff settings. With
@@ -450,24 +495,18 @@ const STAGED_DIFF = ['diff-index', '--cached', '--no-renames', '--no-ext-diff', 
  * diffGrokWorktree then answers with the file list and says the stat is missing (A95).
  */
 export async function captureDiffStat(worktreePath: string, capture: GitCapture, nestedRepos: string[] = []): Promise<string> {
-  // Declared out here so the finally can clean up, but CREATED inside the try: a tmpdir that
-  // cannot be written is a reason to fall back to the tracked-only stat, not to fail the whole
-  // inspection. Same for a slow add -A blowing the git budget on a very large worktree.
-  let dir: string | undefined;
+  // A tmpdir that cannot be written, or an add -A too slow for the git budget on a very large worktree, is a reason to fall
+  // back to the tracked-only stat, not to fail the whole inspection.
   try {
-    dir = mkdtempSync(join(tmpdir(), 'grok-diffstat-'));
-    const env = { GIT_INDEX_FILE: join(dir, 'index') };
-    await capture(['-C', worktreePath, 'read-tree', 'HEAD'], { env });
-    // A103: a nested repository without a commit makes `add -A` fail for the whole tree.
-    const excluded = nestedRepos.length > 0 ? ['--', '.', ...nestedRepos.map((p) => `:(exclude,literal)${p}`)] : [];
-    await capture(['-C', worktreePath, ...STAGE_ALL, ...excluded], { env });
-    const { stdout } = await capture(['-C', worktreePath, ...PLAIN_NAMES, 'diff', '--cached', '--stat', 'HEAD'], { env });
-    return stdout;
+    return await withIndexCopy(worktreePath, capture, async (env) => {
+      // A103: a nested repository without a commit makes `add -A` fail for the whole tree.
+      const excluded = nestedRepos.length > 0 ? ['--', '.', ...nestedRepos.map((p) => `:(exclude,literal)${p}`)] : [];
+      await capture(['-C', worktreePath, ...STAGE_ALL, ...excluded], { env });
+      return (await capture(['-C', worktreePath, ...PLAIN_NAMES, 'diff', '--cached', '--stat', 'HEAD'], { env })).stdout;
+    });
   } catch {
     const { stdout } = await capture(['-C', worktreePath, ...PLAIN_NAMES, 'diff', 'HEAD', '--stat']);
     return stdout;
-  } finally {
-    if (dir) rmSync(dir, { recursive: true, force: true });
   }
 }
 
@@ -631,6 +670,32 @@ class TargetSnapshot {
   }
 }
 
+/** `+x path` / `-x path` for every file whose executable bit differs from HEAD, from `diff-index --raw -z`. */
+function executableBits(rawZ: string): string[] {
+  const fields = rawZ.split('\0');
+  const out: string[] = [];
+  for (let i = 0; i + 1 < fields.length; i += 2) {
+    const [before, after] = fields[i].replace(/^:/, '').split(' ');
+    if (after === '100755' && before !== '100755') out.push(`+x ${fields[i + 1]}`);
+    else if (before === '100755' && after === '100644') out.push(`-x ${fields[i + 1]}`);
+  }
+  return out;
+}
+
+/** Whether git leaves the executable bit out of this working tree (`git init` sets that on Windows). An unset value is true. */
+async function ignoresFileMode(root: string, capture: GitCapture): Promise<boolean> {
+  try {
+    return (await capture(['-C', root, 'config', '--type=bool', '--get', 'core.fileMode'])).stdout.trim() === 'false';
+  } catch {
+    return false;
+  }
+}
+
+const BITS_SHOWN = 5;
+const executableBitsNote = (bits: string[]): string =>
+  ` ⚠️ 이 저장소의 작업 트리에는 실행 비트가 남지 않아(core.fileMode=false) 다음은 옮겨지지 않았습니다: ${bits.slice(0, BITS_SHOWN).join(', ')}`
+  + `${bits.length > BITS_SHOWN ? ` 외 ${bits.length - BITS_SHOWN}개` : ''}. 필요하면 커밋할 때 \`git add --chmod=+x <경로>\`(또는 -x)로 넣으세요.`;
+
 /** lstat, where "there is nothing" is an answer and any other failure is not. */
 function statNoFollow(path: string): Stats | undefined {
   try {
@@ -645,9 +710,8 @@ function statNoFollow(path: string): Stats | undefined {
 /**
  * Apply uncommitted worktree changes onto main cwd as a patch. Never commits.
  *
- * Includes **tracked edits and untracked new files** by temporarily staging
- * (`git add -A`) in the worktree, capturing the staged diff (STAGED_DIFF), then
- * always `git reset HEAD` so the worktree index is restored. Target cwd gets
+ * Includes **tracked edits and untracked new files** by staging (`git add -A`) in a copy of the worktree's index
+ * (withIndexCopy) and capturing the staged diff (STAGED_DIFF); the worktree is only read. Target cwd gets
  * `git apply --check` then `git apply` only — never commit.
  *
  * All or nothing: work a patch cannot carry (A102, A103) refuses the whole apply — a part that landed would make every later
@@ -661,10 +725,7 @@ export async function applyGrokWorktree(
   if (!isAbsolute(cwd) || !isAbsolute(worktreePath)) {
     return { ok: false, message: 'cwd와 worktreePath는 절대 경로여야 합니다.' };
   }
-  // Same containment `remove` and `prune` already enforce. apply is destructive on the tree it
-  // is handed — `add -A` then `reset HEAD -- .` — and those run BEFORE the `apply --check` that
-  // can abort the operation, so an unvalidated path meant an ordinary repository's staged index
-  // was wiped even when the apply delivered nothing, with a failure message that never said so.
+  // Same containment `remove` and `prune` already enforce: apply takes the wrapper's worktrees, not any folder it is handed.
   const baseDir = deps.baseDir ?? defaultWorktreeBaseDir();
   if (!isPathInsideBase(worktreePath, baseDir)) {
     return {
@@ -672,7 +733,7 @@ export async function applyGrokWorktree(
       message: `안전을 위해 ${baseDir} 아래 worktree만 적용할 수 있습니다.`,
     };
   }
-  // A105: without a `.git` of its own the folder is not a worktree, and `git -C` would stage and reset the repository around it.
+  // A105: without a `.git` of its own the folder is not a worktree, and `git -C` would answer for the repository around it.
   if ((deps.gitEntryKind ?? defaultGitEntryKind)(worktreePath) === 'none') {
     return { ok: false, message: `git worktree가 아닙니다: ${worktreePath}. 아무것도 바꾸지 않았습니다.` };
   }
@@ -683,12 +744,12 @@ export async function applyGrokWorktree(
   // "text", so decoding the diff as UTF-8 turned every invalid byte into U+FFFD and writing it
   // back re-encoded that as EF BF BD — silent corruption of the user's file under ok:true.
   // An injected string-level captureGit is still honoured so existing stub tests keep working.
-  const capturePatch: (args: string[]) => Promise<Buffer> = deps.captureGit
-    ? async (args) => Buffer.from((await deps.captureGit!(args)).stdout, 'utf8')
+  const capturePatch: (args: string[], env: NodeJS.ProcessEnv) => Promise<Buffer> = deps.captureGit
+    ? async (args, env) => Buffer.from((await deps.captureGit!(args, { env })).stdout, 'utf8')
     : defaultCapturePatchBytes;
   try {
     // v0.2.68 compared with nothing here: it delivered the new files under ok:true and left out every deletion (measured).
-    if (await isUnborn(worktreePath, capture)) {
+    if ((await readHead(worktreePath, capture)).unborn) {
       return {
         ok: false,
         message: `아무것도 적용하지 않았습니다 — worktree(${worktreePath})가 커밋이 없는 브랜치에 있어(git checkout --orphan 등) ` +
@@ -706,28 +767,21 @@ export async function applyGrokWorktree(
           '그 폴더의 내용을 직접 옮긴 뒤 worktree에서 치우고(서브모듈은 원래 커밋으로 되돌리고) apply를 다시 실행하세요.',
       };
     }
-    // Stage everything in the *worktree* only so untracked files enter the patch.
-    await runGit(['-C', worktreePath, ...STAGE_ALL], GIT_BULK_TIMEOUT_MS);
-    let patch: Buffer = Buffer.alloc(0);
-    // filesChanged comes from git's own name list, never from parsing the patch body:
-    // `+++ b/` lines omit deletions and pure renames, C-quote non-ASCII paths, keep a
-    // trailing TAB on names containing spaces, and can be forged by a line of file
-    // CONTENT that begins with `++ b/`. Must be captured before the reset below.
-    let staged: string[] = [];
-    try {
-      patch = await capturePatch(['-C', worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, '-p', '--binary', 'HEAD']);
-      const { stdout: namesZ } = await capture([
-        '-C', worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, '--name-only', '-z', 'HEAD',
-      ]);
-      staged = namesZ.split('\0').filter(Boolean);
-    } finally {
-      // Always unstage — leave worktree files intact, index clean of our temp stage.
-      try {
-        await runGit(['-C', worktreePath, 'reset', 'HEAD', '--', '.'], GIT_BULK_TIMEOUT_MS);
-      } catch {
-        try { await runGit(['-C', worktreePath, 'reset', 'HEAD']); } catch { /* ignore */ }
-      }
-    }
+    // Everything is staged so that untracked files enter the patch.
+    const { patch, staged, bits } = await withIndexCopy(worktreePath, capture, async (env) => {
+      await capture(['-C', worktreePath, ...STAGE_ALL], { env, timeoutMs: GIT_BULK_TIMEOUT_MS });
+      // filesChanged comes from git's own name list, never from parsing the patch body:
+      // `+++ b/` lines omit deletions and pure renames, C-quote non-ASCII paths, keep a
+      // trailing TAB on names containing spaces, and can be forged by a line of file
+      // CONTENT that begins with `++ b/`.
+      const { stdout: namesZ } = await capture(['-C', worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, '--name-only', '-z', 'HEAD'], { env });
+      const { stdout: rawZ } = await capture(['-C', worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, '--raw', '-z', 'HEAD'], { env });
+      return {
+        patch: await capturePatch(['-C', worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, '-p', '--binary', 'HEAD'], env),
+        staged: namesZ.split('\0').filter(Boolean),
+        bits: executableBits(rawZ),
+      };
+    });
 
     if (patch.length === 0 || patch.toString('utf8').trim().length === 0) {
       return {
@@ -744,6 +798,7 @@ export async function applyGrokWorktree(
     const patchDir = mkdtempSync(join(tmpdir(), 'grok-apply-'));
     const patchPath = join(patchDir, 'changes.patch');
     let keepCopies = false;
+    let bitsNote = '';
     try {
       // Buffer in, buffer out — no encoding option, so the bytes git produced are the bytes
       // git replays. (`mode` still applies; mkdtemp already gave us a private 0700 dir.)
@@ -776,6 +831,7 @@ export async function applyGrokWorktree(
           : changedAny ? '일부만 적용된 파일은 모두 적용 전 상태로 되돌렸습니다.' : '대상은 바뀌지 않았습니다.';
         throw new Error(`${e instanceof Error ? e.message : String(e)} — ${outcome}`);
       }
+      if (bits.length > 0 && await ignoresFileMode(applyRoot, capture)) bitsNote = executableBitsNote(bits);
     } finally {
       if (!keepCopies) {
         try { rmSync(patchDir, { recursive: true, force: true }); } catch { /* ignore */ }
@@ -784,7 +840,7 @@ export async function applyGrokWorktree(
     return {
       ok: true,
       message:
-        'worktree 변경(신규 파일 포함)을 cwd 워킹트리에 적용했습니다. 커밋하지 않았습니다 — diff를 검토하세요.',
+        'worktree 변경(신규 파일 포함)을 cwd 워킹트리에 적용했습니다. 커밋하지 않았습니다 — diff를 검토하세요.' + bitsNote,
       filesChanged: staged,
     };
   } catch (e) {
@@ -815,7 +871,7 @@ export interface RemoveWorktreeResult {
 async function worktreeDirtyState(
   worktreePath: string,
   deps: WorktreeDeps,
-): Promise<{ dirty: boolean | undefined; entries: string[] }> {
+): Promise<{ dirty: boolean | undefined; entries: string[]; stranded?: string }> {
   const capture = deps.captureGit ?? defaultCaptureGit;
   // FOUND BY GROK reviewing this gate: with no `.git` entry of its own, `git -C <path> status`
   // WALKS UP and answers for whatever repository encloses the path — a home directory kept under
@@ -834,7 +890,13 @@ async function worktreeDirtyState(
     const { stdout } = await capture(['-C', worktreePath, ...WORK_STATUS_ARGS]);
     const { changed } = readWork(worktreePath, stdout, await submodulePaths(worktreePath, capture));
     // Dirty is "git said anything", not "a path was parsed": output this reader cannot take apart must not license a delete.
-    return { dirty: stdout.length > 0 || changed.length > 0, entries: changed.slice(0, 10) };
+    if (stdout.length > 0 || changed.length > 0) {
+      // Git not answering this one must not turn "there are changes" into "unknown".
+      const stranded = await strandedCommit(worktreePath, capture).catch(() => undefined);
+      return { dirty: true, entries: changed.slice(0, 10), stranded };
+    }
+    const stranded = await strandedCommit(worktreePath, capture);
+    return { dirty: stranded !== undefined, entries: [], stranded };
   } catch {
     return { dirty: undefined, entries: [] };
   }
@@ -870,13 +932,25 @@ export async function removeGrokWorktree(
   const runGit = deps.runGit ?? defaultRunGit;
   if (!opts.force) {
     const state = await worktreeDirtyState(worktreePath, deps);
+    if (state.stranded !== undefined && state.entries.length === 0) {
+      return {
+        ok: false,
+        message:
+          `worktree의 HEAD(${state.stranded.slice(0, 12)})가 어느 브랜치·태그에도 없는 커밋입니다: ${worktreePath}. worktree를 지우면 그 커밋을 가리키는 ` +
+          `것이 없어집니다. 먼저 저장소에서 ${keepCommand(state.stranded)}로 남기세요. 정말 버릴 거라면 force:true를 명시하세요.`,
+      };
+    }
     if (state.dirty !== false) {
       return {
         ok: false,
         message:
           `worktree에 아직 적용되지 않은 변경이 있습니다: ${worktreePath}` +
           (state.entries.length > 0 ? ` — ${state.entries.join(', ')}` : ' — 상태를 확인할 수 없었습니다') +
-          '. 먼저 action:"apply"로 가져오거나 diff로 확인하세요. 정말 버릴 거라면 force:true를 명시하세요' +
+          '. 먼저 action:"apply"로 가져오거나 diff로 확인하세요.' +
+          (state.stranded !== undefined
+            ? ` apply는 커밋을 옮기지 않습니다 — HEAD(${state.stranded.slice(0, 12)})도 어느 브랜치·태그에도 없으니 저장소에서 ${keepCommand(state.stranded)}로 남기세요.`
+            : '') +
+          ' 정말 버릴 거라면 force:true를 명시하세요' +
           ' (이 플러그인은 커밋하지 않으므로 삭제하면 복구할 수 없습니다).',
       };
     }
@@ -949,8 +1023,10 @@ export interface PruneCandidate {
   createdDaysAgo: number;
   /** Repo that registered this worktree, read from its `.git` file. */
   owner?: string;
-  /** Has uncommitted changes. Undefined when git could not be asked (orphan / owner gone). */
+  /** Has uncommitted changes, or a commit nothing else holds (`strandedCommit`). Undefined when git could not be asked (orphan / owner gone). */
   dirty?: boolean;
+  /** A118: the detached HEAD's commit that no branch, tag or remote-tracking ref holds. Absent when there is none, or git did not say. */
+  strandedCommit?: string;
   /**
    * A5: no repository answers for this tree — it has no `.git`, or its `.git` names a repository that is not there.
    * Mostly garbage, but a renamed folder or an unplugged drive looks the same (A104), so prune only reports it.
@@ -1123,8 +1199,12 @@ export async function pruneGrokWorktrees(
     try {
       const { stdout } = await capture(['-C', path, ...WORK_STATUS_ARGS]);
       answersGit = true;
-      c.dirty = stdout.length > 0
+      const changed = stdout.length > 0
         || readWork(path, stdout, await submodulePaths(path, capture)).changed.length > 0;
+      if (changed) c.dirty = true;
+      const stranded = await strandedCommit(path, capture);
+      if (stranded !== undefined) c.strandedCommit = stranded;
+      c.dirty = changed || stranded !== undefined;
     } catch {
       // not answerable as a worktree; leave dirty undefined rather than guessing "clean"
     }
@@ -1162,9 +1242,10 @@ export async function pruneGrokWorktrees(
       message: candidates.length
         ? `${maxAgeDays}일 이상 전에 만들어진 worktree ${candidates.length}개` +
           (dirty
-            ? ` (그중 ${dirty}개는 커밋되지 않은 변경이 있거나 상태를 확인할 수 없어 apply해도 건너뜁니다)`
+            ? ` (그중 ${dirty}개는 커밋되지 않은 변경이나 어느 브랜치에도 없는 커밋이 있거나 상태를 확인할 수 없어 apply해도 건너뜁니다)`
             : '') +
           (orphans.length ? ` (그중 ${orphans.length}개는 ${orphanNote(orphans)})` : '') +
+          (candidates.some((c) => c.strandedCommit !== undefined) ? `. 그 커밋은 ${keepCommand('<strandedCommit>')}로 남길 수 있습니다` : '') +
           '. 지우려면 apply를 켜세요. 나이는 생성 시각 기준이지 마지막 사용 시각이 아닙니다.'
         : `${maxAgeDays}일 이상 전에 만들어진 worktree가 없습니다 (${baseDir}).`,
     };
@@ -1211,6 +1292,8 @@ export async function pruneGrokWorktrees(
   const parts = [`worktree ${removed.length}개 제거`];
   if (skippedOrphan.length) parts.push(`건너뛴 고아 ${skippedOrphan.length}개 — ${orphanNote(skippedOrphan)}`);
   if (skippedDirty.length) parts.push(`미커밋 변경 또는 상태 불명으로 건너뜀 ${skippedDirty.length}개`);
+  const stranded = candidates.flatMap((c) => c.strandedCommit ?? []);
+  if (stranded.length) parts.push(`그중 ${stranded.length}개의 HEAD는 어느 브랜치에도 없는 커밋 — ${stranded.map(keepCommand).join(', ')}로 남기세요`);
   if (failed.length) parts.push(`실패 ${failed.length}개`);
   return {
     ok: true,

@@ -440,7 +440,7 @@ describe('plugin surface', () => {
       ts: '2026-12-22T00:00:00.000Z', mode: 'subscription', billing: 'subscription', status: 'completed', cwd: '/p',
       promptPreview: 'x', filesChanged: ['a.ts'], filesTruncated: false, filesCount: 1, durationMs: 1,
       worktreePath: '/w', committed: true, resumedCwd: '/r', sessionId: 's',
-    } as unknown as Parameters<typeof summarizeHistory>[0][number];
+    } as unknown as import('../src/history.js').HistoryEntry;
     const [recent] = summarizeHistory([row]).recent;
     for (const key of ['filesChanged', 'committed', 'worktreePath', 'resumedCwd']) expect(recent, key).not.toHaveProperty(key);
     const review = readFileSync(join(repoRoot, 'commands/review.md'), 'utf8').replace(/\s+/g, ' ');

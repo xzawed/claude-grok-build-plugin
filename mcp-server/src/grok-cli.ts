@@ -2,6 +2,7 @@ import { spawn, type ChildProcess } from 'node:child_process';
 import { isAbsolute } from 'node:path';
 import { extractPromptRun, promptFlagTakes, trailingPromptFlag } from './prompt-flags.js';
 import { buildGrokEnv } from './env.js';
+import { Flight, OTHER_RUN_NOTE } from './overlap.js';
 import {
   billingFor, defaultDirExists, defaultGitChangedFiles, diffChangedFiles, longCwdHint, spawnErrorCode,
   signInStartedMessage, win32RenamedCwdMessage, modelRefusal, CANCELLED_RUN_MESSAGE,
@@ -924,6 +925,20 @@ export async function runGrokCli(
   deps: GrokCliDeps,
   opts: GrokCliRunOptions = {},
 ): Promise<GrokCliResult> {
+  const flight = new Flight();
+  try {
+    const result = await runInFlight(mode, args, deps, opts, flight);
+    return result.filesChanged?.length && flight.sharedIn(result.cwd)
+      ? { ...result, message: `${result.message ? `${result.message} ` : ''}⚠️ ${OTHER_RUN_NOTE} — filesChanged에는 그 실행이 쓴 파일이 섞였을 수 있습니다.` }
+      : result;
+  } finally {
+    flight.end();
+  }
+}
+
+async function runInFlight(
+  mode: AuthMode, args: string[], deps: GrokCliDeps, opts: GrokCliRunOptions, flight: Flight,
+): Promise<GrokCliResult> {
   const billing = billingFor(mode);
   // A25: resolved ONCE, here, so every return below reports the same directory the spawn uses.
   // The refusals report it too — when a path is the reason for the refusal, naming it is the
@@ -1047,17 +1062,23 @@ export async function runGrokCli(
   const parse = parseGrokArgs(args);
   const promptRun = parse.printsAndExits ? undefined : promptRunOf(args, parse);
   const gitChangedFiles = deps.gitChangedFiles ?? defaultGitChangedFiles;
+  // A108: a prompt run works in a repository like a delegation, so the two see each other. By this call's cwd, which is where
+  // filesChanged is read too — a `--cwd` among the args is grok's own.
+  if (promptRun) flight.enter(cwd);
   const beforeFiles = promptRun ? await gitChangedFiles(cwd) : undefined;
   // A106: withdrawn while the folder was read. No promptRun: nothing ran, so there is no run to record.
   if (opts.signal?.aborted) {
     return { status: 'cancelled', exitCode: null, cwd, mode, billing, message: 'grok을 시작하기 전에 호출이 취소됐습니다.' };
   }
+  flight.ran(true);
   const r: SpawnResult = await deps.spawn(['--no-auto-update', ...args], cwd, env, timeoutMs, opts.signal);
   opts.onOutput?.(r.stdout ?? '', r.stderr ?? '', r.cutShort === true);
   const changed = beforeFiles
     ? { promptRun: true, filesChanged: diffChangedFiles(beforeFiles, await gitChangedFiles(cwd)) }
     : {};
+  flight.end();
   if (r.spawnError) {
+    flight.ran(false);
     // spawn never started: nothing ran, so no promptRun/filesChanged claim is warranted.
     const platform = deps.platform ?? process.platform;
     const folderStarts = deps.folderStarts ?? ((dir: string) => defaultFolderStarts(dir, platform));

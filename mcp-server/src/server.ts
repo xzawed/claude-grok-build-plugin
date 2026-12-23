@@ -153,7 +153,8 @@ const INSIDE_WORKER_REFUSAL = {
 // A59: the same holds for a request grok cut — the warning rides in `message` on a completed result too.
 const COMMIT_SIGNALS = 'committed:true means grok made a git commit (this wrapper never does) — its files are then '
   + 'missing from filesChanged, and message names the folder and the commit to inspect or undo from; absent means it '
-  + 'could not be checked, not "no commit". resumedCwd names the folder a resume/continue ran in instead of cwd — review '
+  + 'could not be checked, not "no commit" — or that another grok run was in the same repository and git cannot say whose '
+  + 'it is; message then says so, and filesChanged may list that run\'s files. resumedCwd names the folder a resume/continue ran in instead of cwd — review '
   + 'there (a timed-out run may have stopped before doing anything; a run grok refused before starting has none). '
   + 'Show message whenever a result carries one, completed included: it can also say that the prompt, with any files '
   + 'it @-mentions or skill it invokes, was too long for grok — its request to the model left out part of the prompt '
@@ -313,7 +314,7 @@ export function buildServer(
     // the task folder — except for a worktree run, whose grok works in a new folder under
     // ~/.grok-build/worktrees (runDelegate passes it as --cwd). Asking about the task folder there
     // said "ready", and grok then started in the worktree with no session.
-    const base = input.worktree ? newWorktreeStandIn() : folderOf(input.cwd);
+    const base = input.worktree ? newWorktreeStandIn(folderOf(input.cwd)) : folderOf(input.cwd);
     const pre = deps.checkAuth(mode, base);
     if (!pre.ok) {
       // "Run grok login" alone does not help when the home depends on the folder — the login lands
@@ -368,7 +369,7 @@ export function buildServer(
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
         timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
-        worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath.'),
+        worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; grok starts in the same subfolder of it as cwd is in its repository; changes land there (not in cwd) for review. Returns worktreePath (the worktree root).'),
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
         ...webSearchField,
@@ -403,7 +404,7 @@ export function buildServer(
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
         timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
-        worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath. It separates edits for review; it is not a sandbox.'),
+        worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; grok starts in the same subfolder of it as cwd is in its repository; changes land there (not in cwd) for review. Returns worktreePath (the worktree root). It separates edits for review; it is not a sandbox.'),
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
       }).strict(),
@@ -425,7 +426,7 @@ export function buildServer(
         prompt: z.string().describe('Task instruction for grok (English recommended).'),
         cwd: z.string().describe('Absolute path of the working directory.'),
         timeout_ms: z.number().int().positive().max(MAX_TIMEOUT_MS).optional().describe(TIMEOUT_MS_DESCRIPTION),
-        worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; changes land there (not in cwd) for review. Returns worktreePath.'),
+        worktree: z.boolean().optional().describe('Run grok in a fresh isolated git worktree from HEAD; grok starts in the same subfolder of it as cwd is in its repository; changes land there (not in cwd) for review. Returns worktreePath (the worktree root).'),
         sandbox: z.string().optional().describe('grok --sandbox profile: off|workspace|devbox|read-only|strict (or custom from sandbox.toml). Linux/macOS kernel enforce; Windows may accept without full enforcement.'),
         ...strengthFields,
         ...webSearchField,

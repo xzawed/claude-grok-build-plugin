@@ -146,7 +146,8 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
 3. 모드 분기:
    - `subscription`: `authFilePath(env, 폴더)`(=`GROK_HOME`||`~/.grok` 아래 `auth.json`; 상대 `GROK_HOME`은
      grok이 실행될 폴더 기준) 존재 여부 확인 → 없으면 `not_logged_in`. `GROK_AUTH_PATH`가 있으면 그 파일만 본다(A110, v0.2.71 —
-     `grokAuthPath`; 규칙은 계약 §10)
+     `grokAuthPath`; 규칙은 계약 §10). 거절의 `message`는 세션의 자리를 정하는 변수를 말하고, `auth_error`의 `message`도
+     그렇다(A122, v0.2.73 — `signInAdvice`)
    - `api`: env에 `XAI_API_KEY` 또는 `GROK_CODE_XAI_API_KEY` 존재 여부 확인 →
      없으면 `no_api_key`
 4. 통과하면 `ok: true` 반환 (구독 모드의 스모크 테스트는 여기서 하지 않음 —

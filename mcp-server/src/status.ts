@@ -71,7 +71,8 @@ export function buildStatusSnapshot(
     if (grokHomeNote && auth.reason === 'not_logged_in') {
       nextSteps.push('먼저 `grokHomeNote`를 보세요 — `GROK_HOME`·`GROK_AUTH_PATH` 값이 원인이면 `grok login`만으로는 풀리지 않습니다.');
     }
-    nextSteps.push('`/grok:setup` 또는 auth 메시지대로 CLI 설치·`grok login`을 완료하세요.');
+    // Not "complete `grok login`": in api mode the key is what is missing, and where a login has to run is the message's to say (A122).
+    nextSteps.push('`authMessage`대로 하세요 — 안내가 더 필요하면 `/grok:setup`을 쓰세요.');
   } else if (usage.unreadable) {
     nextSteps.push('이력 파일을 읽지 못한 까닭은 `usageHeadline`에 있습니다 — 위임은 그대로 쓸 수 있습니다.');
   } else if (usage.total <= 0) {

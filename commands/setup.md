@@ -3,9 +3,10 @@ description: Verify Grok is installed and signed in; guide setup
 ---
 
 Prefer **`grok_build_status`** (one-shot) with the absolute `cwd` of the project you will delegate in.
-Fallback: `grok_auth_check` with that `cwd`. If the answer carries **`grokHomeNote`**, show it: `GROK_HOME`
-depends on the folder grok runs in, so being signed in does too — or it has whitespace at either end, which grok
-keeps as part of the path, so fix the variable and restart Claude Code first, before logging in again.
+Fallback: `grok_auth_check` with that `cwd`. If the answer carries **`grokHomeNote`**, show it: the value of
+`GROK_HOME` or `GROK_AUTH_PATH` (the note names which) depends on the folder grok runs in, so being signed in does too — or
+`GROK_HOME` has whitespace at either end, which grok keeps. Do what the note says, and restart Claude
+Code, before logging in again.
 
 ## If the grok tools are missing
 
@@ -24,8 +25,10 @@ Show the `message` / `authMessage` and guide the fix by `reason`:
   - macOS/Linux: `curl -fsSL https://x.ai/cli/install.sh | bash`
   - Windows PowerShell: `irm https://x.ai/cli/install.ps1 | iex`
   - Then open a **new** terminal / restart Claude Code so PATH picks up `~/.grok/bin`
-- `not_logged_in` → run `grok login` in a terminal (one-time browser OAuth) — unless a `grokHomeNote` says
-  `GROK_HOME` itself is the problem: then fix that first, as the note says
+- `not_logged_in` → run `grok login` in a terminal (one-time browser OAuth) — unless a `grokHomeNote` or the
+  message says the value of `GROK_HOME` or `GROK_AUTH_PATH` is the problem: then fix that first, as it says. If either
+  variable is still set after that, `GROK_AUTH_PATH` (or else `GROK_HOME`) must have the same value in the terminal: a login
+  without it lands elsewhere and is not used
 - `no_api_key` → set `XAI_API_KEY` (API mode)
 
 Do not attempt to log in or install on the user's behalf.

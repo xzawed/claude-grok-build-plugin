@@ -22259,6 +22259,7 @@ function formatStartupFailure(err) {
 }
 
 // src/env.ts
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, delimiter, posix, win32 } from "node:path";
 var API_KEY_VARS = ["XAI_API_KEY", "GROK_CODE_XAI_API_KEY"];
@@ -22317,9 +22318,41 @@ function grokAuthPath(env, baseDir, platform = process.platform) {
   const full = grokHomeDependsOnFolder(named, platform) ? win32.resolve(win32FolderAsEntered(baseDir), named) : named;
   return win32.join(win32DirAsOpened(win32.dirname(full)), win32.basename(full));
 }
-function sessionFileDependsOnFolder(env, platform = process.platform) {
-  const raw = env.GROK_AUTH_PATH || env.GROK_HOME;
-  return raw ? grokHomeDependsOnFolder(raw, platform) : false;
+function signInAdvice(env, platform = process.platform) {
+  const name = env.GROK_AUTH_PATH ? "GROK_AUTH_PATH" : "GROK_HOME";
+  const raw = env[name];
+  if (!raw) return { fixFirst: false, text: "\uD130\uBBF8\uB110\uC5D0\uC11C `grok login`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." };
+  if (raw.trim() === "") {
+    return {
+      fixFirst: true,
+      text: `\uC138\uC158 \uD30C\uC77C\uC758 \uC790\uB9AC\uB97C \uC815\uD558\uB294 \`${name}\` \uBCC0\uC218\uC758 \uAC12\uC774 \uACF5\uBC31\uBFD0\uC785\uB2C8\uB2E4 \u2014 \uBA3C\uC800 \uBCC0\uC218\uB97C \uC9C0\uC6B0\uACE0 Claude Code\uB97C \uC7AC\uC2DC\uC791\uD55C \uB4A4, \uD130\uBBF8\uB110\uC5D0\uC11C \`grok login\`\uC744 \uC2E4\uD589\uD558\uC138\uC694.`
+    };
+  }
+  if (name === "GROK_AUTH_PATH" && !grokHomeDependsOnFolder(raw, platform) && isFolder(grokAuthPath(env, "", platform) ?? raw)) {
+    return {
+      fixFirst: true,
+      text: "`GROK_AUTH_PATH` \uBCC0\uC218\uAC00 \uD30C\uC77C\uC774 \uC544\uB2C8\uB77C \uD3F4\uB354\uB97C \uAC00\uB9AC\uCF1C `grok login`\uB3C4 \uC138\uC158\uC744 \uC800\uC7A5\uD558\uC9C0 \uBABB\uD569\uB2C8\uB2E4 \u2014 \uD30C\uC77C \uACBD\uB85C\uB85C \uACE0\uCE58\uAC70\uB098 \uBCC0\uC218\uB97C \uC9C0\uC6B4 \uB4A4 Claude Code\uB97C \uC7AC\uC2DC\uC791\uD558\uC138\uC694."
+    };
+  }
+  const padded = raw !== raw.trim();
+  const fix = grokHomeDependsOnFolder(raw.trim(), platform) ? `\uAC12\uC774 ${padded ? "\uC55E\uC774\uB098 \uB05D\uC5D0 \uACF5\uBC31\uC774 \uC788\uACE0 " : ""}grok\uC774 \uC2E4\uD589\uB418\uB294 \uD3F4\uB354\uC5D0 \uB530\uB77C \uB2EC\uB77C\uC9D1\uB2C8\uB2E4 \u2014 \uD3F4\uB354\uB9C8\uB2E4 \uB2E4\uB978 \uC790\uB9AC\uB97C \uC4F0\uB824\uB294 \uAC83\uC774 \uC544\uB2C8\uBA74 \uBA3C\uC800 \uC808\uB300 \uACBD\uB85C\uB85C \uACE0\uCE58\uACE0` : padded ? "\uAC12\uC758 \uC55E\uC774\uB098 \uB05D\uC5D0 \uACF5\uBC31\uC774 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC758\uB3C4\uD55C \uAC83\uC774 \uC544\uB2C8\uBA74 \uBA3C\uC800 \uAC12\uC744 \uACE0\uCE58\uACE0" : void 0;
+  if (fix) {
+    return {
+      fixFirst: true,
+      text: `\uC138\uC158 \uD30C\uC77C\uC758 \uC790\uB9AC\uB97C \uC815\uD558\uB294 \`${name}\` \uBCC0\uC218\uC758 ${fix} Claude Code\uB97C \uC7AC\uC2DC\uC791\uD55C \uB4A4, \uC774 \uBCC0\uC218\uB97C \uAC19\uC740 \uAC12\uC73C\uB85C \uC124\uC815\uD55C \uD130\uBBF8\uB110\uC5D0\uC11C \`grok login\`\uC744 \uC2E4\uD589\uD558\uC138\uC694.`
+    };
+  }
+  return {
+    fixFirst: false,
+    text: `\uC138\uC158 \uD30C\uC77C\uC758 \uC790\uB9AC\uB97C \`${name}\` \uBCC0\uC218\uAC00 \uC815\uD558\uBBC0\uB85C, \uC774 \uBCC0\uC218\uB97C \uAC19\uC740 \uAC12\uC73C\uB85C \uC124\uC815\uD55C \uD130\uBBF8\uB110\uC5D0\uC11C \`grok login\`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694 \u2014 \uBCC0\uC218 \uC5C6\uC774 \uD55C \uB85C\uADF8\uC778\uC740 \uB2E4\uB978 \uC790\uB9AC\uC5D0 \uC800\uC7A5\uB418\uC5B4 \uC4F0\uC774\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.`
+  };
+}
+function isFolder(path) {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
 }
 function whitespaceKinds(s) {
   const kinds = /* @__PURE__ */ new Set();
@@ -22332,7 +22365,8 @@ function whitespaceKinds(s) {
 function grokHomeNote(env, baseDir, platform = process.platform) {
   const raw = env.GROK_HOME;
   if (env.GROK_AUTH_PATH) {
-    return baseDir !== void 0 && sessionFileDependsOnFolder(env, platform) ? `GROK_AUTH_PATH('${env.GROK_AUTH_PATH}')\uB294 \uC0C1\uB300 \uACBD\uB85C\uB77C grok\uC774 \uC2E4\uD589\uB418\uB294 \uC791\uC5C5 \uD3F4\uB354\uC5D0 \uB530\uB77C \uB2EC\uB77C\uC9C0\uACE0, ~\uB3C4 \uD480\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774 \uB2F5\uC740 ${grokAuthPath(env, baseDir, platform)} \uAE30\uC900\uC785\uB2C8\uB2E4 \u2014 \uC808\uB300 \uACBD\uB85C(Windows\uB294 \uB4DC\uB77C\uC774\uBE0C \uBB38\uC790\uBD80\uD130)\uB85C \uC124\uC815\uD558\uC138\uC694.` : void 0;
+    const named = env.GROK_AUTH_PATH.trim();
+    return baseDir !== void 0 && named !== "" && grokHomeDependsOnFolder(named, platform) ? `GROK_AUTH_PATH('${env.GROK_AUTH_PATH}')\uB294 \uC0C1\uB300 \uACBD\uB85C\uB77C(Windows\uC5D0\uC11C\uB294 \\auth.json\uCC98\uB7FC \uB4DC\uB77C\uC774\uBE0C \uC5C6\uC774 \uB8E8\uD2B8\uBD80\uD130 \uC4F4 \uACBD\uB85C\uB3C4) grok\uC774 \uC2E4\uD589\uB418\uB294 \uC791\uC5C5 \uD3F4\uB354\uC5D0 \uB530\uB77C \uB2EC\uB77C\uC9C0\uACE0, ~\uB3C4 \uD480\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. \uC774 \uB2F5\uC740 ${grokAuthPath(env, baseDir, platform)} \uAE30\uC900\uC785\uB2C8\uB2E4 \u2014 \uD3F4\uB354\uB9C8\uB2E4 \uB2E4\uB978 \uD30C\uC77C\uC744 \uC758\uB3C4\uD55C \uAC8C \uC544\uB2C8\uB77C\uBA74 \uC808\uB300 \uACBD\uB85C(Windows\uB294 \uB4DC\uB77C\uC774\uBE0C \uBB38\uC790\uBD80\uD130)\uB85C \uC124\uC815\uD558\uC138\uC694.` : void 0;
   }
   if (!raw) return void 0;
   const notes = [];
@@ -22385,7 +22419,7 @@ function buildGrokEnv(mode, env = process.env) {
 var DEFAULT_MAX_REQUEST_BODY_SIZE = 4 * 1024 * 1024;
 
 // src/auth.ts
-import { existsSync, statSync } from "node:fs";
+import { existsSync, statSync as statSync2 } from "node:fs";
 import { join as join3 } from "node:path";
 import { spawnSync } from "node:child_process";
 
@@ -22400,7 +22434,7 @@ function getServerVersion() {
     if (typeof v === "string" && v.length > 0) return v;
   } catch {
   }
-  return "0.2.72";
+  return "0.2.73";
 }
 
 // src/auth.ts
@@ -22440,11 +22474,12 @@ function checkAuth(mode, deps, baseDir) {
   }
   if (mode === "subscription") {
     if (!deps.authFileExists(baseDir)) {
+      const advice = signInAdvice(deps.env);
       return {
         ok: false,
         ...base,
         reason: "not_logged_in",
-        message: deps.env.GROK_AUTH_PATH ? `GROK_AUTH_PATH\uAC00 \uAC00\uB9AC\uD0A4\uB294 \uC138\uC158 \uD30C\uC77C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: ${authFilePath(deps.env, baseDir)}. \uC774 \uBCC0\uC218\uAC00 \uC788\uC73C\uBA74 grok\uC740 \uD648\uC758 auth.json\uC744 \uBCF4\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 \u2014 \uAC12\uC744 \uACE0\uCE58\uAC70\uB098, \uAE30\uBCF8 \uC790\uB9AC\uC758 \uB85C\uADF8\uC778\uC744 \uC4F0\uB824\uBA74 \uBCC0\uC218\uB97C \uC9C0\uC6B4 \uB4A4 Claude Code\uB97C \uC7AC\uC2DC\uC791\uD558\uC138\uC694.` : "\uAD6C\uB3C5 \uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. \uD130\uBBF8\uB110\uC5D0\uC11C `grok login`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694."
+        message: deps.env.GROK_AUTH_PATH ? `GROK_AUTH_PATH\uAC00 \uAC00\uB9AC\uD0A4\uB294 \uC138\uC158 \uD30C\uC77C\uC774 \uC5C6\uC2B5\uB2C8\uB2E4: ${authFilePath(deps.env, baseDir)}. \uC774 \uBCC0\uC218\uAC00 \uC788\uC73C\uBA74 grok\uC740 \uD648\uC758 auth.json\uC744 \uBCF4\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4. ${advice.text}` + (advice.fixFirst ? "" : " \uADF8 \uC790\uB9AC\uB97C \uC4F0\uB824\uB358 \uAC83\uC774 \uC544\uB2C8\uBA74 \uAC12\uC744 \uACE0\uCE58\uAC70\uB098 \uBCC0\uC218\uB97C \uC9C0\uC6B4 \uB4A4 Claude Code\uB97C \uC7AC\uC2DC\uC791\uD558\uC138\uC694.") : `\uAD6C\uB3C5 \uB85C\uADF8\uC778\uC774 \uD544\uC694\uD569\uB2C8\uB2E4. ${advice.text}`
       };
     }
     return { ok: true, ...base, message: "\uAD6C\uB3C5 \uC138\uC158 \uD30C\uC77C\uC774 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC720\uD6A8\uC131\uC740 \uAC80\uC99D\uD558\uC9C0 \uC54A\uC558\uC2B5\uB2C8\uB2E4." };
@@ -22463,7 +22498,7 @@ function checkAuth(mode, deps, baseDir) {
 }
 function isFile(path) {
   try {
-    return statSync(path).isFile();
+    return statSync2(path).isFile();
   } catch {
     return false;
   }
@@ -22502,7 +22537,7 @@ function defaultAuthDeps(env = process.env) {
 import { spawn, execFile as execFile2 } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { promisify as promisify2 } from "node:util";
-import { constants as constants3, statSync as statSync6, lstatSync as lstatSync3, existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync4, mkdtempSync as mkdtempSync2, writeFileSync as writeFileSync2, rmSync as rmSync2 } from "node:fs";
+import { constants as constants3, statSync as statSync7, lstatSync as lstatSync3, existsSync as existsSync4, readdirSync as readdirSync2, readFileSync as readFileSync4, mkdtempSync as mkdtempSync2, writeFileSync as writeFileSync2, rmSync as rmSync2 } from "node:fs";
 import { lstat as lstat2, open as open4, readlink } from "node:fs/promises";
 import { tmpdir as tmpdir2 } from "node:os";
 import { basename as basename2, isAbsolute as isAbsolute2, join as join9, resolve as resolve3, win32 as win322 } from "node:path";
@@ -22511,7 +22546,7 @@ import { basename as basename2, isAbsolute as isAbsolute2, join as join9, resolv
 import { readFileSync as readFileSync2 } from "node:fs";
 
 // src/history.ts
-import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync as statSync2 } from "node:fs";
+import { appendFileSync, closeSync, mkdirSync, openSync, readSync, statSync as statSync3 } from "node:fs";
 import { homedir as homedir2 } from "node:os";
 import { dirname as dirname2, join as join4 } from "node:path";
 var MAX_PREVIEW = 200;
@@ -22995,7 +23030,7 @@ var HISTORY_FILE_MODE = 384;
 function endsMidLine(path) {
   let fd;
   try {
-    const st = statSync2(path);
+    const st = statSync3(path);
     if (!st.isFile() || st.size === 0) return false;
     fd = openSync(path, "r");
     const last = Buffer.alloc(1);
@@ -23255,12 +23290,12 @@ function parseGrokResult(stdout) {
 }
 
 // src/overlap.ts
-import { existsSync as existsSync2, realpathSync, statSync as statSync3 } from "node:fs";
+import { existsSync as existsSync2, realpathSync, statSync as statSync4 } from "node:fs";
 import { dirname as dirname3, join as join5, relative, resolve, sep } from "node:path";
 function holdsRepository(dir) {
   try {
     const entry = join5(dir, ".git");
-    return statSync3(entry).isFile() || ["HEAD", "objects", "refs"].every((name) => existsSync2(join5(entry, name)));
+    return statSync4(entry).isFile() || ["HEAD", "objects", "refs"].every((name) => existsSync2(join5(entry, name)));
   } catch {
     return false;
   }
@@ -23402,7 +23437,7 @@ import {
   realpathSync as realpathSync2,
   rmSync,
   rmdirSync,
-  statSync as statSync4,
+  statSync as statSync5,
   symlinkSync,
   writeFileSync
 } from "node:fs";
@@ -23439,7 +23474,7 @@ function untrackedPaths(zOutput) {
 var execFileAsync = promisify(execFile);
 var defaultGitEntryKind = (wt) => {
   try {
-    return statSync4(join6(wt, ".git")).isDirectory() ? "dir" : "file";
+    return statSync5(join6(wt, ".git")).isDirectory() ? "dir" : "file";
   } catch {
     return "none";
   }
@@ -23648,7 +23683,7 @@ async function withIndexCopy(worktreePath, capture, use) {
     const env = { GIT_INDEX_FILE: join6(dir, "index") };
     const { stdout } = await capture(["-C", worktreePath, "rev-parse", "--git-path", "index"]);
     const index = resolve2(worktreePath, stdout.replace(/\r?\n$/, ""));
-    if (statSync4(index, { throwIfNoEntry: false })?.isFile()) copyFileSync(index, env.GIT_INDEX_FILE);
+    if (statSync5(index, { throwIfNoEntry: false })?.isFile()) copyFileSync(index, env.GIT_INDEX_FILE);
     else await capture(["-C", worktreePath, ...WHOLE_INDEX, "read-tree", "HEAD"], { env });
     return await use(env);
   } finally {
@@ -24110,7 +24145,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
     return { ok: false, dryRun: !apply, ...empty, message: "cwd\uB294 \uC808\uB300 \uACBD\uB85C\uC5EC\uC57C \uD569\uB2C8\uB2E4." };
   }
   const list = deps.listBaseDir ?? ((dir) => readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
-  const mtime = deps.dirMtimeMs ?? ((path) => statSync4(path).mtimeMs);
+  const mtime = deps.dirMtimeMs ?? ((path) => statSync5(path).mtimeMs);
   const now = deps.now ?? (() => Date.now());
   const capture = deps.captureGit ?? defaultCaptureGit;
   let names;
@@ -24202,7 +24237,7 @@ async function pruneGrokWorktrees(cwd, opts = {}, deps = {}) {
 }
 
 // src/sign-in-watch.ts
-import { constants, statSync as statSync5 } from "node:fs";
+import { constants, statSync as statSync6 } from "node:fs";
 import { open as open2 } from "node:fs/promises";
 import { join as join7 } from "node:path";
 import { StringDecoder } from "node:string_decoder";
@@ -24236,7 +24271,7 @@ function startSignInWatch(logPath, pidOf, onSignIn, pollMs = SIGN_IN_POLL_MS) {
   const startedAt = Date.now();
   let offset = 0;
   try {
-    offset = statSync5(logPath).size;
+    offset = statSync6(logPath).size;
   } catch {
   }
   let carry = "";
@@ -24537,9 +24572,9 @@ function looksLikeAuthFailure(...chunks) {
 function isTimedOutDeviceAuth(stderr) {
   return DEVICE_AUTH_SIGNALS.some((re) => re.test(stderr || ""));
 }
-function authNeededMessage(mode, opts) {
+function authNeededMessage(mode, opts, env = process.env) {
   if (mode === "subscription") {
-    return opts?.timedOutDeviceFlow ? "\uAD6C\uB3C5 \uC138\uC158 \uC778\uC99D\uC774 \uD544\uC694/\uB9CC\uB8CC\uB410\uC2B5\uB2C8\uB2E4 (grok\uC774 \uC7AC\uB85C\uADF8\uC778\uC744 \uAE30\uB2E4\uB9AC\uB2E4 \uD0C0\uC784\uC544\uC6C3). `grok login`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694." : "\uAD6C\uB3C5 \uC138\uC158 \uC778\uC99D\uC774 \uD544\uC694/\uB9CC\uB8CC\uB410\uC2B5\uB2C8\uB2E4. \uD130\uBBF8\uB110\uC5D0\uC11C `grok login`\uC744 \uC2E4\uD589\uD55C \uB4A4 \uB2E4\uC2DC \uC2DC\uB3C4\uD558\uC138\uC694.";
+    return `\uAD6C\uB3C5 \uC138\uC158 \uC778\uC99D\uC774 \uD544\uC694/\uB9CC\uB8CC\uB410\uC2B5\uB2C8\uB2E4${opts?.timedOutDeviceFlow ? " (grok\uC774 \uC7AC\uB85C\uADF8\uC778\uC744 \uAE30\uB2E4\uB9AC\uB2E4 \uD0C0\uC784\uC544\uC6C3)" : ""}. ${signInAdvice(env).text}`;
   }
   return "API \uC778\uC99D\uC5D0 \uC2E4\uD328\uD588\uC2B5\uB2C8\uB2E4. `XAI_API_KEY`\uAC00 \uC720\uD6A8\uD55C\uC9C0 \uD655\uC778\uD558\uC138\uC694.";
 }
@@ -24919,7 +24954,7 @@ var defaultGitHead = async (cwd) => {
 };
 var defaultDirExists = (cwd) => {
   try {
-    return statSync6(cwd).isDirectory();
+    return statSync7(cwd).isDirectory();
   } catch {
     return false;
   }
@@ -26869,7 +26904,7 @@ async function runInFlight2(mode, args, deps, opts, flight) {
   const blocked = blockedGrokWord(args);
   if (blocked !== void 0) {
     const sub = blocked;
-    const message = sub === "import" ? "`grok import`\uB294 CLI 1.0\uC5D0 \uC11C\uBE0C\uCEE4\uB9E8\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 (\uCCAB \uC704\uCE58 \uC778\uC790\uBA74 grok\uC774 \uD504\uB86C\uD504\uD2B8\uB85C \uC77D\uACE0 \uB300\uD654\uD615 UI\uB97C \uC5FD\uB2C8\uB2E4 \u2014 \uADF8 UI\uB294 \uC2E4\uCE21\uC5D0\uC11C \uB9E8 \uB2E8\uC5B4\uB97C \uBAA8\uB378\uC5D0 \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4). \uC138\uC158\uC740 `grok sessions list` \uB610\uB294 `/grok:sessions` / `/grok:resume`\uC744 \uC4F0\uC138\uC694." : sub === "mcp login" ? "`grok mcp login`\uC740 MCP \uC11C\uBC84\uC758 \uBE0C\uB77C\uC6B0\uC800 \uB85C\uADF8\uC778\uC744 \uC5F4\uACE0 \uC0AC\uB78C\uC774 \uB05D\uB0B4\uAE30\uB97C \uAE30\uB2E4\uB9AC\uBBC0\uB85C \uC5EC\uAE30\uC11C \uC2E4\uD589\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 (\uC2E4\uCE21: \uC2DC\uAC04 \uC81C\uD55C\uAE4C\uC9C0 \uAE30\uB2E4\uB838\uACE0, \uD638\uCD9C\uC774 \uB05D\uB09C \uB4A4\uC5D0\uB3C4 grok\uC774 \uC5F0 \uBE0C\uB77C\uC6B0\uC800\uAC00 \uB0A8\uC558\uC2B5\uB2C8\uB2E4). \uD130\uBBF8\uB110\uC5D0\uC11C `grok mcp login <\uC11C\uBC84 \uC774\uB984>`\uC744 \uC9C1\uC811 \uC2E4\uD589\uD558\uC138\uC694. \uC774\uB984\uC774 `login`\uC778 \uC11C\uBC84\uB97C \uB2E4\uB8E8\uB294 \uBA85\uB839\uB3C4 \uAC19\uC740 \uC774\uC720\uB85C \uC5EC\uAE30\uC11C\uB294 \uAC70\uBD80\uB429\uB2C8\uB2E4 \u2014 \uD130\uBBF8\uB110\uC5D0\uC11C \uC2E4\uD589\uD558\uC138\uC694." : `\`grok ${sub}\`\uB294 \uB300\uD654\uD615/\uC11C\uBC84 \uBAA8\uB4DC\uB77C \uD5E4\uB4DC\uB9AC\uC2A4\uB85C \uC2E4\uD589\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. \uD130\uBBF8\uB110\uC5D0\uC11C \uC9C1\uC811 \uC2E4\uD589\uD558\uC138\uC694.`;
+    const message = sub === "import" ? "`grok import`\uB294 CLI 1.0\uC5D0 \uC11C\uBE0C\uCEE4\uB9E8\uB4DC\uAC00 \uC5C6\uC2B5\uB2C8\uB2E4 (\uCCAB \uC704\uCE58 \uC778\uC790\uBA74 grok\uC774 \uD504\uB86C\uD504\uD2B8\uB85C \uC77D\uACE0 \uB300\uD654\uD615 UI\uB97C \uC5FD\uB2C8\uB2E4 \u2014 \uADF8 UI\uB294 \uC2E4\uCE21\uC5D0\uC11C \uB9E8 \uB2E8\uC5B4\uB97C \uBAA8\uB378\uC5D0 \uBCF4\uB0C8\uC2B5\uB2C8\uB2E4). \uC138\uC158\uC740 `grok sessions list` \uB610\uB294 `/grok:sessions` / `/grok:resume`\uC744 \uC4F0\uC138\uC694." : sub === "mcp login" ? "`grok mcp login`\uC740 MCP \uC11C\uBC84\uC758 \uBE0C\uB77C\uC6B0\uC800 \uB85C\uADF8\uC778\uC744 \uC5F4\uACE0 \uC0AC\uB78C\uC774 \uB05D\uB0B4\uAE30\uB97C \uAE30\uB2E4\uB9AC\uBBC0\uB85C \uC5EC\uAE30\uC11C \uC2E4\uD589\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 (\uC2E4\uCE21: \uC2DC\uAC04 \uC81C\uD55C\uAE4C\uC9C0 \uAE30\uB2E4\uB838\uACE0, \uD638\uCD9C\uC774 \uB05D\uB09C \uB4A4\uC5D0\uB3C4 grok\uC774 \uC5F0 \uBE0C\uB77C\uC6B0\uC800\uAC00 \uB0A8\uC558\uC2B5\uB2C8\uB2E4). \uD130\uBBF8\uB110\uC5D0\uC11C `grok mcp login <\uC11C\uBC84 \uC774\uB984>`\uC744 \uC9C1\uC811 \uC2E4\uD589\uD558\uC138\uC694. \uC774\uB984\uC774 `login`\uC778 \uC11C\uBC84\uB97C \uB2E4\uB8E8\uB294 \uBA85\uB839\uB3C4 \uAC19\uC740 \uC774\uC720\uB85C \uC5EC\uAE30\uC11C\uB294 \uAC70\uBD80\uB429\uB2C8\uB2E4 \u2014 \uD130\uBBF8\uB110\uC5D0\uC11C \uC2E4\uD589\uD558\uC138\uC694." : `\`grok ${sub}\`\uB294 \uB300\uD654\uD615/\uC11C\uBC84 \uBAA8\uB4DC\uB77C \uD5E4\uB4DC\uB9AC\uC2A4\uB85C \uC2E4\uD589\uD560 \uC218 \uC5C6\uC2B5\uB2C8\uB2E4. ` + (sub === "login" && mode === "subscription" ? signInAdvice(deps.env).text : "\uD130\uBBF8\uB110\uC5D0\uC11C \uC9C1\uC811 \uC2E4\uD589\uD558\uC138\uC694.");
     return { status: "blocked", exitCode: null, cwd, mode, billing, message };
   }
   const prompt = bareGrokPrompt(args);
@@ -27370,7 +27405,7 @@ function buildStatusSnapshot(auth, usage, billingCaveat, grokHomeNote2) {
     if (grokHomeNote2 && auth.reason === "not_logged_in") {
       nextSteps.push("\uBA3C\uC800 `grokHomeNote`\uB97C \uBCF4\uC138\uC694 \u2014 `GROK_HOME`\xB7`GROK_AUTH_PATH` \uAC12\uC774 \uC6D0\uC778\uC774\uBA74 `grok login`\uB9CC\uC73C\uB85C\uB294 \uD480\uB9AC\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4.");
     }
-    nextSteps.push("`/grok:setup` \uB610\uB294 auth \uBA54\uC2DC\uC9C0\uB300\uB85C CLI \uC124\uCE58\xB7`grok login`\uC744 \uC644\uB8CC\uD558\uC138\uC694.");
+    nextSteps.push("`authMessage`\uB300\uB85C \uD558\uC138\uC694 \u2014 \uC548\uB0B4\uAC00 \uB354 \uD544\uC694\uD558\uBA74 `/grok:setup`\uC744 \uC4F0\uC138\uC694.");
   } else if (usage.unreadable) {
     nextSteps.push("\uC774\uB825 \uD30C\uC77C\uC744 \uC77D\uC9C0 \uBABB\uD55C \uAE4C\uB2ED\uC740 `usageHeadline`\uC5D0 \uC788\uC2B5\uB2C8\uB2E4 \u2014 \uC704\uC784\uC740 \uADF8\uB300\uB85C \uC4F8 \uC218 \uC788\uC2B5\uB2C8\uB2E4.");
   } else if (usage.total <= 0) {
@@ -27407,7 +27442,7 @@ function buildStatusSnapshot(auth, usage, billingCaveat, grokHomeNote2) {
 }
 
 // src/config-keys.ts
-import { closeSync as closeSync2, openSync as openSync2, readSync as readSync2, statSync as statSync7 } from "node:fs";
+import { closeSync as closeSync2, openSync as openSync2, readSync as readSync2, statSync as statSync8 } from "node:fs";
 import { join as join10 } from "node:path";
 var CONFIG_READ_LIMIT_BYTES = 1024 * 1024;
 var CAVEAT_MODEL_LIMIT = 20;
@@ -27833,7 +27868,7 @@ function liveModelCredentials(decls, childEnv, platform) {
   return out;
 }
 function readRegularFileCapped(path, limit) {
-  const st = statSync7(path);
+  const st = statSync8(path);
   if (!st.isFile()) throw new TomlScanError("config.toml: not a regular file");
   if (st.size > limit) throw new TomlScanError("config.toml: larger than the read limit");
   const fd = openSync2(path, "r");

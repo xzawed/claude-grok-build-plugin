@@ -8,7 +8,7 @@ import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realp
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { authFilePath, checkAuth, defaultAuthDeps } from '../src/auth.js';
-import { runDelegate, type DelegateDeps, type SpawnFn } from '../src/delegate.js';
+import { authNeededMessage, runDelegate, type DelegateDeps, type SpawnFn } from '../src/delegate.js';
 import { appendHistory, type HistoryEntry } from '../src/history.js';
 import { grokAuthPath, grokHomeNote } from '../src/env.js';
 import { decideHook } from '../src/hook.js';
@@ -107,6 +107,122 @@ describe('A110 — GROK_AUTH_PATH names the session file', () => {
     expect(r).toMatchObject({ ok: false, reason: 'not_logged_in' });
     expect(r.message).toContain('GROK_AUTH_PATH');
     expect(r.message).toContain(file);
+  });
+
+  // A122: MEASURED 2026-12-23 on grok 1.0.116 (win32, a fake OIDC issuer on loopback, throwaway homes): `grok login` run with
+  // the variable set writes the session to that file, making its folder, and leaves the home without an auth.json.
+  it('says a login where the variable is set fixes it, and that one elsewhere does not (A122)', () => {
+    const file = join(root, 'gone', 'a.json');
+    const env = { GROK_HOME: homeWithAuth(), GROK_AUTH_PATH: file };
+    const { message } = ask(env);
+    expect(message).toContain('이 변수를 같은 값으로 설정한 터미널에서 `grok login`');
+    expect(message).toContain('변수 없이 한 로그인은 다른 자리에 저장');
+    expect(message, 'the variable itself may be the mistake').toContain('값을 고치거나 변수를 지운 뒤 Claude Code를 재시작');
+    const hook = decideHook('subscription', { ...defaultAuthDeps(env), grokInstalled: () => true }, root);
+    expect(hook.reason, 'the hook refuses first, so it must say the same').toBe(message);
+  });
+
+  it('names the variable that decides the place, in a refusal and in an auth_error, and only then (A122)', () => {
+    const here = '이 변수를 같은 값으로 설정한 터미널에서 `grok login`';
+    const home = join(root, 'empty');
+    const file = join(root, 'gone', 'a.json');
+    expect(ask({ GROK_HOME: home }).message).toContain(here);
+    expect(ask({ GROK_HOME: home }).message).toContain('`GROK_HOME`');
+    for (const opts of [undefined, { timedOutDeviceFlow: true }]) {
+      expect(authNeededMessage('subscription', opts, { GROK_AUTH_PATH: file, GROK_HOME: home })).toContain('`GROK_AUTH_PATH` 변수가 정하므로');
+      expect(authNeededMessage('subscription', opts, { GROK_HOME: home })).toContain('`GROK_HOME` 변수가 정하므로');
+      expect(authNeededMessage('subscription', opts, {})).not.toContain('정하므로');
+    }
+    expect(authNeededMessage('api', undefined, { GROK_AUTH_PATH: file })).not.toContain('정하므로');
+    // A value that depends on the folder, or carries whitespace, is to be fixed first: an auth_error has no grokHomeNote beside it.
+    for (const [env, first] of [
+      [{ GROK_AUTH_PATH: 'a.json', GROK_HOME: home }, '아니면 먼저 절대 경로로 고치고'], [{ GROK_HOME: 'rel' }, '아니면 먼저 절대 경로로 고치고'],
+      [{ GROK_HOME: `${home} ` }, '의도한 것이 아니면 먼저 값을 고치고'], [{ GROK_AUTH_PATH: `${file} ` }, '의도한 것이 아니면 먼저 값을 고치고'],
+    ] as const) {
+      const message = authNeededMessage('subscription', undefined, env);
+      expect(message, JSON.stringify(env)).toContain(first);
+      expect(message, JSON.stringify(env)).toContain(here);
+      // One order of steps per answer: the fix, then the login (Grok's review found "sign in now" in front of it).
+      for (const said of [message, ask(env).message]) {
+        expect(said.indexOf('`grok login`'), said).toBeGreaterThan(said.indexOf(first));
+        expect(said.split('`grok login`'), said).toHaveLength(2);
+        expect(said, said).not.toContain('그 자리를 쓰려던 것이 아니면');
+      }
+    }
+  });
+
+  it('says both when a value is relative and has whitespace at an end (A122)', () => {
+    for (const env of [{ GROK_AUTH_PATH: 'a.json ' }, { GROK_HOME: ' rel' }]) {
+      const message = authNeededMessage('subscription', undefined, env);
+      expect(message, JSON.stringify(env)).toContain('앞이나 끝에 공백이 있고');
+      expect(message, JSON.stringify(env)).toContain('먼저 절대 경로로 고치고');
+    }
+    // Whitespace in front of an absolute path is all that makes it relative, so only that is said.
+    const abs = authNeededMessage('subscription', undefined, { GROK_HOME: ` ${join(root, 'empty')}` });
+    expect(abs).toContain('공백이 있습니다');
+    expect(abs).not.toContain('절대 경로로');
+  });
+
+  it('a value of nothing but whitespace is to be removed, not signed in with (A122)', () => {
+    for (const env of [{ GROK_HOME: ' ' }, { GROK_AUTH_PATH: ' \t' }]) {
+      const message = authNeededMessage('subscription', undefined, env);
+      expect(message, JSON.stringify(env)).toContain('공백뿐입니다 — 먼저 변수를 지우고');
+      expect(message, JSON.stringify(env)).not.toContain('같은 값으로');
+    }
+  });
+
+  it('grok_cli\'s refusal of `login` says where to sign in, as every other message does (A122)', async () => {
+    const never: SpawnFn = async () => { throw new Error('grok must not be started'); };
+    const refuse = (mode: 'subscription' | 'api', env: NodeJS.ProcessEnv) => runGrokCli(mode, ['login'], { spawn: never, env });
+    const file = join(root, 'gone', 'a.json');
+    expect(await refuse('subscription', { GROK_AUTH_PATH: file })).toMatchObject({
+      status: 'blocked', message: expect.stringContaining('`GROK_AUTH_PATH` 변수가 정하므로'),
+    });
+    for (const [mode, env] of [['subscription', {}], ['api', { GROK_AUTH_PATH: file }]] as const) {
+      expect((await refuse(mode, env)).message).not.toContain('정하므로');
+    }
+  });
+
+  it('the note and the advice about a relative value put the same condition on it (A122)', () => {
+    const note = grokHomeNote({ GROK_AUTH_PATH: 'a.json' }, root);
+    expect(note).toContain('폴더마다 다른 파일을 의도한 게 아니라면 절대 경로');
+    // Where whitespace is the thing to fix, the message says so; "make it absolute" beside it would be a second answer.
+    expect(grokHomeNote({ GROK_AUTH_PATH: ' ' }, root)).toBeUndefined();
+    expect(grokHomeNote({ GROK_AUTH_PATH: ` ${join(root, 'a.json')}` }, root)).toBeUndefined();
+    // A rooted path with no drive depends on the folder too, and is not what a reader calls relative (GROK_HOME's note says so).
+    expect(grokHomeNote({ GROK_AUTH_PATH: '\\auth.json' }, 'C:\\task', 'win32')).toContain('드라이브 없이 루트부터 쓴 경로도');
+  });
+
+  it('the status next step does not ask for a login when something else is missing (A122)', () => {
+    const usage = summarizeHistory([]);
+    for (const [mode, reason] of [['api', 'no_api_key'], ['subscription', 'grok_not_installed']] as const) {
+      const auth = { ok: false, mode, billing: mode === 'api' ? 'metered_api' : 'subscription', reason, message: '<message>' } as const;
+      const { nextSteps } = buildStatusSnapshot(auth as unknown as Parameters<typeof buildStatusSnapshot>[0], usage);
+      expect(nextSteps.join(' ')).toContain('authMessage');
+      expect(nextSteps.join(' ')).not.toContain('grok login');
+    }
+  });
+
+  // MEASURED the same day: with GROK_AUTH_PATH naming an existing folder, `grok login` ends with exit 1 and writes nothing.
+  it('does not advise a login that cannot be stored: GROK_AUTH_PATH names a folder (A122)', () => {
+    const env = { GROK_HOME: homeWithAuth(), GROK_AUTH_PATH: root };
+    for (const message of [ask(env).message, authNeededMessage('subscription', undefined, env)]) {
+      expect(message).toContain('`GROK_AUTH_PATH` 변수가 파일이 아니라 폴더를 가리켜');
+      expect(message).not.toContain('같은 값으로 설정한 터미널');
+      expect(message).not.toContain('실행한 뒤 다시 시도');
+      expect(message).not.toContain('그 자리를 쓰려던 것이 아니면');
+    }
+    // The place grok opens decides, not the string: Windows drops a trailing dot or space of the name (grokAuthPath).
+    for (const end of ['.', ' ']) {
+      const message = authNeededMessage('subscription', undefined, { GROK_AUTH_PATH: `${root}${end}` });
+      if (process.platform === 'win32') expect(message, JSON.stringify(end)).toContain('폴더를 가리켜');
+      else expect(message, JSON.stringify(end)).not.toContain('폴더를 가리켜');
+    }
+    // A relative value names a place in grok's folder; what the server's own folder holds under that name says nothing.
+    const relative = authNeededMessage('subscription', undefined, { GROK_AUTH_PATH: 'src' });
+    expect(existsSync('src'), 'the premise: the server folder holds such a folder').toBe(true);
+    expect(relative).toContain('먼저 절대 경로로 고치고');
+    expect(relative).not.toContain('폴더를 가리켜');
   });
 
   it('a folder is no session, an empty value changes nothing, and without it the message stays as it was', () => {

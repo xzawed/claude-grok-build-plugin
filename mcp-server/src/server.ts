@@ -486,7 +486,7 @@ export function buildServer(
     'grok_build_worktree',
     {
       description:
-        'Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report — or with apply, remove — worktrees older than max_age_days; dry run by default). Never auto-commits. '
+        'Manage wrapper-created git worktrees: list (repo worktrees), diff (uncommitted changes in a worktree), apply (patch onto cwd without commit — all or nothing: ok:false with notApplied names the submodule folders and nested git repositories whose work a patch cannot carry, and nothing was written; a write that failed half way is undone, and message says so or names the files it could not restore and where their originals are), remove (only under ~/.grok-build/worktrees; REFUSES a worktree with uncommitted or unreadable state unless force:true, and deletes the companion grok/<name> branch when it holds no unmerged commits), prune (report — or with apply, remove — worktrees older than max_age_days; dry run by default; a tree whose repository cannot be found is never deleted, only listed in skippedOrphan — it may be renamed or on an unplugged drive; look inside, then remove it by name with force:true). Never auto-commits. '
         + 'Two read-only actions look at GROK\'S OWN home (~/.grok) and grok\'s own worktrees instead, not the wrapper\'s: grok_du runs `grok du --json` (disk use; never --clean) and grok_gc_preview runs `grok worktree gc --dry-run --max-age <max_age_days, in hours>` — what grok\'s own gc would remove; it never runs gc for real and never passes -f. grok_gc_preview starts grok fully, which sends authenticated GETs to xAI\'s API for its settings and bundles (measured on grok 1.0.92 — no model call). A report grok did not call a dry run, or one without its three counts each on one line, is a failure, never a preview; any other report line rides along in unparsedLines, so the counts may not be all of it.',
       inputSchema: z.object({
         action: z.enum(['list', 'diff', 'apply', 'remove', 'prune', 'grok_du', 'grok_gc_preview']).describe('Lifecycle action, or one of the two reads of grok\'s own home (grok_du, grok_gc_preview).'),
@@ -494,7 +494,7 @@ export function buildServer(
         worktree_path: z.string().optional().describe('Absolute worktree path (required for diff/apply/remove).'),
         max_age_days: z.number().positive().optional().describe(`prune and grok_gc_preview: age threshold in days (default ${PRUNE_DEFAULT_MAX_AGE_DAYS}; grok_gc_preview takes at most ${GC_MAX_AGE_DAYS}).`),
         apply: z.boolean().optional().describe('prune only: actually remove. Omitted or false = dry run that only reports candidates.'),
-        force: z.boolean().optional().describe('remove only: delete even though the worktree still holds uncommitted work. This plugin never commits, so that work cannot be recovered — run diff or apply first.'),
+        force: z.boolean().optional().describe('remove only: delete even though the worktree still holds uncommitted work, or its repository cannot be found. This plugin never commits, so that work cannot be recovered — run diff or apply first.'),
       }).strict(),
     },
     async ({ action, cwd, worktree_path, max_age_days, apply, force }) => {

@@ -9,6 +9,10 @@ wrapper-managed trees under `~/.grok-build/worktrees`).
 2. **diff** — `action: "diff"`, `cwd`, `worktree_path` from a prior delegate with `worktree: true`.
 3. **apply** — `action: "apply"` to copy uncommitted worktree diff into `cwd` via `git apply`.
    **Never commit.** Tell the user to review the working tree. If apply fails, do not force.
+   It is all or nothing. `notApplied` names submodule folders and nested git repositories whose
+   work a patch cannot carry; nothing was written. Show them, move that work by hand with the
+   user's consent, take it out of the worktree, then apply again. If the message says files could
+   not be restored, show those files and the folder holding their originals first.
 4. **remove** — `action: "remove"` only for paths under `~/.grok-build/worktrees` (tool enforces).
    It **refuses** a worktree with uncommitted or unreadable state unless `force: true`. Never pass
    `force: true` on your own: on a refusal, run `diff`, show it, and pass `force: true` only after
@@ -25,8 +29,11 @@ wrapper-managed trees under `~/.grok-build/worktrees`).
      in `skippedDirty`. To remove one anyway, use `action: "remove"` on it explicitly, after
      `action: "diff"`.
    - `owner` is the repo that registered the tree. The base dir is global, so trees from other
-     projects appear here too; prune removes each through its own owner. Trees git no longer
-     knows are reported in `removedOrphan`.
+     projects appear here too; prune removes each through its own owner.
+   - `orphan: true` (after `apply`: `skippedOrphan`) means the repository was not found: deleted,
+     renamed, or on a drive that is not connected. Git cannot say whether work is left inside, so
+     prune never deletes one. List the files in it for the user; only after they confirm that
+     tree, use `action: "remove"` with `force: true` on it.
 
 Always use absolute paths. On error, show the tool `message`. Remind: no auto-commit.
 

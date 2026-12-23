@@ -254,6 +254,7 @@ describe('applyGrokWorktree', () => {
     let appliedToCwd = false;
     const r = await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
+      gitEntryKind: () => 'file',
       captureGit: async (args) => {
         if (args.includes('--cached')) return { stdout: '', stderr: '' };
         return { stdout: '', stderr: '' };
@@ -280,6 +281,7 @@ describe('applyGrokWorktree', () => {
       '@@\n+ok\n';
     const r = await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
+      gitEntryKind: () => 'file',
       captureGit: async (args) => {
         if (args.includes('--name-only')) return { stdout: 'new.txt\0', stderr: '' };
         if (args.includes('--cached')) return { stdout: patch, stderr: '' };
@@ -290,7 +292,7 @@ describe('applyGrokWorktree', () => {
     expect(r.ok).toBe(true);
     expect(r.message).toMatch(/커밋하지 않았습니다/);
     expect(r.filesChanged).toContain('new.txt');
-    expect(calls[0]).toEqual(['-C', '/abs/wt', 'add', '-A']);
+    expect(calls[0]).toEqual(['-C', '/abs/wt', '-c', 'core.safecrlf=false', 'add', '-A']);
     expect(calls.some((c) => c.includes('reset'))).toBe(true);
     const applyCalls = calls.filter((c) => c.includes('apply'));
     expect(applyCalls[0]?.includes('--check')).toBe(true);
@@ -300,6 +302,7 @@ describe('applyGrokWorktree', () => {
     const calls: string[][] = [];
     const r = await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
+      gitEntryKind: () => 'file',
       captureGit: async () => ({ stdout: 'diff --git a/x b/x\n+++ b/x\n', stderr: '' }),
       runGit: async (a) => {
         calls.push(a);
@@ -475,8 +478,9 @@ describe('applyGrokWorktree filesChanged (real git)', () => {
     const r = await applyGrokWorktree(main, wt, { baseDir: base });
 
     expect(r.ok).toBe(true);
+    // Both ends of the rename (A100, --no-renames): the target loses the old name as surely as it gains the new one.
     expect([...(r.filesChanged ?? [])].sort()).toEqual(
-      ['file with spaces.txt', 'new-name.txt', 'note.md', 'to-delete.txt', '한글파일.txt'].sort(),
+      ['file with spaces.txt', 'new-name.txt', 'note.md', 'old-name.txt', 'to-delete.txt', '한글파일.txt'].sort(),
     );
 
     rmSync(base, { recursive: true, force: true });
@@ -488,6 +492,7 @@ describe('applyGrokWorktree patch file handling', () => {
     const applyPaths: string[] = [];
     const r = await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
+      gitEntryKind: () => 'file',
       captureGit: async (args) =>
         args.includes('--name-only')
           ? { stdout: 'a.txt\0', stderr: '' }
@@ -769,12 +774,11 @@ describe('pruneGrokWorktrees ownership and safety', () => {
       removeDir: (p) => { deleted.push(p); },
     });
     expect(deleted).toEqual([]);
-    expect(r.removedOrphan).toEqual([]);
     expect(r.failed.length).toBe(1);
     expect(r.ok).toBe(true);
   });
 
-  it('refuses the orphan fallback for a path that resolves outside the base', async () => {
+  it('deletes nothing for a listed name that resolves outside the base', async () => {
     const baseDir = base();
     const deleted: string[] = [];
     const r = await pruneGrokWorktrees('/abs/caller', { apply: true }, {
@@ -788,7 +792,7 @@ describe('pruneGrokWorktrees ownership and safety', () => {
       removeDir: (p) => { deleted.push(p); },
     });
     expect(deleted).toEqual([]);
-    expect(r.removedOrphan).toEqual([]);
+    expect(r.removed).toEqual([]);
   });
 
   it('dry run reports owner and dirtiness and touches nothing', async () => {
@@ -872,6 +876,7 @@ describe('v0.2.11 residuals', () => {
     const seen: { args: string[]; timeoutMs?: number }[] = [];
     await applyGrokWorktree('/abs/repo', '/abs/wt', {
       baseDir: '/abs',
+      gitEntryKind: () => 'file',
       captureGit: async (args) =>
         args.includes('--name-only')
           ? { stdout: 'a.txt\0', stderr: '' }
@@ -1091,15 +1096,14 @@ describe('pruneGrokWorktrees unknown dirty state (audit: undefined read as clean
     const removed: string[] = [];
     const r = await pruneGrokWorktrees('/abs/repo', { maxAgeDays: 7, apply: true }, undecidableDeps(removed));
     expect(removed).toEqual([]);
-    expect(r.removedOrphan).toEqual([]);
-    expect(r.skippedDirty).toContain(join('/base', 'grok-unknown'));
+    expect(r.skippedOrphan).toEqual([join('/base', 'grok-unknown')]);
   });
 
   it('warns in the dry run that an undecidable tree will be skipped', async () => {
     const removed: string[] = [];
     const r = await pruneGrokWorktrees('/abs/repo', { maxAgeDays: 7 }, undecidableDeps(removed));
     expect(r.dryRun).toBe(true);
-    expect(r.message).toMatch(/건너뜁니다/);
+    expect(r.message).toMatch(/prune이 지우지 않습니다/);
   });
 });
 
@@ -1219,7 +1223,9 @@ describe('A4 — remove must not silently destroy unapplied work', () => {
 // candidate every run and is skipped every run. Meanwhile the one path that DID reach the rmSync
 // was a directory that answers git cleanly but is not a registered worktree — i.e. an independent
 // repo that happened to sit under the base dir, whose COMMITTED history got deleted.
-describe('A5 — prune must collect the orphan it exists for, and only that', () => {
+// A104 (2026-12-23): an orphan is no longer deleted by prune — a renamed or unplugged repository looks the same, and grok's
+// unapplied work went with it. What A5 asked for (its garbage can be collected) is `remove` with force, below.
+describe('A5, A104 — an orphan is named, never guessed away, and still collectable', () => {
   const OLD = 40 * 24 * 60 * 60 * 1000;
   const base = () => mkdtempSync(join(tmpdir(), 'grok-prune-'));
 
@@ -1259,7 +1265,8 @@ describe('A5 — prune must collect the orphan it exists for, and only that', ()
       runGit: async () => {},
     }) as never);
     expect(r.candidates[0].orphan).toBe(true);
-    expect(r.removedOrphan).toEqual([join(baseDir, 'grok-mtofhrcg-enz2hr')]);
+    expect(r.skippedOrphan).toEqual([join(baseDir, 'grok-mtofhrcg-enz2hr')]);
+    expect(removedDirs).toEqual([]);
   });
 
   it('an owner that still exists keeps the undecidable-tree protection', async () => {
@@ -1281,21 +1288,28 @@ describe('A5 — prune must collect the orphan it exists for, and only that', ()
     expect(removedDirs).toEqual([]);
     expect(r.skippedDirty.length).toBe(1);
   });
-  it('actually deletes that orphan under apply — every run used to skip it', async () => {
+  it('remove with force deletes that orphan, which no repository can remove', async () => {
     const baseDir = base();
     const removedDirs: string[] = [];
-    const r = await pruneGrokWorktrees('/abs/repo', { apply: true }, pruneDeps({
+    const wt = join(baseDir, 'grok-mtofhrcg-enz2hr');
+    const deps = {
       baseDir,
-      listBaseDir: () => ['grok-mtofhrcg-enz2hr'],
       readGitFile: () => { throw new Error('ENOENT'); },
-      gitEntryKind: () => 'none',
+      gitEntryKind: () => 'none' as const,
       captureGit: async () => { throw new Error('not a git repository'); },
       removeDir: (path: string) => { removedDirs.push(path); },
-      runGit: async () => {},
-    }) as never);
-    expect(r.removedOrphan).toEqual([join(baseDir, 'grok-mtofhrcg-enz2hr')]);
-    expect(removedDirs).toEqual([join(baseDir, 'grok-mtofhrcg-enz2hr')]);
-    expect(r.skippedDirty).toEqual([]);
+      runGit: async () => { throw new Error('is not a working tree'); },
+    };
+    expect((await removeGrokWorktree('/abs/repo', wt, deps)).ok).toBe(false);
+    expect(removedDirs).toEqual([]);
+    expect((await removeGrokWorktree('/abs/repo', wt, deps, { force: true })).ok).toBe(true);
+    expect(removedDirs).toEqual([wt]);
+    // A `.git` DIRECTORY is a repository of its own, whatever git answers: never deleted this way.
+    expect((await removeGrokWorktree('/abs/repo', wt, { ...deps, gitEntryKind: () => 'dir' as const }, { force: true })).ok).toBe(false);
+    // A live owner whose git merely failed is not forgotten either.
+    const live = { ...deps, gitEntryKind: () => 'file' as const, readGitFile: () => 'gitdir: /live/repo/.git/worktrees/x', pathExists: () => true };
+    expect((await removeGrokWorktree('/abs/repo', wt, live, { force: true })).ok).toBe(false);
+    expect(removedDirs).toEqual([wt]);
   });
 
   // FOUND BY GROK reviewing the first version of the A5 fix. Two independent slips lined up:
@@ -1346,7 +1360,7 @@ describe('A5 — prune must collect the orphan it exists for, and only that', ()
       runGit: async () => {},
     }) as never);
     expect(removedDirs).toEqual([]);
-    expect(r.removedOrphan).toEqual([]);
+    expect(r.removed).toEqual([]);
   });
 
   it('will not rmSync an independent repo that answers git cleanly', async () => {
@@ -1438,12 +1452,13 @@ describe('A38 — a live worktree in any git layout is never an orphan', () => {
     expect(removed).toEqual([]);
   });
 
-  it('still collects the A5 orphan in a bare layout, when the owner really is gone', async () => {
+  it('still recognises the orphan in a bare layout, when the owner is not there', async () => {
     const removed: string[] = [];
     const r = await pruneGrokWorktrees('/abs/repo', { apply: true },
       probeFails(`gitdir: /gone/proj.bare/worktrees/${name}`, false, removed) as never);
     expect(r.candidates[0].orphan).toBe(true);
-    expect(removed.length).toBe(1);
+    expect(r.skippedOrphan.length).toBe(1);
+    expect(removed).toEqual([]);
   });
 
   it('parseWorktreeOwner reads every layout git writes', () => {

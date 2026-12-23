@@ -1,9 +1,12 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { mkdirSync, realpathSync, writeFileSync, mkdtempSync, rmSync, readdirSync, statSync, readFileSync, existsSync } from 'node:fs';
+import {
+  chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync,
+  rmSync, rmdirSync, statSync, symlinkSync, writeFileSync, type Stats,
+} from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
-import { parsePorcelain, STATUS_ARGS } from './git-porcelain.js';
+import { parsePorcelain, statusEntries, STATUS_ARGS } from './git-porcelain.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -29,6 +32,13 @@ export interface WorktreeDeps {
    * throws EISDIR on a directory and cannot distinguish that from "absent".
    */
   gitEntryKind?: (worktreePath: string) => 'file' | 'dir' | 'none';
+  /** Reads `<worktree>/.git`, which for a linked worktree is a FILE, not a directory. */
+  readGitFile?: (worktreePath: string) => string;
+  removeDir?: (path: string) => void;
+  /** A5: does the owning repo still exist? A `.git` file pointing at a missing repo is an orphan. */
+  pathExists?: (path: string) => boolean;
+  /** A38: the tree's real path — what git measured a RELATIVE gitdir pointer from. */
+  realPath?: (path: string) => string;
 }
 
 export const defaultGitEntryKind = (wt: string): 'file' | 'dir' | 'none' => {
@@ -276,8 +286,94 @@ export interface DiffWorktreeResult {
   message?: string;
 }
 
+/**
+ * What a worktree holds, for diff, apply, remove and prune alike — so the four cannot disagree.
+ *
+ * A102, A103 (2026-12-23 audit, reproduced on the v0.2.68 bundle): a patch carries files of ONE repository. A worktree does
+ * not check submodules out, so what grok writes into that empty folder is invisible to `git status`: diff said nothing had
+ * changed, apply said there was nothing to apply, and remove deleted it without force. A repository grok created inside the
+ * tree became an empty folder in the target under ok:true.
+ */
+interface WorktreeWork {
+  /** Every path that holds work: git's own list, then the files inside submodule folders git does not look into. */
+  changed: string[];
+  /** Folders (repo-relative, no trailing slash) whose content no patch can carry. */
+  undeliverable: string[];
+  /** The nested repositories among them — `git add -A` must not be given these. */
+  nestedRepos: string[];
+}
+
+/** Files and links under `dir`, links not followed. */
+function filesUnder(dir: string, prefix: string): string[] {
+  let entries;
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return [];
+    throw e; // a folder that cannot be read is not an empty one
+  }
+  return entries.flatMap((e) => (e.isDirectory() ? filesUnder(join(dir, e.name), `${prefix}${e.name}/`) : [`${prefix}${e.name}`]));
+}
+
+const isRealDirectory = (path: string): boolean => lstatSync(path, { throwIfNoEntry: false })?.isDirectory() === true;
+
+/**
+ * Submodule paths in the commit the worktree is on. `-d` leaves the files out of the listing, so its size follows the number
+ * of folders. Throws when git cannot answer.
+ */
+async function submodulePaths(worktreePath: string, capture: GitCapture): Promise<string[]> {
+  const { stdout } = await capture(['-C', worktreePath, 'ls-tree', '-r', '-d', '-z', '--full-tree', 'HEAD']);
+  return stdout.split('\0').flatMap((line) => /^160000 commit [0-9a-f]+\t(.+)$/s.exec(line)?.[1] ?? []);
+}
+
+/** `submodules` undefined: it could not be asked (no commit yet), and only what git status says is known. */
+function readWork(worktreePath: string, zStatus: string, submodules: string[] | undefined): WorktreeWork {
+  const links = new Set(submodules ?? []);
+  const undeliverable: string[] = [];
+  const nestedRepos: string[] = [];
+  const reported = new Set<string>();
+  for (const { xy, path } of statusEntries(zStatus)) {
+    const folder = path.replace(/\/$/, '');
+    reported.add(folder);
+    // Under -uall a listed path that is a folder on disk is a nested repository (untracked, with a trailing slash) or a submodule
+    // grok added. A listed submodule of HEAD was edited inside, removed, or moved to another commit: `git apply` answers that
+    // hunk with exit 0 and changes nothing (measured).
+    if (path !== folder) nestedRepos.push(folder);
+    if (links.has(folder) || (!xy.includes('D') && isRealDirectory(join(worktreePath, folder)))) {
+      undeliverable.push(folder);
+    }
+  }
+  const hidden: string[] = [];
+  for (const link of links) {
+    // With a `.git` of its own git looks inside and has listed what it found.
+    if (reported.has(link) || existsSync(join(worktreePath, link, '.git'))) continue;
+    const files = filesUnder(join(worktreePath, link), `${link}/`);
+    if (files.length === 0) continue;
+    hidden.push(...files);
+    undeliverable.push(link);
+  }
+  return { changed: [...parsePorcelain(zStatus), ...hidden], undeliverable, nestedRepos };
+}
+
+/** STATUS_ARGS, and submodules looked into whatever `.gitmodules` or the config says to ignore. */
+const WORK_STATUS_ARGS = [...STATUS_ARGS, '--ignore-submodules=none'];
+
+const undeliverableNote = (paths: string[]): string =>
+  `서브모듈이나 별도 git 저장소라 패치로 옮길 수 없는 폴더: ${paths.join(', ')}`;
+
 /** A92: without it git C-quotes a non-ASCII name into octal escapes. A git option, so it goes before the subcommand. */
 const PLAIN_NAMES = ['-c', 'core.quotepath=false'];
+
+/** A100: with core.safecrlf=true in the user's config `add -A` fails on a line ending it would convert. Nothing is committed here. */
+const STAGE_ALL = ['-c', 'core.safecrlf=false', 'add', '-A'];
+
+/**
+ * A100 (2026-12-23 audit, reproduced on the v0.2.68 bundle): `git diff` obeys the user's own diff settings. With
+ * diff.noprefix the patch had no a/ b/, so a new src/feature/new.ts landed as feature/new.ts under ok:true; a textconv driver
+ * wrote its converted text into the target; a silent diff.external read as "no changes". The plumbing command ignores the
+ * display settings and runs no driver unless asked (the flags only state that). --no-renames: every touched path is named, deletions included.
+ */
+const STAGED_DIFF = ['diff-index', '--cached', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color'];
 
 /**
  * The stat that agrees with the file list beside it.
@@ -301,7 +397,7 @@ const PLAIN_NAMES = ['-c', 'core.quotepath=false'];
  * Falls back to the tracked-only stat rather than failing the inspection. An unborn HEAD fails both, and this throws:
  * diffGrokWorktree then answers with the file list and says the stat is missing (A95).
  */
-export async function captureDiffStat(worktreePath: string, capture: GitCapture): Promise<string> {
+export async function captureDiffStat(worktreePath: string, capture: GitCapture, nestedRepos: string[] = []): Promise<string> {
   // Declared out here so the finally can clean up, but CREATED inside the try: a tmpdir that
   // cannot be written is a reason to fall back to the tracked-only stat, not to fail the whole
   // inspection. Same for a slow add -A blowing the git budget on a very large worktree.
@@ -310,7 +406,9 @@ export async function captureDiffStat(worktreePath: string, capture: GitCapture)
     dir = mkdtempSync(join(tmpdir(), 'grok-diffstat-'));
     const env = { GIT_INDEX_FILE: join(dir, 'index') };
     await capture(['-C', worktreePath, 'read-tree', 'HEAD'], { env });
-    await capture(['-C', worktreePath, 'add', '-A'], { env });
+    // A103: a nested repository without a commit makes `add -A` fail for the whole tree.
+    const excluded = nestedRepos.length > 0 ? ['--', '.', ...nestedRepos.map((p) => `:(exclude,literal)${p}`)] : [];
+    await capture(['-C', worktreePath, ...STAGE_ALL, ...excluded], { env });
     const { stdout } = await capture(['-C', worktreePath, ...PLAIN_NAMES, 'diff', '--cached', '--stat', 'HEAD'], { env });
     return stdout;
   } catch {
@@ -334,16 +432,20 @@ export async function diffGrokWorktree(
       // -uall for the same reason delegate.ts uses it: an untracked directory otherwise
       // collapses to one entry, so `worktree diff` under-reports exactly the new files that
       // `worktree apply` (add -A) enumerates in full — one tool disagreeing with itself.
-      '-C', worktreePath, ...STATUS_ARGS,
+      '-C', worktreePath, ...WORK_STATUS_ARGS,
     ]);
-    const filesChanged = parsePorcelain(zStatus);
+    const submodules = await submodulePaths(worktreePath, capture).catch(() => undefined);
+    const work = readWork(worktreePath, zStatus, submodules);
+    const filesChanged = work.changed;
     // A95: the stat needs a HEAD. In a repository without a commit it failed, and took the list just read down with it.
     let stat = '';
-    let message: string | undefined;
+    let message = work.undeliverable.length > 0
+      ? `${undeliverableNote(work.undeliverable)}. 이 폴더가 있는 동안 apply는 아무것도 적용하지 않습니다.` : undefined;
     try {
-      stat = await captureDiffStat(worktreePath, capture);
+      stat = await captureDiffStat(worktreePath, capture, work.nestedRepos);
     } catch (e) {
-      message = `diffStat을 만들지 못했습니다(커밋이 없는 저장소에는 비교할 HEAD가 없습니다) — filesChanged는 정상입니다: ${e instanceof Error ? e.message : String(e)}`;
+      message = [message, `diffStat을 만들지 못했습니다(커밋이 없는 저장소에는 비교할 HEAD가 없습니다) — filesChanged는 정상입니다: ${e instanceof Error ? e.message : String(e)}`]
+        .filter(Boolean).join(' ');
     }
     return {
       ok: true,
@@ -366,15 +468,135 @@ export interface ApplyWorktreeResult {
   ok: boolean;
   message: string;
   filesChanged?: string[];
+  /** Folders whose work a patch cannot carry (A102, A103). While there is one, apply writes nothing. */
+  notApplied?: string[];
+}
+
+/** What one target path was before the patch. */
+type TargetBefore =
+  | { path: string; kind: 'absent' }
+  | { path: string; kind: 'other' }
+  | { path: string; kind: 'file'; copy: string; mode: number }
+  | { path: string; kind: 'link'; to: string };
+
+/**
+ * A101 (2026-12-23 audit, reproduced on the v0.2.68 bundle): `git apply` checks first but does not write as one step. With one
+ * target file held open by another program it had already patched one file and deleted another — which held the user's own
+ * uncommitted edit — when it failed. So the targets are copied first, and put back when it fails.
+ */
+class TargetSnapshot {
+  private readonly before: TargetBefore[] = [];
+  /** Folders the patch would have to create, parents first. */
+  private readonly newDirs = new Set<string>();
+
+  /** Throws when a target cannot be read — before anything was written. */
+  constructor(private readonly root: string, paths: string[], copies: string) {
+    for (const path of paths) {
+      const full = join(root, path);
+      const st = statNoFollow(full);
+      if (!st) {
+        this.before.push({ path, kind: 'absent' });
+        this.noteMissingParents(full);
+      } else if (st.isSymbolicLink()) {
+        this.before.push({ path, kind: 'link', to: readlinkSync(full) });
+      } else if (st.isFile()) {
+        const copy = join(copies, path);
+        mkdirSync(dirname(copy), { recursive: true });
+        copyFileSync(full, copy);
+        this.before.push({ path, kind: 'file', copy, mode: st.mode });
+      } else {
+        this.before.push({ path, kind: 'other' });
+      }
+    }
+  }
+
+  private noteMissingParents(full: string): void {
+    const missing: string[] = [];
+    for (let dir = dirname(full); dir !== this.root && !statNoFollow(dir); dir = dirname(dir)) missing.unshift(dir);
+    for (const dir of missing) this.newDirs.add(dir);
+  }
+
+  /** Puts every target back. `failed`: what could not be, each with what was there before. */
+  restore(): { changedAny: boolean; failed: string[]; copiesNeeded: boolean } {
+    let changedAny = false;
+    const failed: TargetBefore[] = [];
+    for (const b of this.before) {
+      try {
+        if (this.isAsBefore(b)) continue;
+        changedAny = true;
+        this.putBack(b);
+        if (!this.isAsBefore(b)) failed.push(b);
+      } catch {
+        failed.push(b);
+      }
+    }
+    for (const dir of [...this.newDirs].reverse()) {
+      try { rmdirSync(dir); } catch { /* never made, or something else is in it */ }
+    }
+    return {
+      changedAny,
+      failed: failed.map((b) => `${b.path} (${this.describe(b)})`),
+      copiesNeeded: failed.some((b) => b.kind === 'file'),
+    };
+  }
+
+  private describe(b: TargetBefore): string {
+    switch (b.kind) {
+      case 'absent': return '적용 전에는 없던 경로';
+      case 'other': return '적용 전에는 폴더';
+      case 'link': return `적용 전에는 ${b.to}(으)로 가는 링크`;
+      case 'file': return `원본 사본: ${b.copy}`;
+    }
+  }
+
+  private isAsBefore(b: TargetBefore): boolean {
+    const full = join(this.root, b.path);
+    const st = statNoFollow(full);
+    switch (b.kind) {
+      case 'absent': return !st;
+      case 'other': return st !== undefined && !st.isFile() && !st.isSymbolicLink();
+      case 'link': return st?.isSymbolicLink() === true && readlinkSync(full) === b.to;
+      case 'file': return st?.isFile() === true && st.mode === b.mode && readFileSync(full).equals(readFileSync(b.copy));
+    }
+  }
+
+  private putBack(b: TargetBefore): void {
+    const full = join(this.root, b.path);
+    if (b.kind === 'other') return; // git does not write over a folder; nothing of ours to put back
+    // Not recursive on purpose: a folder now in the way was not made by this patch, and stays.
+    rmSync(full, { force: true });
+    if (b.kind === 'absent') return;
+    mkdirSync(dirname(full), { recursive: true });
+    if (b.kind === 'link') {
+      symlinkSync(b.to, full);
+      return;
+    }
+    copyFileSync(b.copy, full);
+    chmodSync(full, b.mode);
+  }
+}
+
+/** lstat, where "there is nothing" is an answer and any other failure is not. */
+function statNoFollow(path: string): Stats | undefined {
+  try {
+    return lstatSync(path);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    if (code === 'ENOENT' || code === 'ENOTDIR') return undefined;
+    throw e;
+  }
 }
 
 /**
  * Apply uncommitted worktree changes onto main cwd as a patch. Never commits.
  *
  * Includes **tracked edits and untracked new files** by temporarily staging
- * (`git add -A`) in the worktree, capturing `git diff --cached --binary`, then
+ * (`git add -A`) in the worktree, capturing the staged diff (STAGED_DIFF), then
  * always `git reset HEAD` so the worktree index is restored. Target cwd gets
  * `git apply --check` then `git apply` only — never commit.
+ *
+ * All or nothing: work a patch cannot carry (A102, A103) refuses the whole apply — a part that landed would make every later
+ * attempt fail its check — and a write that fails half way is undone (A101).
  */
 export async function applyGrokWorktree(
   cwd: string,
@@ -395,6 +617,10 @@ export async function applyGrokWorktree(
       message: `안전을 위해 ${baseDir} 아래 worktree만 적용할 수 있습니다.`,
     };
   }
+  // A105: without a `.git` of its own the folder is not a worktree, and `git -C` would stage and reset the repository around it.
+  if ((deps.gitEntryKind ?? defaultGitEntryKind)(worktreePath) === 'none') {
+    return { ok: false, message: `git worktree가 아닙니다: ${worktreePath}. 아무것도 바꾸지 않았습니다.` };
+  }
   const capture = deps.captureGit ?? defaultCaptureGit;
   const runGit = deps.runGit ?? defaultRunGit;
   // The patch must survive as BYTES. `git diff --binary` only special-cases files git itself
@@ -406,8 +632,19 @@ export async function applyGrokWorktree(
     ? async (args) => Buffer.from((await deps.captureGit!(args)).stdout, 'utf8')
     : defaultCapturePatchBytes;
   try {
+    const { stdout: zStatus } = await capture(['-C', worktreePath, ...WORK_STATUS_ARGS]);
+    const work = readWork(worktreePath, zStatus, await submodulePaths(worktreePath, capture));
+    if (work.undeliverable.length > 0) {
+      return {
+        ok: false,
+        notApplied: work.undeliverable,
+        message:
+          `아무것도 적용하지 않았습니다 — ${undeliverableNote(work.undeliverable)}. 그 안의 작업은 worktree(${worktreePath})에 그대로 있습니다. ` +
+          '그 폴더의 내용을 직접 옮긴 뒤 worktree에서 치우고(서브모듈은 원래 커밋으로 되돌리고) apply를 다시 실행하세요.',
+      };
+    }
     // Stage everything in the *worktree* only so untracked files enter the patch.
-    await runGit(['-C', worktreePath, 'add', '-A'], GIT_BULK_TIMEOUT_MS);
+    await runGit(['-C', worktreePath, ...STAGE_ALL], GIT_BULK_TIMEOUT_MS);
     let patch: Buffer = Buffer.alloc(0);
     // filesChanged comes from git's own name list, never from parsing the patch body:
     // `+++ b/` lines omit deletions and pure renames, C-quote non-ASCII paths, keep a
@@ -415,12 +652,9 @@ export async function applyGrokWorktree(
     // CONTENT that begins with `++ b/`. Must be captured before the reset below.
     let staged: string[] = [];
     try {
-      const quoteOff = ['-c', 'core.quotepath=false'];
-      patch = await capturePatch([
-        '-C', worktreePath, ...quoteOff, 'diff', '--cached', '--binary',
-      ]);
+      patch = await capturePatch(['-C', worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, '-p', '--binary', 'HEAD']);
       const { stdout: namesZ } = await capture([
-        '-C', worktreePath, ...quoteOff, 'diff', '--cached', '--name-only', '-z',
+        '-C', worktreePath, ...PLAIN_NAMES, ...STAGED_DIFF, '--name-only', '-z', 'HEAD',
       ]);
       staged = namesZ.split('\0').filter(Boolean);
     } finally {
@@ -446,6 +680,7 @@ export async function applyGrokWorktree(
     // source diff world-readable.
     const patchDir = mkdtempSync(join(tmpdir(), 'grok-apply-'));
     const patchPath = join(patchDir, 'changes.patch');
+    let keepCopies = false;
     try {
       // Buffer in, buffer out — no encoding option, so the bytes git produced are the bytes
       // git replays. (`mode` still applies; mkdtemp already gave us a private 0700 dir.)
@@ -454,17 +689,34 @@ export async function applyGrokWorktree(
       // it from a sub-directory made git silently ignore every entry outside that directory —
       // exit 0, empty stderr, and `--check` passed too, so the fail-closed gate was inert while
       // filesChanged still reported the dropped files as applied. Resolve the toplevel and
-      // apply there; if cwd is not a work tree, fall back and let git report the real error.
+      // apply there. A105: with none (a bare repository, a folder that is no repository) `git apply` does not fail — it
+      // wrote the files into the bare repository's own folder — so that is refused here.
       let applyRoot = cwd;
       try {
         const { stdout } = await capture(['-C', cwd, 'rev-parse', '--show-toplevel']);
         const top = stdout.trim();
         if (top) applyRoot = top;
-      } catch { /* not a work tree — the apply below surfaces the actual failure */ }
-      await runGit(['-C', applyRoot, 'apply', '--check', patchPath], GIT_BULK_TIMEOUT_MS);
-      await runGit(['-C', applyRoot, 'apply', patchPath], GIT_BULK_TIMEOUT_MS);
+      } catch (e) {
+        throw new Error(`${cwd}는 git 작업 폴더가 아니라 적용할 곳이 없습니다 — ${e instanceof Error ? e.message : String(e)}`);
+      }
+      // A100: apply.whitespace=fix in the user's config stripped trailing blanks from grok's lines, under ok:true.
+      const replay = ['apply', '-p1', '--whitespace=nowarn'];
+      await runGit(['-C', applyRoot, ...replay, '--check', patchPath], GIT_BULK_TIMEOUT_MS);
+      const targets = new TargetSnapshot(applyRoot, staged, join(patchDir, 'before'));
+      try {
+        await runGit(['-C', applyRoot, ...replay, patchPath], GIT_BULK_TIMEOUT_MS);
+      } catch (e) {
+        const { changedAny, failed, copiesNeeded } = targets.restore();
+        keepCopies = copiesNeeded;
+        const outcome = failed.length > 0
+          ? `⚠️ 일부만 적용된 상태에서 멈췄고 다음은 되돌리지 못했습니다 — 직접 되돌리세요: ${failed.join(', ')}.`
+          : changedAny ? '일부만 적용된 파일은 모두 적용 전 상태로 되돌렸습니다.' : '대상은 바뀌지 않았습니다.';
+        throw new Error(`${e instanceof Error ? e.message : String(e)} — ${outcome}`);
+      }
     } finally {
-      try { rmSync(patchDir, { recursive: true, force: true }); } catch { /* ignore */ }
+      if (!keepCopies) {
+        try { rmSync(patchDir, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
     }
     return {
       ok: true,
@@ -516,9 +768,10 @@ async function worktreeDirtyState(
     // would make `remove` refuse essentially every worktree — a gate that always fires protects
     // nothing and gets forced past out of habit. Grok's OUTPUT is tracked or untracked, and both
     // are listed here.
-    const { stdout } = await capture(['-C', worktreePath, ...STATUS_ARGS]);
+    const { stdout } = await capture(['-C', worktreePath, ...WORK_STATUS_ARGS]);
+    const { changed } = readWork(worktreePath, stdout, await submodulePaths(worktreePath, capture));
     // Dirty is "git said anything", not "a path was parsed": output this reader cannot take apart must not license a delete.
-    return { dirty: stdout.length > 0, entries: parsePorcelain(stdout).slice(0, 10) };
+    return { dirty: stdout.length > 0 || changed.length > 0, entries: changed.slice(0, 10) };
   } catch {
     return { dirty: undefined, entries: [] };
   }
@@ -568,9 +821,20 @@ export async function removeGrokWorktree(
   try {
     await runGit(['-C', cwd, 'worktree', 'remove', '--force', worktreePath], GIT_BULK_TIMEOUT_MS);
   } catch (e) {
+    const failure = `worktree 제거 실패: ${e instanceof Error ? e.message : String(e)}`;
+    // A104: no repository can remove a tree that none knows, and prune keeps it. The caller named it and said force.
+    if (!opts.force || !isWrapperWorktreeName(basename(worktreePath)) || !ownership(worktreePath, deps).forgotten) {
+      return { ok: false, message: failure };
+    }
+    try {
+      (deps.removeDir ?? defaultRemoveDir)(worktreePath);
+    } catch (err) {
+      return { ok: false, message: `${failure} — 폴더 삭제도 실패했습니다: ${err instanceof Error ? err.message : String(err)}` };
+    }
     return {
-      ok: false,
-      message: `worktree 제거 실패: ${e instanceof Error ? e.message : String(e)}`,
+      ok: true,
+      branchDeleted: false,
+      message: `worktree 폴더를 삭제했습니다: ${worktreePath} (이 worktree의 저장소를 찾을 수 없어 브랜치는 건드리지 않았습니다).`,
     };
   }
 
@@ -625,9 +889,8 @@ export interface PruneCandidate {
   /** Has uncommitted changes. Undefined when git could not be asked (orphan / owner gone). */
   dirty?: boolean;
   /**
-   * A5: git no longer knows this tree at all — no `.git` file, and it does not answer as a
-   * repository. That is the garbage prune exists to collect, and it is NOT the same state as
-   * `dirty: undefined`, which the old code conflated with it and therefore skipped forever.
+   * A5: no repository answers for this tree — it has no `.git`, or its `.git` names a repository that is not there.
+   * Mostly garbage, but a renamed folder or an unplugged drive looks the same (A104), so prune only reports it.
    */
   orphan?: boolean;
 }
@@ -639,8 +902,8 @@ export interface PruneWorktreesResult {
   baseDir: string;
   candidates: PruneCandidate[];
   removed: string[];
-  /** Directories git no longer knows about, deleted directly (still inside baseDir). */
-  removedOrphan: string[];
+  /** Trees whose repository was not found: git cannot say whether work is left in them, so prune never deletes one (A104). */
+  skippedOrphan: string[];
   /** Left alone because they hold uncommitted work. */
   skippedDirty: string[];
   failed: { path: string; message: string }[];
@@ -651,13 +914,6 @@ export interface PruneDeps extends WorktreeDeps {
   listBaseDir?: (baseDir: string) => string[];
   dirMtimeMs?: (path: string) => number;
   now?: () => number;
-  /** Reads `<worktree>/.git`, which for a linked worktree is a FILE, not a directory. */
-  readGitFile?: (worktreePath: string) => string;
-  removeDir?: (path: string) => void;
-  /** A5: does the owning repo still exist? A `.git` file pointing at a deleted repo is an orphan. */
-  pathExists?: (path: string) => boolean;
-  /** A38: the tree's real path — what git measured a RELATIVE gitdir pointer from. */
-  realPath?: (path: string) => string;
 }
 
 /**
@@ -678,6 +934,8 @@ export function isWrapperWorktreeName(name: string): boolean {
 }
 export const PRUNE_DEFAULT_MAX_AGE_DAYS = 7;
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
+const ORPHAN_NOTE = '저장소를 찾을 수 없는 고아라(지워졌거나, 이름이 바뀌었거나, 드라이브가 연결되지 않았을 수 있습니다) 적용하지 않은 작업이 안에 '
+  + '남았는지 git으로 확인할 수 없어 prune이 지우지 않습니다. 폴더를 직접 확인한 뒤 버릴 것만 action:"remove", force:true로 하나씩 지우세요';
 
 /**
  * A linked worktree's `.git` is a file containing `gitdir: <common-dir>/worktrees/<name>`.
@@ -707,12 +965,41 @@ export function parseWorktreeOwner(gitFileText: string, worktreePath?: string): 
   return dotGit ? commonDir.slice(0, dotGit.index) : commonDir;
 }
 
+const defaultRemoveDir = (path: string): void => rmSync(path, { recursive: true, force: true });
+
+/**
+ * The repository a worktree names, and whether it is KNOWN to be out of reach (`forgotten`): no `.git` at all, or a `.git`
+ * file naming a repository that is not there. A38: a `.git` file that names no owner we can read is undecidable, not
+ * forgotten; a `.git` DIRECTORY is a repository of its own (the kind is probed: reading a directory throws like a missing file).
+ */
+function ownership(path: string, deps: WorktreeDeps): { owner: string | undefined; forgotten: boolean } {
+  const readGitFile = deps.readGitFile ?? ((wt: string) => readFileSync(join(wt, '.git'), 'utf8'));
+  const realPath = deps.realPath ?? ((p: string) => {
+    try { return realpathSync(p); } catch { return p; }
+  });
+  let owner: string | undefined;
+  try {
+    // A relative pointer is measured between REAL paths (git 2.54, pre-merge review): resolved against
+    // a base dir reached through a symlink or junction, it named an owner that does not exist.
+    owner = parseWorktreeOwner(readGitFile(path), realPath(path));
+  } catch {
+    // unreadable or not a linked-worktree .git file; the KIND probe below is authoritative
+  }
+  const kind = (deps.gitEntryKind ?? defaultGitEntryKind)(path);
+  const ownerGone = kind === 'file' && owner !== undefined && !(deps.pathExists ?? existsSync)(owner);
+  return { owner, forgotten: kind === 'none' || ownerGone };
+}
+
 /**
  * Collect stale isolation worktrees under the wrapper base dir.
  *
  * Dry run by default: a stale tree can still hold work that was never applied, and the age here is
  * creation age (see PruneCandidate.createdDaysAgo), so the caller decides. With `apply`, a tree
  * that reports uncommitted changes is never deleted.
+ *
+ * A104 (2026-12-23 audit, reproduced on the v0.2.68 bundle): neither is an orphan. Its repository may only have been renamed or
+ * be on a drive that is not connected, and prune deleted grok's unapplied work with it, while `remove` refused the same tree.
+ * A5's garbage stays collectable: `remove` with force, one named tree at a time.
  */
 export async function pruneGrokWorktrees(
   cwd: string,
@@ -726,7 +1013,7 @@ export async function pruneGrokWorktrees(
     baseDir,
     candidates: [] as PruneCandidate[],
     removed: [] as string[],
-    removedOrphan: [] as string[],
+    skippedOrphan: [] as string[],
     skippedDirty: [] as string[],
     failed: [] as { path: string; message: string }[],
   };
@@ -739,15 +1026,7 @@ export async function pruneGrokWorktrees(
     readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name));
   const mtime = deps.dirMtimeMs ?? ((path: string) => statSync(path).mtimeMs);
   const now = deps.now ?? (() => Date.now());
-  const readGitFile = deps.readGitFile ?? ((wt: string) => readFileSync(join(wt, '.git'), 'utf8'));
-  const removeDir = deps.removeDir ?? ((path: string) => rmSync(path, { recursive: true, force: true }));
-  const pathExists = deps.pathExists ?? ((path: string) => existsSync(path));
-  const realPath = deps.realPath ?? ((path: string) => {
-    try { return realpathSync(path); } catch { return path; }
-  });
-  const gitEntryKind = deps.gitEntryKind ?? defaultGitEntryKind;
   const capture = deps.captureGit ?? defaultCaptureGit;
-  const runGit = deps.runGit ?? defaultRunGit;
 
   let names: string[];
   try {
@@ -768,20 +1047,16 @@ export async function pruneGrokWorktrees(
     }
     if (age < maxAgeDays) continue;
     const c: PruneCandidate = { path, createdDaysAgo: Math.floor(age) };
+    const { owner, forgotten } = ownership(path, deps);
+    c.owner = owner;
+    let answersGit = false;
     try {
-      // A relative pointer is measured between REAL paths (git 2.54, pre-merge review): resolved against
-      // a base dir reached through a symlink or junction, it named an owner that does not exist.
-      c.owner = parseWorktreeOwner(readGitFile(path), realPath(path));
-    } catch {
-      // unreadable or not a linked-worktree .git file; the KIND probe below is authoritative
-    }
-    let answersGit = true;
-    try {
-      const { stdout } = await capture(['-C', path, 'status', '--porcelain']);
-      c.dirty = stdout.trim().length > 0;
+      const { stdout } = await capture(['-C', path, ...WORK_STATUS_ARGS]);
+      answersGit = true;
+      c.dirty = stdout.length > 0
+        || readWork(path, stdout, await submodulePaths(path, capture)).changed.length > 0;
     } catch {
       // not answerable as a worktree; leave dirty undefined rather than guessing "clean"
-      answersGit = false;
     }
     // A5: git has forgotten this tree entirely. Two shapes, and the SECOND is the one the audit
     // measured: the `.git` file is still there, pointing at a repo that has been deleted, so
@@ -795,11 +1070,7 @@ export async function pruneGrokWorktrees(
     // checkout looked exactly like "no .git file". With git absent from PATH every status probe
     // also throws, so a whole base dir of real repositories would classify as orphans at once.
     // The entry KIND is therefore probed directly: a `.git` directory is a repository, full stop.
-    const kind = gitEntryKind(path);
-    // A38: an owner must be KNOWN gone. A `.git` file that names no owner we can read is
-    // undecidable, and undecidable stays protected — it used to count as gone.
-    const ownerGone = kind === 'file' && c.owner !== undefined && !pathExists(c.owner);
-    if (!answersGit && (kind === 'none' || ownerGone)) c.orphan = true;
+    if (!answersGit && forgotten) c.orphan = true;
     candidates.push(c);
   }
 
@@ -807,19 +1078,15 @@ export async function pruneGrokWorktrees(
     // Same rule as the apply loop: anything not KNOWN clean is skipped, so the preview must
     // count it. Counting only `dirty === true` promised a deletion that apply would refuse —
     // or, before the apply loop was fixed, performed one the preview never warned about.
-    // Deletable orphans are announced separately; everything else that is not KNOWN clean is
-    // still announced as skipped — including an orphan this wrapper did not name, which apply
-    // will refuse to touch.
-    const collectable = (c: PruneCandidate) => !!c.orphan && isWrapperWorktreeName(basename(c.path));
-    const orphans = candidates.filter(collectable).length;
-    const dirty = candidates.filter((c) => !collectable(c) && c.dirty !== false).length;
+    const orphans = candidates.filter((c) => c.orphan).length;
+    const dirty = candidates.filter((c) => !c.orphan && c.dirty !== false).length;
     return {
       ok: true,
       dryRun: true,
       baseDir,
       candidates,
       removed: [],
-      removedOrphan: [],
+      skippedOrphan: [],
       skippedDirty: [],
       failed: [],
       message: candidates.length
@@ -827,14 +1094,14 @@ export async function pruneGrokWorktrees(
           (dirty
             ? ` (그중 ${dirty}개는 커밋되지 않은 변경이 있거나 상태를 확인할 수 없어 apply해도 건너뜁니다)`
             : '') +
-          (orphans ? ` (그중 ${orphans}개는 git이 더 이상 모르는 고아 디렉토리라 apply하면 삭제됩니다)` : '') +
+          (orphans ? ` (그중 ${orphans}개는 ${ORPHAN_NOTE})` : '') +
           '. 지우려면 apply를 켜세요. 나이는 생성 시각 기준이지 마지막 사용 시각이 아닙니다.'
         : `${maxAgeDays}일 이상 전에 만들어진 worktree가 없습니다 (${baseDir}).`,
     };
   }
 
   const removed: string[] = [];
-  const removedOrphan: string[] = [];
+  const skippedOrphan: string[] = [];
   const skippedDirty: string[] = [];
   const failed: { path: string; message: string }[] = [];
 
@@ -846,23 +1113,8 @@ export async function pruneGrokWorktrees(
     // rmSync below, so unknown-dirty and force-delete always arrived together. Measured
     // 2026-09-02: an orphaned tree holding unapplied grok output was deleted under ok:true,
     // with no blob, reflog or branch left to recover it.
-    // A5: an orphan is handled before the dirty gate, because for an orphan `dirty` is undefined
-    // BY DEFINITION — git cannot be asked. Gating on it is what made this branch unreachable.
     if (c.orphan) {
-      if (!isPathInsideBase(c.path, baseDir) || !isWrapperWorktreeName(basename(c.path))) {
-        // Inside the base dir but not named by this wrapper: somebody else's directory.
-        skippedDirty.push(c.path);
-        continue;
-      }
-      try {
-        removeDir(c.path);
-        removedOrphan.push(c.path);
-        if (c.owner) {
-          try { await runGit(['-C', c.owner, 'worktree', 'prune']); } catch { /* best effort */ }
-        }
-      } catch (e) {
-        failed.push({ path: c.path, message: e instanceof Error ? e.message : String(e) });
-      }
+      skippedOrphan.push(c.path);
       continue;
     }
 
@@ -887,7 +1139,7 @@ export async function pruneGrokWorktrees(
   }
 
   const parts = [`worktree ${removed.length}개 제거`];
-  if (removedOrphan.length) parts.push(`고아 디렉토리 ${removedOrphan.length}개 삭제`);
+  if (skippedOrphan.length) parts.push(`건너뛴 고아 ${skippedOrphan.length}개 — ${ORPHAN_NOTE}`);
   if (skippedDirty.length) parts.push(`미커밋 변경 또는 상태 불명으로 건너뜀 ${skippedDirty.length}개`);
   if (failed.length) parts.push(`실패 ${failed.length}개`);
   return {
@@ -896,7 +1148,7 @@ export async function pruneGrokWorktrees(
     baseDir,
     candidates,
     removed,
-    removedOrphan,
+    skippedOrphan,
     skippedDirty,
     failed,
     message: `${parts.join(', ')} (${baseDir}). 커밋은 하지 않았습니다.`,

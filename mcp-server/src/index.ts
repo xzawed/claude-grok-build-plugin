@@ -24,6 +24,29 @@ async function main(): Promise<void> {
   // drives the built bundle to prove this line is wired.
   const insideWorker = insideGrokWorker(process.env);
   serveStdio(() => buildServer(mode, defaultServerDeps, { insideWorker }));
+  stopOnSignal();
+}
+
+/** Above the 2 s grace a stopped grok's pipes get; a git read after it that outlasts this is cut off. */
+const EXIT_DEADLINE_MS = 5_000;
+
+/**
+ * A107: on POSIX grok leads its own process group (delegate.ts), so a signal that ended this server left grok editing with no
+ * time cap, no history row, and the prompt's temp file on disk. Closing stdin takes the way every session ends: the transport
+ * aborts what is running, each run stops its grok and writes its row, and the process ends when nothing is left to do. A
+ * second signal, or the deadline, ends it at once. Nothing can be done about SIGKILL. win32 raises only SIGINT and SIGHUP.
+ */
+function stopOnSignal(): void {
+  let stopping = false;
+  for (const [signal, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]] as const) {
+    process.on(signal, () => {
+      if (stopping) process.exit(code);
+      stopping = true;
+      process.exitCode = code;
+      setTimeout(() => process.exit(code), EXIT_DEADLINE_MS).unref();
+      process.stdin.destroy();
+    });
+  }
 }
 
 main().catch((err) => {

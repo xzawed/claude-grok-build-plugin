@@ -33,7 +33,7 @@ FAIL 4. FAIL 4건은 v0.2.19로 나갔다(`docs/releases/v0.2.19.md`).
 
 ---
 
-## A. 열린 결함 — 16건
+## A. 열린 결함 — 13건
 
 항목이 다시 생기면 여기에, **사용자 피해순**(피해 × 일어날 가능성)으로 적는다. 형식: **무엇이 사용자에게 보이나** → 최소 수정,
 파일은 `mcp-server/src/` 기준.
@@ -49,13 +49,9 @@ v0.2.44, A53–A55는 v0.2.51 — 그 셋은 2026-11-03에 1.0.70으로 다시 �
 `docs/specs/grok-cli-contract.md`(§6·§7·§11·§12·§13·§16)가 원천이다. 착수는 오너 승인 후다. 같은 재측정이
 남긴 오너 판단(끝 점·공백 작업 폴더, 절대 원칙 #1의 괄호 등)은 `docs/09` §4 F다 — 모두 정했다.
 
-**2026-12-23 서비스 감사가 A100–A121을 열었다.** 오너가 Grok과 함께 고치고 머지하기를 승인했다. worktree의 여섯(A100–A105)은 v0.2.69가 닫았다.
+**2026-12-23 서비스 감사가 A100–A121을 열었다.** 오너가 Grok과 함께 고치고 머지하기를 승인했다. worktree의 여섯(A100–A105)은 v0.2.69가, A106·A107·A115는 v0.2.70이 닫았다.
 "실측"은 배포 번들로 잰 것, "코드"는 소스로 확인한 것이다.
 
-- **A106 — 호출을 취소해도 grok이 계속 편집하고 사용량을 쓴다**(실측 — 대역 grok). 끝나거나 시간 예산이 찰 때까지다. Claude Code는 중단에
-  `notifications/cancelled`를 보내고, 끝날 때 stdin을 닫는다(실측, 2.1.356). → SDK가 핸들러에 주는 `signal`을 위임의 kill까지 잇는다. `server.ts`, `delegate.ts`, `grok-cli.ts`.
-- **A107 — Linux·macOS에서 서버가 신호로 죽으면 grok이 시간 예산 없이 남는다**(실측 — Linux 컨테이너). 이력 행도 없고 프롬프트 임시 파일이 남는다. → `index.ts`의
-  SIGTERM·SIGINT·SIGHUP 처리.
 - **A108 — 같은 폴더의 동시 실행이 서로의 변경을 제 것으로 보고한다**(실측). 쓰지 않은 plan이 `planWroteFiles: true`를 받는다. → 겹친 실행을 알고 단정하지 않는다. `delegate.ts`.
 - **A109 — 저장소의 하위 폴더에서 `worktree: true`를 쓰면 grok이 저장소 루트에서 일한다**(실측). → worktree 안의 같은 하위 폴더에서 띄운다. `delegate.ts`.
 - **A110 — `GROK_AUTH_PATH`를 인증 사전 확인이 모른다**(실측). 세션이 있어도 거절하거나 없어도 준비됐다고 한다. → `auth.ts`.
@@ -63,7 +59,6 @@ v0.2.44, A53–A55는 v0.2.51 — 그 셋은 2026-11-03에 1.0.70으로 다시 �
 - **A112 — `grok_cli`의 차단 목록이 `["-p","--model","sessions","login"]`을 통과시킨다**(실측). grok 1.0.116이 스스로 거절해 지금은 실행되지 않는다. → `grok-cli.ts` `grokPositionals`.
 - **A113 — 숨은 중첩 명령 `memory serve`를 모른다**(`completions bash`에만 나온다 — 실측). → `NESTED_BLOCKED`와 probe.
 - **A114 — 이력 미리보기의 가림 빈틈**(실측): 짧은 `Authorization: Basic`, 토큰만 든 URL, Slack `xapp-`·Google `ya29.`. → `history.ts`.
-- **A115 — 아무것도 띄우지 않은 거절이 `grok_error` 행으로 남아 성공률을 낮춘다**(코드). → `server.ts`.
 - **A116 — `summary`에 길이 상한이 없다**(코드 — stdout 상한 16 MiB까지). → `delegate.ts`.
 - **A117 — 이력의 잘린 마지막 줄이 다음 행까지 삼킨다**(실측). → `history.ts`의 덧붙이기.
 - **A118 — worktree의 남은 둘**(실측): `apply` 뒤 실행 비트처럼 인덱스에만 있던 상태가 사라지고, 분리된 HEAD에 한 커밋이 `remove`로 닿을 수 없게 된다. → `worktree.ts`.

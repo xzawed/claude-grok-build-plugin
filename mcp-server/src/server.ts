@@ -59,6 +59,7 @@ export interface ServerDeps {
   runDelegate: (
     mode: AuthMode,
     input: Parameters<typeof runDelegate>[1],
+    signal?: AbortSignal,
   ) => ReturnType<typeof runDelegate>;
   recordDelegation: typeof recordDelegation;
   readHistory: () => ReturnType<typeof readHistory>;
@@ -87,7 +88,7 @@ export interface ServerDeps {
 
 export const defaultServerDeps: ServerDeps = {
   checkAuth: (mode, baseDir) => checkAuth(mode, defaultAuthDeps(), baseDir),
-  runDelegate: (mode, input) => runDelegate(mode, input),
+  runDelegate: (mode, input, signal) => runDelegate(mode, input, { signal }),
   recordDelegation,
   readHistory: () => readHistory(),
   summarizeHistory,
@@ -115,7 +116,7 @@ const json = (value: unknown, isError: boolean) => ({
 // A2: grok_cli reports its own status vocabulary; the history file speaks DelegateStatus. `blocked`
 // is deliberately absent — it never spawns, so it never becomes a row.
 const CLI_STATUS_TO_DELEGATE: Record<string, DelegateStatus> = {
-  ok: 'completed', timeout: 'timeout', error: 'grok_error',
+  ok: 'completed', timeout: 'timeout', error: 'grok_error', cancelled: 'cancelled',
 };
 
 // zod GHSA-mrhx-c7xc-m3w5 (MEASURED 2026-10-26 through the shipped v0.2.46 bundle): grok_cli's `args` had
@@ -241,6 +242,10 @@ export function buildServer(
     }
   };
 
+  /** The grok runner of one request, for the reads that go through it (A106). */
+  const cliFor = (signal: AbortSignal): ServerDeps['runGrokCli'] =>
+    (m, args, opts) => deps.runGrokCli(m, args, { ...opts, signal });
+
   server.registerTool(
     'grok_auth_check',
     {
@@ -299,7 +304,11 @@ export function buildServer(
     }
   };
 
-  const runAndRecord = async (input: Parameters<typeof runDelegate>[1]) => {
+  /*
+   * A106: `signal` is the SDK's, one per request. It aborts on the client's `notifications/cancelled` and when the transport
+   * closes (stdin ended, or index.ts closed it on a signal), and it is the only thing that stops a grok nobody waits for.
+   */
+  const runAndRecord = async (input: Parameters<typeof runDelegate>[1], signal: AbortSignal) => {
     // A35: ask about the folder grok will run in, since a relative GROK_HOME resolves there. That is
     // the task folder — except for a worktree run, whose grok works in a new folder under
     // ~/.grok-build/worktrees (runDelegate passes it as --cwd). Asking about the task folder there
@@ -325,9 +334,10 @@ export function buildServer(
     const caveat = caveatFor(mode, base);
     const t0 = deps.now();
     // credentialRefused is the delegate's word to this function alone (A85): it goes into neither the record nor the response.
-    const { credentialRefused, ...result } = await deps.runDelegate(mode, input);
+    // notStarted likewise (A115): no grok ran, so there is no run to record — `blocked` above writes no row either.
+    const { credentialRefused, notStarted, ...result } = await deps.runDelegate(mode, input, signal);
     // History gets the run as it was; the caveat describes configuration, not the run.
-    deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
+    if (!notStarted) deps.recordDelegation(input, result, { ts: deps.nowIso(), durationMs: deps.now() - t0 });
     const annotated = caveat ? { ...result, billingCaveat: caveat } : result;
     // docs/09 §4 J × v0.2.33: the 402 guidance speaks only for the env's metered keys; with a caveat beside it, the 402 may
     // have come from a config.toml model key's account (the pre-merge review's MAJOR — PAYMENT_CAVEAT_NOTE).
@@ -366,12 +376,12 @@ export function buildServer(
       }).strict(),
     },
     async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns,
-      fork_session, disable_web_search, allow_media }) =>
+      fork_session, disable_web_search, allow_media }, ctx) =>
       runAndRecord({
         prompt, cwd, timeoutMs: timeout_ms, worktree, sandbox,
         model, effort, bestOfN: best_of_n, resumeSessionId: resume, continueSession: cont,
         maxTurns: max_turns, forkSession: fork_session, disableWebSearch: disable_web_search, allowMedia: allow_media,
-      }),
+      }, ctx.mcpReq.signal),
   );
 
   server.registerTool(
@@ -399,12 +409,12 @@ export function buildServer(
       }).strict(),
     },
     async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns,
-      fork_session }) =>
+      fork_session }, ctx) =>
       runAndRecord({
         prompt, cwd, timeoutMs: timeout_ms, worktree, sandbox, plan: true,
         model, effort, bestOfN: best_of_n, resumeSessionId: resume, continueSession: cont,
         maxTurns: max_turns, forkSession: fork_session,
-      }),
+      }, ctx.mcpReq.signal),
   );
 
   server.registerTool(
@@ -423,12 +433,12 @@ export function buildServer(
       }).strict(),
     },
     async ({ prompt, cwd, timeout_ms, worktree, sandbox, model, effort, best_of_n, resume, continue: cont, max_turns,
-      fork_session, disable_web_search, allow_media }) =>
+      fork_session, disable_web_search, allow_media }, ctx) =>
       runAndRecord({
         prompt, cwd, timeoutMs: timeout_ms, worktree, sandbox, check: true,
         model, effort, bestOfN: best_of_n, resumeSessionId: resume, continueSession: cont,
         maxTurns: max_turns, forkSession: fork_session, disableWebSearch: disable_web_search, allowMedia: allow_media,
-      }),
+      }, ctx.mcpReq.signal),
   );
 
   server.registerTool(
@@ -443,7 +453,7 @@ export function buildServer(
         turn: z.number().int().positive().optional().describe('With session_id: that turn\'s numbers only.'),
       }).strict(),
     },
-    async ({ cwd, limit, session_id, turn }) => {
+    async ({ cwd, limit, session_id, turn }, ctx) => {
       if (session_id === undefined) {
         if (turn !== undefined) return json({ ok: false, message: 'turn은 session_id와 함께만 씁니다.' }, true);
         return json(deps.summarizeHistory(deps.readHistory(), { cwd, limit }), false);
@@ -453,7 +463,7 @@ export function buildServer(
         return json({ ok: false, message: 'session_id는 세션 UUID여야 합니다(예: 위임 결과의 sessionId, grok_build_sessions가 돌려준 id).' }, true);
       }
       // Bundle 5 (docs/specs/2026-11-29-read-tools-design.md): no history row — a read is not a delegation (A53).
-      const result = await readSessionUsage(deps.runGrokCli, mode, { sessionId: session_id, turn, cwd });
+      const result = await readSessionUsage(cliFor(ctx.mcpReq.signal), mode, { sessionId: session_id, turn, cwd });
       return json(result, !result.ok);
     },
   );
@@ -497,7 +507,7 @@ export function buildServer(
         force: z.boolean().optional().describe('remove only: delete even though the worktree still holds uncommitted work, or its repository cannot be found. This plugin never commits, so that work cannot be recovered — run diff or apply first.'),
       }).strict(),
     },
-    async ({ action, cwd, worktree_path, max_age_days, apply, force }) => {
+    async ({ action, cwd, worktree_path, max_age_days, apply, force }, ctx) => {
       if (action === 'grok_du' || action === 'grok_gc_preview') {
         // Bundle 5: these two only read. apply/force here would read as "make grok's gc run for real", which this tool
         // never does — refused rather than ignored.
@@ -505,8 +515,8 @@ export function buildServer(
           return json({ ok: false, message: `${action}는 읽기만 합니다 — apply·force를 함께 쓸 수 없습니다. grok의 정리를 실제로 하려면 터미널에서 grok을 직접 실행하세요.` }, true);
         }
         const result = action === 'grok_du'
-          ? await readGrokDu(deps.runGrokCli, mode, { cwd })
-          : await previewGrokGc(deps.runGrokCli, mode, { cwd, maxAgeDays: max_age_days });
+          ? await readGrokDu(cliFor(ctx.mcpReq.signal), mode, { cwd })
+          : await previewGrokGc(cliFor(ctx.mcpReq.signal), mode, { cwd, maxAgeDays: max_age_days });
         return json(result, !result.ok);
       }
       if (action === 'list') {
@@ -550,10 +560,10 @@ export function buildServer(
         cwd: z.string().optional().describe('Absolute folder grok runs in — list and search cover its sessions. Default: the server\'s working directory.'),
       }).strict(),
     },
-    async ({ action, query, limit, all, cwd }) => {
+    async ({ action, query, limit, all, cwd }, ctx) => {
       const problem = sessionsInputProblem(action, { query, all, limit });
       if (problem) return json({ ok: false, message: problem }, true);
-      const result = await readGrokSessions(deps.runGrokCli, mode, { action, query, limit, all, cwd });
+      const result = await readGrokSessions(cliFor(ctx.mcpReq.signal), mode, { action, query, limit, all, cwd });
       return json(result, !result.ok);
     },
   );
@@ -605,9 +615,9 @@ export function buildServer(
         max_chars: z.number().int().positive().optional().describe(`Raise the stdout budget for this call (default ${STDOUT_TAIL_CHARS}, ceiling ${MAX_STDOUT_CHARS}). Only worth it when you need a whole document — \`grok inspect --json\` measured ~81 KB — and you accept the token cost.`),
       }).strict(),
     },
-    async ({ args, cwd, timeout_ms, max_chars }) => {
+    async ({ args, cwd, timeout_ms, max_chars }, ctx) => {
       const t0 = deps.now();
-      const result = await deps.runGrokCli(mode, args, { cwd, timeoutMs: timeout_ms, maxChars: max_chars });
+      const result = await deps.runGrokCli(mode, args, { cwd, timeoutMs: timeout_ms, maxChars: max_chars, signal: ctx.mcpReq.signal });
       // A2 (docs/10): a passthrough carrying a prompt spends a subscription turn and edits files,
       // exactly like a delegation — MEASURED 2026-09-05, one such run wrote a2.txt while
       // history.jsonl stayed at 1790 lines, so /grok:usage and /grok:status underreported real use.

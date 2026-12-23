@@ -507,10 +507,12 @@ export interface SpawnResult {
   // A68: true when grok's log said this grok began an interactive sign-in and the run was stopped there (not by the cap —
   // `timedOut` stays false). Absent otherwise.
   signInStarted?: boolean;
+  // A106: true when the caller's signal ended the run — not the cap (`timedOut` stays false). Absent otherwise.
+  stopped?: boolean;
 }
 
 export type SpawnFn = (
-  args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number,
+  args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, signal?: AbortSignal,
 ) => Promise<SpawnResult>;
 
 export type GitChangedFilesFn = (cwd: string) => string[] | Promise<string[]>;
@@ -522,6 +524,8 @@ export type GitHeadFn = (cwd: string) => Promise<string | null>;
 
 export interface DelegateDeps {
   spawn?: SpawnFn;
+  /** A106: aborts when the caller withdraws the call or goes away; grok is stopped then. */
+  signal?: AbortSignal;
   /** A3: where grok keeps its sessions, so a resume that relocates the work can be seen. */
   sessionsIndex?: SessionsIndex;
   gitChangedFiles?: GitChangedFilesFn;
@@ -672,6 +676,8 @@ export interface SpawnWatch {
   signInLog?: string;
   /** How often that file is read (tests pass a short one). */
   pollMs?: number;
+  /** A106: the caller's own word that the run is no longer wanted. */
+  signal?: AbortSignal;
 }
 
 /** The bounded subprocess runner behind `defaultSpawn`; the command is a parameter so tests can run it. */
@@ -680,6 +686,10 @@ export function spawnBounded(
   graceMs: number = EXIT_GRACE_MS, watch: SpawnWatch = {},
 ): Promise<SpawnResult> {
   return new Promise((resolve) => {
+    if (watch.signal?.aborted) {
+      resolve({ code: null, stdout: '', stderr: '', timedOut: false, stopped: true });
+      return;
+    }
     // A68: the watch takes the log's size BEFORE the spawn, so the line grok writes cannot be behind its starting point.
     // Once grok has exited its pid is no longer matched — win32 reuses pids, and the exit grace runs on (pre-merge review).
     let signInStarted = false;
@@ -727,6 +737,7 @@ export function spawnBounded(
     let timedOut = false;
     let started = false;
     let settled = false;
+    let stopped = false;
     let exitCode: number | null | undefined;
     let grace: NodeJS.Timeout | undefined;
     // setEncoding routes chunks through a StringDecoder that buffers partial multi-byte
@@ -752,7 +763,8 @@ export function spawnBounded(
       clearTimeout(timer);
       if (grace) clearTimeout(grace);
       signIn?.stop();
-      resolve(signInStarted ? { ...result, signInStarted: true } : result);
+      watch.signal?.removeEventListener('abort', onAbort);
+      resolve({ ...result, ...(signInStarted ? { signInStarted: true } : {}), ...(stopped ? { stopped: true } : {}) });
     };
     // Once grok has exited — or the cap has fired — the call ends within `graceMs` whatever still holds
     // the pipes: descendants are taken down as the cap would have (POSIX; win32 reaches grok alone —
@@ -778,12 +790,22 @@ export function spawnBounded(
     // above): a browser grok opened stays, and if it holds the pipes the grace ends the read (measured: the throwaway-profile
     // Chrome grok 1.0.62 launched held them until it was closed).
     onSignIn = () => {
-      if (settled || signInStarted) return;
+      if (settled || signInStarted || stopped) return;
       signInStarted = true;
       clearTimeout(timer);
       killTree();
       startGrace(null);
     };
+    // A106: stopped where the cap would stop it, and only while grok runs: once it has exited or another stop has begun, the
+    // run keeps the ending it earned, and its pid may already belong to another process.
+    const onAbort = () => {
+      if (settled || timedOut || signInStarted || exitCode !== undefined) return;
+      stopped = true;
+      clearTimeout(timer);
+      killTree();
+      startGrace(null);
+    };
+    watch.signal?.addEventListener('abort', onAbort, { once: true });
     outPipe.on('data', (d) => { stdout = appendBounded(stdout, String(d), STDOUT_CAP_BYTES, 'head'); });
     errPipe.on('data', (d) => { stderr = appendBounded(stderr, String(d), STDERR_CAP_BYTES, 'tail'); });
     child.on('spawn', () => { started = true; });
@@ -801,8 +823,8 @@ export function spawnBounded(
   });
 }
 
-export const defaultSpawn: SpawnFn = (args, cwd, env, timeoutMs) => spawnBounded('grok', args, cwd, env, timeoutMs,
-  EXIT_GRACE_MS, defaultSpawnWatch(env, cwd));
+export const defaultSpawn: SpawnFn = (args, cwd, env, timeoutMs, signal) => spawnBounded('grok', args, cwd, env, timeoutMs,
+  EXIT_GRACE_MS, { ...defaultSpawnWatch(env, cwd), signal });
 
 /**
  * A68: what a production run watches — the log of the grok this spawn starts, its home asked for the spawn folder as
@@ -1746,6 +1768,14 @@ function classifySpawnResult(r: SpawnResult, input: DelegateInput, ctx: Classify
     });
   }
 
+  // A106: ahead of the envelope — a kill can leave a whole one behind, and this run was still not finished.
+  if (r.stopped) {
+    return handle({
+      status: 'cancelled', mode, billing, message: CANCELLED_RUN_MESSAGE, filesChanged, worktreePath,
+      ...(ctx.record ? { partial: partialOf(ctx.record) } : {}),
+    });
+  }
+
   let parsed;
   try {
     parsed = parseGrokResult(r.stdout);
@@ -2018,9 +2048,10 @@ function promptArgv(prompt: string): PromptArgv {
 /** The run, then the prompt file removed whatever happened: it holds the whole prompt (contract §1, Grok's review). */
 async function spawnThenRemove(
   spawnFn: SpawnFn, args: string[], cwd: string, env: NodeJS.ProcessEnv, timeoutMs: number, promptDir: string | undefined,
+  signal: AbortSignal | undefined,
 ): Promise<SpawnResult> {
   try {
-    return await spawnFn(args, cwd, env, timeoutMs);
+    return await spawnFn(args, cwd, env, timeoutMs, signal);
   } finally {
     if (promptDir) {
       try { rmSync(promptDir, { recursive: true, force: true }); } catch { /* a scanner may hold it on win32 */ }
@@ -3110,6 +3141,9 @@ function changedIn(pairs: Array<[string | null, string | null]>): boolean | unde
   return unread ? undefined : false;
 }
 
+/** A106: for the history and for a client that still reads it — a cancelled call gets no answer. */
+export const CANCELLED_RUN_MESSAGE = '호출이 취소되어 grok을 멈췄습니다. 그때까지 grok이 쓴 것은 폴더에 그대로 있습니다.';
+
 export async function runDelegate(
   mode: AuthMode,
   input: DelegateInput,
@@ -3126,15 +3160,15 @@ export async function runDelegate(
   // server's own cwd (not the user's project), and a missing dir yields an opaque
   // spawn error. Fail early with an actionable, mode/billing-tagged message.
   if (!isAbsolute(input.cwd)) {
-    return { status: 'grok_error', mode, billing, message: 'cwd는 절대 경로여야 합니다.' };
+    return { status: 'grok_error', mode, billing, notStarted: true, message: 'cwd는 절대 경로여야 합니다.' };
   }
   // Residual plan 2b: a Windows path whose name Windows renames is a different folder for grok — see the function.
   const renamed = win32RenamedCwdMessage(input.cwd, deps.platform ?? process.platform, dirExists);
   if (renamed !== undefined) {
-    return { status: 'grok_error', mode, billing, message: renamed };
+    return { status: 'grok_error', mode, billing, notStarted: true, message: renamed };
   }
   if (!dirExists(input.cwd)) {
-    return { status: 'grok_error', mode, billing, message: 'cwd 디렉토리가 존재하지 않거나 디렉토리가 아닙니다.' };
+    return { status: 'grok_error', mode, billing, notStarted: true, message: 'cwd 디렉토리가 존재하지 않거나 디렉토리가 아닙니다.' };
   }
 
   const timeoutMs = input.timeoutMs ?? defaultTimeoutMs(input);
@@ -3143,7 +3177,7 @@ export async function runDelegate(
   // Validate opt-in CLI strengths before any worktree/spawn side effects.
   const options = validateDelegateOptions(input);
   if (!options.ok) {
-    return { status: 'grok_error', mode, billing, message: options.message };
+    return { status: 'grok_error', mode, billing, notStarted: true, message: options.message };
   }
 
   // Opt-in isolation: run grok in a fresh wrapper-created worktree (grok's own
@@ -3152,7 +3186,7 @@ export async function runDelegate(
   // A creation failure fails the delegation — we never silently edit cwd instead.
   let effectiveCwd = input.cwd;
   let worktreePath: string | undefined;
-  if (input.worktree) {
+  if (input.worktree && !deps.signal?.aborted) {
     try {
       worktreePath = await createWorktree(input.cwd);
       effectiveCwd = worktreePath;
@@ -3161,7 +3195,7 @@ export async function runDelegate(
       // problem as "this is not a git repo", and guessing sends the user the wrong way.
       const cause = e instanceof Error ? e.message : String(e);
       return {
-        status: 'grok_error', mode, billing,
+        status: 'grok_error', mode, billing, notStarted: true,
         message: `worktree 생성에 실패했습니다 (${cause}) — cwd가 커밋이 있는 git 저장소인지 확인하세요.`,
       };
     }
@@ -3216,9 +3250,14 @@ export async function runDelegate(
     ? randomUUID()
     : undefined;
 
+  // A106: withdrawn while the folder was being prepared. Nothing below waits before the spawn, so this is the last moment to ask.
+  if (deps.signal?.aborted) {
+    return { status: 'cancelled', mode, billing, notStarted: true, message: 'grok을 시작하기 전에 호출이 취소됐습니다.', worktreePath };
+  }
+
   const promptArgs = promptArgv(prompt);
   if (!promptArgs.ok) {
-    return { status: 'grok_error', mode, billing, message: promptArgs.message, worktreePath };
+    return { status: 'grok_error', mode, billing, notStarted: true, message: promptArgs.message, worktreePath };
   }
 
   // A59: a prompt grok may cut. The prompt files its session folder already holds, wherever that folder can be named now —
@@ -3246,11 +3285,11 @@ export async function runDelegate(
   const recordStart = recordStartFor(mintedSessionId, input, sessionsIndex);
 
   const spawnedAt = Date.now();
-  const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir);
+  const r = await spawnThenRemove(spawnFn, args, effectiveCwd, env, timeoutMs, promptArgs.dir, deps.signal);
 
   if (r.spawnError) {
     return {
-      status: 'grok_error', mode, billing,
+      status: 'grok_error', mode, billing, notStarted: true,
       message: startFailureMessage(effectiveCwd, r.stderr),
       rawStderrTail: r.stderr.slice(-RAW_STDERR_TAIL_CHARS) || undefined,
       worktreePath,

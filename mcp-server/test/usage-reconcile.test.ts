@@ -89,7 +89,7 @@ describe('summarizeHistory reconciles total with every breakdown (A27)', () => {
       mk(),
       mk({ ts: '2026-09-12T00:00:01.000Z', status: 'timeout' }),
       mk({ ts: '2026-09-12T00:00:02.000Z', mode: 'api', billing: 'metered_api', status: 'grok_error' }),
-      mk({ ts: '2026-09-12T00:00:03.000Z', status: foreign<HistoryEntry['status']>('cancelled') }),
+      mk({ ts: '2026-09-12T00:00:03.000Z', status: foreign<HistoryEntry['status']>('paused') }),
       foreign<HistoryEntry>({ ts: '2026-09-12T00:00:04.000Z' }),
     ]);
     expect(s.total).toBe(5);

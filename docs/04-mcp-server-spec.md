@@ -49,8 +49,8 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
   줄 그대로 — JSON 이스케이프 뒤의 UTF-8로 — 센다(`JSON.stringify`라면 한글 한 글자 3바이트, 따옴표·줄바꿈 2바이트).
 - **그 뒤.** 전송이 닫히면 그 요청과 그 뒤 요청에 응답도 오류도 없다 — 이 서버는 그 오류를 기록하지 않는다. 한도를 크게(512 KiB)
   넘은 줄은 그것만으로 프로세스를 exit 0으로 끝낸다.
-- **처리 중이던 요청.** 그 응답도 버려진다(머지 전 검토가 핸들러 하나만 늦춘 번들 사본으로 쟀다). 이 서버의 핸들러는 SDK의 중단
-  신호를 보지 않으므로 돌던 grok은 끝까지 돈다(코드로 본 것).
+- **처리 중이던 요청.** 그 응답도 버려진다(머지 전 검토가 핸들러 하나만 늦춘 번들 사본으로 쟀다). 전송이 닫히면 SDK가 요청마다의 중단
+  신호를 울리고, 서버는 그때 돌던 grok을 멈춘다(A106 — 아래 "호출자가 떠나면").
 - **프로세스가 끝나는 때.** 전송이 닫히면 stdin은 멈추지만 Node는 스트림 highWaterMark만큼 더 받아 둔다 — 닫힌 뒤 들어온
   바이트(그 줄의 나머지든 다음 요청이든)가 그만큼 차면 exit 0으로 끝났고, 모자라면 응답 없이 살아 있었다. 그 값은 서버를 실행하는
   Node의 기본값이다 — Node 22·24는 win32에서 16 KiB, 그 밖에서 64 KiB이고 Node 20은 16 KiB다(Node 소스의 `defaultHighWaterMarkBytes`;
@@ -88,9 +88,17 @@ v2 번들로 다시 쟀다(win32, Node 22.18): 두 프로토콜 계열 모두 �
     −32603. 그 밖의 모양이 틀린 프레임 — JSON이 아닌 줄, `jsonrpc`가 없는 요청, 문자열이 아닌 `method`, 문자열 `params`, 배치 — 은
     **v1과 같이** 답 없이 버리고, 서버는 다음 요청에 답한다.
   - 클라이언트가 stdin을 닫으면, 그때 아직 끝나지 않은 호출은 답을 받지 못한다 — 위임만이 아니라 git을 도는 `worktree`처럼
-    비동기로 답하는 호출 모두다(전송이 이미 닫혔다; v1은 답을 썼다). 서버는 v1처럼 하던 일을 마친 뒤 code 0으로 끝난다 — 위임이면
-    grok이 끝날 때까지 살고, grok을 남기지 않으며, 이력도 쓴다. 그러니 요청을 한꺼번에 쓰는 클라이언트도 답을 다 읽을 때까지 stdin을
+    비동기로 답하는 호출 모두다(전송이 이미 닫혔다; v1은 답을 썼다). 위임이면 그 grok을 멈추고 이력을 쓴 뒤 code 0으로 끝난다(A106 —
+    그 전까지는 grok이 끝날 때까지 살았다). 그러니 요청을 한꺼번에 쓰는 클라이언트도 답을 다 읽을 때까지 stdin을
     열어 둔다. 그 테스트는 위임으로 두 계열에서 잰다.
+- **호출자가 떠나면 grok도 멈춘다**(A106·A107). 답을 받을 쪽이 없는 grok이 편집과 사용량을 계속하지 않게 한다.
+  - 떠나는 길은 셋이다: 클라이언트가 그 요청에 `notifications/cancelled`를 보낸다(Claude Code 2.1.356은 중단할 때 보낸다 — 실측), stdin을 닫는다(세션이 끝날 때),
+    서버가 SIGINT·SIGTERM·SIGHUP을 받는다. grok을 띄우는 모든 도구가 같다.
+  - 시간 예산이 찼을 때와 같은 방식으로 멈춘다(POSIX는 프로세스 그룹, win32는 grok 하나). 그때까지의 편집은 폴더에 남고, 이력에는 `status: "cancelled"`가 남으며,
+    프롬프트 임시 파일은 지워진다. 답은 나가지 않는다 — 두 계열 모두 취소된 요청에는 답하지 않는다.
+  - grok이 스스로 끝난 뒤에 온 취소는 그 실행의 결말을 바꾸지 않는다. grok을 띄우기 전에 온 취소는 아무것도 띄우지 않고 이력도 남기지 않는다.
+  - 신호를 받은 서버는 130·143·129로 끝난다. 5초 안에 정리되지 않거나 두 번째 신호가 오면 바로 끝난다. SIGKILL과 전원 차단은 막을 수 없다. win32에서 다른 프로세스가
+    서버를 종료시키면 신호가 오지 않지만, grok도 함께 끝난다(실측).
 - **배포되는 검사 도구.** `.claude/tools/`는 SDK 없이 원시 JSON-RPC 줄로 두 계열을 말한다(`rpc-era.mjs`). `accept-release.mjs`는
   검사를 계열마다 돌리고, `mcpcall.mjs`는 `--era legacy|modern`을 받는다.
 
@@ -544,7 +552,8 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   토큰은 일반 grok 출력(예: HTTP 403을 반환하는 코드)에 오탐을 내 제외한다 — 매칭하는 것은
   상태코드가 아니라 자격증명 문구다. 1차 방어선은 여전히 실행 전 `checkAuth`.
 - 실행 전 검증: `cwd`가 절대경로가 아니거나 존재하지 않는 디렉토리면 subprocess를
-  띄우지 않고 `grok_error`(mode/billing 태그 포함)로 즉시 반환한다. ⚠️ 단 `GROK_HOME`이 폴더에 따라 달라지면(상대
+  띄우지 않고 `grok_error`(mode/billing 태그 포함)로 즉시 반환한다. grok을 시작하지 못한 이런 거절은 이력에 남지 않는다(A115 —
+  없는 `cwd`, 거절된 옵션, worktree 생성 실패, grok 실행 실패). ⚠️ 단 `GROK_HOME`이 폴더에 따라 달라지면(상대
   경로 등, A35) 그보다 먼저 도는 인증 사전 확인이 **없는 폴더 아래의 홈**을 보고 "로그인 필요"로 거절한다 — 메시지
   뒤의 `grokHomeNote`가 그 없는 폴더를 가리킨다(v0.2.34의 알려진 한계). Windows에서 경로에 Windows가 이름을 바꾸는
   성분이 있는 `cwd` — 마지막 성분 끝의 점·공백(`C:\task.`, `C:\task \`), 뒤에 성분이 더 오는 성분의 점 하나(`C:\a.\task`) — 는
@@ -597,7 +606,7 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
   ts: string;              // ISO 8601 UTC
   mode: "subscription" | "api";
   billing: "subscription" | "metered_api";
-  status: "completed" | "timeout" | "auth_error" | "grok_error";
+  status: "completed" | "timeout" | "auth_error" | "grok_error" | "cancelled"; // cancelled: 호출자가 취소했거나 떠났다(A106)
   cwd: string;             // 위임 대상 (프로젝트별 추적)
   promptPreview: string;   // ≤200자, 공백 정규화. grok_cli 행은 grok이 보내는 질의(A80) — 표에 없는 플래그를 지나서는 그 값일 수 없는 단어(프롬프트 플래그의 값, `--` 뒤)만
   summaryPreview?: string; // ≤200자 (summary 있을 때만; grok_cli 행은 출력이 잘리지 않았고 읽기가 끝에 닿았을 때만 — `max_chars`(기본 4,000자)로 자른 출력은 비밀의 이름 뒤에서 시작하거나 값 안에서 끝날 수 있고, 캡이나 종료 유예로 끊긴 출력은 값 안에서 끝날 수 있다)
@@ -699,7 +708,7 @@ const r = await spawnBounded("grok", args, effectiveCwd, buildGrokEnv(mode, deps
 
 - **Input:** `{ cwd?, limit? }` (cwd로 프로젝트별 필터, limit=recent 개수 기본 10)
 - **Output:** `UsageSummary` — `total`, `byMode`, `byBilling`(구독 vs 종량제 강조),
-  `byStatus`, `counts`(plan/check/worktree 사용 횟수), `totalFilesChanged`,
+  `byStatus`(취소는 `cancelled` — 성공률의 분모에서 뺀다), `counts`(plan/check/worktree 사용 횟수), `totalFilesChanged`,
   `firstTs`/`lastTs`, `recent`(최근순, `sessionId?` 포함 가능),
   **`lastSession?`**(cwd 필터 내 최신 `sessionId` 힌트 — `/grok:resume`용),
   **`insights`**(성공률·구독 과금 비중·headline·tips).
@@ -884,7 +893,7 @@ version/trace)와 `/grok:cli` raw passthrough의 구동부다. `login`은 이 �
 **Output (`GrokCliResult`):**
 ```typescript
 {
-  status: "ok" | "error" | "blocked" | "timeout";
+  status: "ok" | "error" | "blocked" | "timeout" | "cancelled"; // cancelled: 호출 자체가 취소됐다(A106) — 아래 cancelled 필드와 다르다
   exitCode: number | null;  // 정상 종료 시 grok exit code, blocked/timeout이면 null
   stdoutTail?: string;      // stdout 끝부분만 (전체 덤프 금지 — 토큰 절약, 컷 4,000자)
   stdoutTruncated?: boolean;   // stdoutTail이 잘린 "꼬리"인지 (v0.2.14~)

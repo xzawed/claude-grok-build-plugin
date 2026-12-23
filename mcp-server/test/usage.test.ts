@@ -25,7 +25,7 @@ describe('summarizeHistory', () => {
     expect(s.total).toBe(5);
     expect(s.byMode).toEqual({ subscription: 4, api: 1, unknown: 0 });
     expect(s.byBilling).toEqual({ subscription: 4, metered_api: 1, unknown: 0 });
-    expect(s.byStatus).toEqual({ completed: 4, auth_error: 0, timeout: 0, grok_error: 1, unknown: 0 });
+    expect(s.byStatus).toEqual({ completed: 4, auth_error: 0, timeout: 0, grok_error: 1, cancelled: 0, unknown: 0 });
     expect(s.counts).toEqual({ plan: 1, check: 1, worktree: 1 });
     expect(s.totalFilesChanged).toBe(6);
     expect(s.firstTs).toBe('2026-07-13T00:00:01.000Z');
@@ -61,7 +61,7 @@ describe('summarizeHistory', () => {
   it('empty input yields zeros and no timestamps', () => {
     const s = summarizeHistory([]);
     expect(s.total).toBe(0);
-    expect(s.byStatus).toEqual({ completed: 0, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 });
+    expect(s.byStatus).toEqual({ completed: 0, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 });
     expect(s.firstTs).toBeUndefined();
     expect(s.recent).toEqual([]);
     expect(s.insights.successRatePct).toBeNull();
@@ -123,7 +123,7 @@ describe('buildUsageInsights', () => {
       total: 0,
       byMode: { subscription: 0, api: 0, unknown: 0 },
       byBilling: { subscription: 0, metered_api: 0, unknown: 0 },
-      byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 },
+      byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 },
       counts: { plan: 0, check: 0, worktree: 0 },
       totalFilesChanged: 0,
     });
@@ -300,7 +300,7 @@ describe('insights must not claim more than the tally supports', () => {
     total: 0,
     byMode: { subscription: 0, api: 0, unknown: 0 },
     byBilling: { subscription: 0, metered_api: 0, unknown: 0 },
-    byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 },
+    byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 },
     counts: { plan: 0, check: 0, worktree: 0 },
     totalFilesChanged: 0,
     ...over,
@@ -345,7 +345,7 @@ describe('insights must not claim more than the tally supports', () => {
     const i = buildUsageInsights(tally({
       total: 2,
       byBilling: { subscription: 0, metered_api: 0, unknown: 2 },
-      byStatus: { completed: 2, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 },
+      byStatus: { completed: 2, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 },
     }));
     expect(i.tips.join('\n')).not.toContain('구독 워커를 잘 쓰고 있습니다');
     expect(i.tips.length).toBeGreaterThan(0);
@@ -355,7 +355,7 @@ describe('insights must not claim more than the tally supports', () => {
     const i = buildUsageInsights(tally({
       total: 2,
       byBilling: { subscription: 2, metered_api: 0, unknown: 0 },
-      byStatus: { completed: 2, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 },
+      byStatus: { completed: 2, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 },
     }));
     expect(i.tips.join('\n')).toContain('구독 워커를 잘 쓰고 있습니다');
   });
@@ -372,7 +372,7 @@ describe('an empty SCOPED result is not an empty history (A17)', () => {
     const i = buildUsageInsights({
       total: 0, byMode: { subscription: 0, api: 0, unknown: 0 },
       byBilling: { subscription: 0, metered_api: 0, unknown: 0 },
-      byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 },
+      byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 },
       counts: { plan: 0, check: 0, worktree: 0 },
       totalFilesChanged: 0,
       scopedToCwd: 'C:/proj/a',
@@ -385,7 +385,7 @@ describe('an empty SCOPED result is not an empty history (A17)', () => {
     const i = buildUsageInsights({
       total: 0, byMode: { subscription: 0, api: 0, unknown: 0 },
       byBilling: { subscription: 0, metered_api: 0, unknown: 0 },
-      byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, unknown: 0 },
+      byStatus: { completed: 0, auth_error: 0, timeout: 0, grok_error: 0, cancelled: 0, unknown: 0 },
       counts: { plan: 0, check: 0, worktree: 0 },
       totalFilesChanged: 0,
     });
